@@ -21,6 +21,8 @@
   const descriptions = { spring: "春の桜", summer: "夏の新緑", autumn: "秋の紅葉", winter: "冬の雪" };
   const themes = {
     seasonal: { name: "季節に合わせる" },
+    skeleton: { name: "スケルトン", color: "#c8edfa" },
+    cyberpunk: { name: "サイバーパンク", color: "#090d1d" },
     teal: { name: "青緑とアイボリー", color: "#12645e" },
     lavender: { name: "ラベンダー", color: "#6b50a7" },
     terracotta: { name: "テラコッタ", color: "#a34a33" },
@@ -78,7 +80,7 @@
       preview = saved;
       form.elements.theme.value = saved;
       dialog.showModal();
-      form.querySelector("input:checked")?.focus({ preventScroll: true });
+      form.querySelector("input:checked")?.focus();
     });
     form.addEventListener("change", event => {
       if (event.target.name !== "theme") return;

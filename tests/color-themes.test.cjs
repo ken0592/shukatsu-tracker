@@ -170,3 +170,54 @@ test("保存できない環境でもプレビュー配色を維持し、利用�
   const reloaded = createHarness({ storedTheme: h.savedTheme() });
   assert.equal(reloaded.document.documentElement.dataset.theme, "seasonal");
 });
+
+for (const { id, color } of [
+  { id: "skeleton", color: "#c8edfa" },
+  { id: "cyberpunk", color: "#090d1d" }
+]) {
+  test(`${id}は初期読込・プレビュー・取消・保存・季節切替でも一貫する`, () => {
+    const h = createHarness({ initialDate: "2026-02-28T23:59:00", storedTheme: id });
+    assert.equal(h.document.documentElement.dataset.theme, id);
+    assert.equal(h.document.documentElement.dataset.season, "winter");
+    assert.equal(h.meta.content, color);
+    h.finishDomLoading();
+    h.openButton.dispatch("click");
+    assert.equal(h.form.elements.theme.value, id);
+    h.form.dispatch("change", { target: { name: "theme", value: "seasonal" } });
+    assert.equal(h.document.documentElement.dataset.theme, "seasonal");
+    assert.notEqual(h.meta.content, color);
+    h.cancelButton.dispatch("click");
+    assert.equal(h.document.documentElement.dataset.theme, id);
+    assert.equal(h.meta.content, color);
+
+    h.openButton.dispatch("click");
+    h.form.elements.theme.value = id;
+    h.form.dispatch("submit", { preventDefault() {} });
+    assert.equal(h.savedTheme(), id);
+    assert.equal(h.document.documentElement.dataset.theme, id);
+
+    h.setDate("2026-03-01T00:01:00");
+    h.refreshOnPageShow();
+    assert.equal(h.document.documentElement.dataset.season, "spring");
+    assert.equal(h.document.documentElement.dataset.theme, id);
+    assert.equal(h.meta.content, color);
+    const reloaded = createHarness({ storedTheme: h.savedTheme() });
+    assert.equal(reloaded.document.documentElement.dataset.theme, id);
+    assert.equal(reloaded.meta.content, color);
+  });
+}
+
+test("HTMLの配色選択肢とCSSのカラー見本がJS定義のテーマと一致する", () => {
+  const html = fs.readFileSync(require.resolve("../index.html"), "utf8");
+  const css = fs.readFileSync(require.resolve("../styles.css"), "utf8");
+  const themeBlock = source.match(/const themes = \{([\s\S]*?)\n  \};/u)?.[1];
+  assert.ok(themeBlock, "theme map should be declared in season-theme.js");
+  const themeIds = Array.from(themeBlock.matchAll(/^\s{4}([a-z]+): \{/gmu), match => match[1]);
+  const inputIds = Array.from(html.matchAll(/<input type="radio" name="theme" value="([a-z]+)"/gu), match => match[1]);
+  const sampleIds = Array.from(html.matchAll(/data-sample="([a-z]+)"/gu), match => match[1]);
+  assert.deepEqual(inputIds.sort(), [...themeIds].sort());
+  assert.deepEqual(sampleIds.sort(), [...themeIds].sort());
+  for (const id of themeIds.filter(id => id !== "seasonal")) {
+    assert.match(css, new RegExp(`:root\\[data-theme="${id}"\\], \\[data-sample="${id}"\\]`, "u"));
+  }
+});

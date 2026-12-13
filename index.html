@@ -65,11 +65,21 @@
       <form id="themeForm">
         <h2 id="themeTitle">配色を選ぶ</h2>
         <p id="themeHint">選ぶと画面全体で試せます。設定はこのブラウザーに保存されます。</p>
-        <fieldset class="theme-options" aria-labelledby="themeTitle">
+        <div class="theme-options" role="radiogroup" aria-labelledby="themeTitle">
           <label class="theme-option">
             <span class="theme-sample" data-sample="seasonal" aria-hidden="true"></span>
             <span>季節に合わせる<small id="seasonDescription">季節ごとに自動で切り替え</small></span>
             <input type="radio" name="theme" value="seasonal" checked />
+          </label>
+          <label class="theme-option">
+            <span class="theme-sample" data-sample="skeleton" aria-hidden="true"></span>
+            <span>スケルトン<small>光と色が透けるガラス調</small></span>
+            <input type="radio" name="theme" value="skeleton" />
+          </label>
+          <label class="theme-option">
+            <span class="theme-sample" data-sample="cyberpunk" aria-hidden="true"></span>
+            <span>サイバーパンク<small>夜景に浮かぶシアンとピンク</small></span>
+            <input type="radio" name="theme" value="cyberpunk" />
           </label>
           <label class="theme-option">
             <span class="theme-sample" data-sample="teal" aria-hidden="true"></span>
@@ -91,7 +101,7 @@
             <span>ミッドナイト<small>チャコールとブルーのダークモード</small></span>
             <input type="radio" name="theme" value="midnight" />
           </label>
-        </fieldset>
+        </div>
         <div class="theme-actions">
           <button class="secondary-button" id="cancelThemeButton" type="button">キャンセル</button>
           <button class="primary-button" type="submit">この配色を使う</button>

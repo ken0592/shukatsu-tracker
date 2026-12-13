@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1440 360" fill="none">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#6531b1" stop-opacity="0"/>
+      <stop offset=".72" stop-color="#ab268a" stop-opacity=".66"/>
+      <stop offset="1" stop-color="#2731a2"/>
+    </linearGradient>
+    <linearGradient id="sun" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#ff8dba"/><stop offset=".5" stop-color="#ff35aa"/><stop offset="1" stop-color="#7732de"/>
+    </linearGradient>
+    <pattern id="windows" width="21" height="32" patternUnits="userSpaceOnUse">
+      <path stroke="#47eaff" stroke-opacity=".6" d="M1 6h4m2 0h4m-4 7h4m1 7h4M1 27h4"/>
+      <path stroke="#f665ff" d="M2 20h6m7-18h3"/>
+    </pattern>
+    <pattern id="shutters" width="9" height="10" patternUnits="userSpaceOnUse">
+      <path stroke="#a299ff" stroke-opacity=".55" d="M0 2h7"/>
+    </pattern>
+    <g id="tower">
+      <path fill="#141335" stroke="#6749b1" d="M0 360V129l10-13v-14h36v14l9 13v231"/>
+      <path fill="url(#windows)" d="M4 135h46v225H4z"/>
+      <path stroke="#50f3ff" stroke-width="2" d="M1 263V129l9-13M17 92V38m4 9v45m11 0V65"/>
+      <path stroke="#fb48c0" stroke-width="3" d="M8 116h39m-37-8h35m6 26v80"/>
+      <circle cx="17" cy="38" r="2" fill="#ff4da7"/>
+    </g>
+    <g id="block">
+      <path fill="#0c1028" d="M0 360V212h12v-12h41v12h37v148"/>
+      <path fill="url(#shutters)" d="M5 220h80v140H5z"/>
+      <path stroke="#f94dbf" stroke-width="2" d="M3 274v-61h55m7 0h14"/>
+      <path stroke="#29fffb" stroke-width="3" d="M89 219v124m-79-62h38m-38 5h38"/>
+    </g>
+    <g id="district">
+      <use xlink:href="#tower" x="12"/><use xlink:href="#tower" x="112" y="68"/>
+      <use xlink:href="#tower" x="253" y="20"/>
+      <use xlink:href="#block" x="31" y="-58"/><use xlink:href="#block" x="89" y="22"/>
+      <use xlink:href="#block" x="181" y="-23"/><use xlink:href="#block" x="306" y="40"/>
+      <path fill="#070c1e" d="M0 360v-94h52v44h82v-26h57v35h54v-92h55v60h58v73"/>
+      <path fill="url(#windows)" d="M0 270h49v90H0zm140 20h48v70h-48zm108-57h48v127h-48z"/>
+    </g>
+  </defs>
+  <path fill="url(#sky)" d="M0 0h1440v360H0z"/>
+  <circle fill="url(#sun)" cx="1105" cy="184" r="116"/>
+  <path stroke="#352057" stroke-width="4" d="M990 155h230m-232 15h235m-236 17h236m-233 19h230m-226 20h218m-210 21h200"/>
+  <path fill="#342662" d="M0 360V220h80v-37h74v60h99v-87h84v66h80v-74h63v51h58v-85h65v103h83v-25h74v65h52v-94h48v62h95v-24h62v61h36v-28h77v40h33V167h43v57h42v-69h78v110h65v95"/>
+  <use xlink:href="#district"/><use xlink:href="#district" x="365" y="50"/>
+  <use xlink:href="#district" transform="translate(1130 66) scale(-1 1)"/>
+  <use xlink:href="#district" transform="translate(1440 0) scale(-1 1)"/>
+  <path fill="#080d20" d="M0 344h1440v16H0z"/>
+  <path stroke="#50f3ff" stroke-opacity=".6" d="M0 345h1440m0 4H0"/>
+</svg>

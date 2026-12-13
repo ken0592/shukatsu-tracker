@@ -13,6 +13,7 @@
   --accent-text: #1747b8;
   --accent-line: color-mix(in srgb, var(--accent) 30%, var(--line));
   --fill: var(--accent);
+  --on-fill: #fff;
   --fill-hover: var(--accent-text);
   --logo-mix: 42%;
   --shadow: 0 3px 12px rgba(22, 45, 84, .045);
@@ -230,7 +231,7 @@ h2 {
   font-size: 12px; background: var(--soft); border-radius: 6px;
 }
 .agenda-tabs .attention strong { background: var(--danger-soft); color: var(--red); }
-.agenda-tabs button[aria-pressed="true"] strong { background: var(--fill); color: white; }
+.agenda-tabs button[aria-pressed="true"] strong { background: var(--fill); color: var(--on-fill); }
 .agenda-more { color: var(--accent-text); min-height: 36px; width: 100%; padding: 4px; font-size: 13px; }
 .agenda-note { font-size: 13px; font-weight: 500; margin: 14px 0 4px; color: var(--muted); line-height: 1.6; }
 .schedule-item {
@@ -938,7 +939,7 @@ h2 {
   min-height: 34px; padding: 4px 9px;
   font-size: 12px; font-weight: 600; color: var(--accent-text);
 }
-.track-filter-row .track-filter-button.active { color: white; }
+.track-filter-row .track-filter-button.active { color: var(--on-fill); }
 .track-filter-row .track-filter-button:not(.active):hover { box-shadow: inset 0 0 0 1px var(--accent); }
 .track-filter-button strong { min-width: 15px; font-size: 12px; text-align: center; font-weight: 750; }
 .track-filter-button.active strong { background: rgb(255 255 255 / 18%); border-radius: 5px; padding: 1px 4px; }
@@ -1022,7 +1023,7 @@ button:disabled {
 }
 
 .filter-button.active {
-  color: #fff;
+  color: var(--on-fill);
   background: var(--fill);
 }
 
@@ -1036,13 +1037,13 @@ button:disabled {
 }
 
 .view-button.active {
-  color: #fff;
+  color: var(--on-fill);
   background: var(--fill);
 }
 
 .primary-button {
   padding: 0 16px;
-  color: #fff;
+  color: var(--on-fill);
   background: var(--fill);
   font-weight: 700;
 }
@@ -1077,7 +1078,7 @@ button:disabled {
 .detail-button {
   min-height: 32px;
   padding: 0 10px;
-  color: #fff;
+  color: var(--on-fill);
   background: var(--fill);
   font-size: 13px;
 }
@@ -1151,7 +1152,7 @@ button:disabled {
 }
 div.calendar-cell { cursor: default; }
 button.calendar-cell:hover { background: var(--soft); }
-.calendar-cell[aria-pressed="true"] .calendar-date { color: white; background: var(--fill); border-radius: 6px; }
+.calendar-cell[aria-pressed="true"] .calendar-date { color: var(--on-fill); background: var(--fill); border-radius: 6px; }
 .calendar-date { padding: 0 5px; }
 .calendar-counts { display: flex; justify-content: center; flex-wrap: wrap; gap: 2px; max-width: 100%; }
 .calendar-counts > span {
@@ -1274,7 +1275,7 @@ button.calendar-cell:hover { background: var(--soft); }
 .help-message.user {
   justify-self: end;
   background: var(--fill);
-  color: #fff;
+  color: var(--on-fill);
 }
 
 .help-message.pending {
@@ -2185,7 +2186,7 @@ button.calendar-cell:hover { background: var(--soft); }
 .detail-tab.active {
   border-color: var(--accent-line);
   background: var(--fill);
-  color: #fff;
+  color: var(--on-fill);
 }
 
 .detail-tab-panel {
@@ -2320,7 +2321,7 @@ button.calendar-cell:hover { background: var(--soft); }
 
 .es-mode-button.active {
   background: var(--fill);
-  color: #fff;
+  color: var(--on-fill);
 }
 
 .es-editor-card {
@@ -2599,7 +2600,7 @@ button.calendar-cell:hover { background: var(--soft); }
 
 .es-variant-tab.active {
   background: var(--fill);
-  color: #fff;
+  color: var(--on-fill);
 }
 
 .es-variant-panes {
@@ -2977,10 +2978,10 @@ textarea {
 /* Keep selection navigation and its delete target unambiguous. */
 .selection-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
 .selection-toolbar > strong { font-size: 14px; }
-#detailBranchNavigation button[aria-pressed="true"] { background: var(--fill); color: #fff; border-color: var(--accent); }
+#detailBranchNavigation button[aria-pressed="true"] { background: var(--fill); color: var(--on-fill); border-color: var(--accent); }
 .company-branch-detail:hover, .company-branch-detail:focus-visible { background: var(--soft); }
 .company-branch-detail::after { content: "›"; margin-left: 4px; color: var(--muted); font-size: 12px; }
-.company-panel .track-filter-button.active span, .track-filter-button.active > span { color: #fff; }
+.company-panel .track-filter-button.active span, .track-filter-button.active > span { color: var(--on-fill); }
 .selection-delete-dialog { padding: 22px; }
 .selection-delete-dialog p { line-height: 1.7; overflow-wrap: anywhere; }
 .selection-delete-target { font-weight: 700; padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--subtle); }
@@ -3047,12 +3048,38 @@ textarea {
   --yellow: #ffcf80; --warn-soft: #473721; --warn-line: #856338;
   --ai-soft: #382f53; --ai-text: #dac4ff; --ai-hover: #493966;
 }
+:root[data-theme="skeleton"], [data-sample="skeleton"] {
+  --bg: #c8edfa; --panel: #f4fbff; --line: #9ebfd4;
+  --text: #112f4e; --muted: #395971; --field: #ffffffc9;
+  --accent: #08628c; --accent-text: #084b77;
+  --fill: #08628c; --fill-hover: #054b73;
+  --soft: #dfedfaa6; --header: #f3fcffc9; --glow: #d2baf8;
+  --ai-soft: #ece4ff; --ai-text: #59368a; --ai-hover: #dfd1ff;
+  --shadow: inset 0 1px 1px #fffffffa, 0 8px 30px #264f8214;
+  --glass: linear-gradient(115deg, #ffffff99, #f4faff4d 54%, #ffffff69);
+  --glass-edge: #ffffffdb;
+}
+:root[data-theme="cyberpunk"], [data-sample="cyberpunk"] {
+  color-scheme: dark;
+  --bg: #090d1d; --panel: #10142b; --line: #354269;
+  --text: #f0f5ff; --muted: #b2bcde; --field: #080e21;
+  --accent: #46f5f1; --accent-text: #77fbff;
+  --fill: #46f5f1; --fill-hover: #97fffa; --on-fill: #050f20;
+  --soft: #1b2444; --header: #090d1df7; --glow: #7c1e8c;
+  --shadow: 0 0 22px #521ba521, inset 0 0 22px #252d5726;
+  --pink: #ff76d7;
+  --info: #91dcff; --info-soft: #112c52;
+  --green: #72f8b6; --success-soft: #0a3835; --success-line: #23776c;
+  --red: #ff94ac; --danger-soft: #44172e; --danger-line: #a93269;
+  --yellow: #ffe680; --warn-soft: #3b2f21; --warn-line: #886338;
+  --ai-soft: #36183e; --ai-text: #ffa1e8; --ai-hover: #522759;
+}
 :root[data-theme="midnight"] .brand-icon { color: var(--fill); }
 :root[data-theme="midnight"] .company-group-card { background: #222c39; }
-:root[data-theme="midnight"] .toast { background: var(--soft); border: 1px solid var(--accent-line); }
-:root[data-theme="midnight"] .celebration-card { background: var(--panel); }
-:root[data-theme="midnight"] .celebration-card h2 { color: var(--yellow); text-shadow: none; }
-:root[data-theme="midnight"] .celebration-card p:not(.eyebrow) { color: var(--text); }
+:root:is([data-theme="midnight"], [data-theme="cyberpunk"]) .toast { background: var(--soft); border: 1px solid var(--accent-line); }
+:root:is([data-theme="midnight"], [data-theme="cyberpunk"]) .celebration-card { background: var(--panel); }
+:root:is([data-theme="midnight"], [data-theme="cyberpunk"]) .celebration-card h2 { color: var(--yellow); text-shadow: none; }
+:root:is([data-theme="midnight"], [data-theme="cyberpunk"]) .celebration-card p:not(.eyebrow) { color: var(--text); }
 :root[data-theme="midnight"] input:not([type="radio"], [type="checkbox"]),
 :root[data-theme="midnight"] :is(select, textarea) { border-color: #4c5d73; }
 
@@ -3236,7 +3263,7 @@ textarea {
   .keyword-search { grid-column: 1 / -1; }
   #companySortInput { width: 100%; }
   #toggleFilters { display: inline-flex; min-height: 40px; font-size: 13px; }
-  #toggleFilters.has-filter, #toggleFilters[aria-expanded="true"] { background: var(--fill); color: white; }
+  #toggleFilters.has-filter, #toggleFilters[aria-expanded="true"] { background: var(--fill); color: var(--on-fill); }
   #companyFilters:not(.expanded) { display: none; }
   .track-filter-row .track-filter-button { flex: 1 0 auto; min-height: 38px; justify-content: space-between; }
   .company-panel .search-controls { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
@@ -3303,13 +3330,19 @@ textarea {
   overscroll-behavior: contain;
 }
 .theme-dialog::backdrop { background: rgb(12 20 33 / 12%); }
-#themeForm { padding: 22px; }
+#themeForm {
+  display: flex; flex-direction: column; padding: 20px;
+  max-height: calc(100vh - 38px); max-height: calc(100dvh - 38px);
+}
 #themeTitle { font-size: 20px; }
 #themeHint { font-size: 13px; line-height: 1.6; margin: 6px 0 16px; color: var(--muted); }
-.theme-options { display: grid; gap: 8px; border: 0; padding: 0; margin: 0; min-width: 0; }
+.theme-options {
+  display: grid; gap: 7px; border: 0; padding: 3px; margin: -3px; min-width: 0;
+  min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin;
+}
 .theme-option {
   display: grid; grid-template-columns: 68px 1fr 18px; align-items: center; gap: 12px;
-  padding: 10px 12px; min-height: 66px; color: var(--text); font-size: 14px;
+  padding: 8px 12px; min-height: 62px; color: var(--text); font-size: 14px;
   border: 1px solid var(--line); border-radius: 12px; cursor: pointer;
 }
 .theme-option:hover { border-color: var(--accent-line); background: var(--subtle); }
@@ -3342,6 +3375,20 @@ textarea {
     linear-gradient(var(--line) 0 0) center 78% / 60% 2px no-repeat, var(--panel);
 }
 .theme-actions { display: flex; gap: 10px; padding-top: 18px; }
+.theme-sample[data-sample="skeleton"] {
+  background: radial-gradient(circle at 12% 92%, #65eedc, transparent 56%),
+    linear-gradient(135deg, #8ccfff, #f5f5ff 53%, #dfa7ff);
+  box-shadow: inset 0 8px #ffffff91, inset 0 0 0 1px #ffffff85;
+  --panel: #ffffff9c;
+}
+.theme-sample[data-sample="cyberpunk"] {
+  border-radius: 3px; --line: #46588b;
+  background: linear-gradient(100deg, var(--accent), #7371ff 48%, var(--pink)) top / 100% 4px no-repeat,
+    repeating-linear-gradient(90deg, #01ebff1f 0 1px, transparent 1px 6px),
+    linear-gradient(120deg, #06112e 22%, #7e166b);
+  box-shadow: inset 0 -1px var(--pink);
+}
+.theme-sample[data-sample="cyberpunk"]::after { --accent: var(--pink); }
 .theme-actions button { min-height: 43px; flex: 1 0 auto; padding: 0 10px; font-size: 14px; font-weight: 650; }
 @media (max-width: 860px) {
   .brand { width: calc(100% - 48px); }
@@ -3365,4 +3412,172 @@ textarea {
   :root[data-theme="seasonal"] .app-header h1::after { display: none; }
   .theme-option { grid-template-columns: 46px 1fr 18px; gap: 7px; padding: 7px; }
   .theme-actions button { padding: 0 6px; font-size: 13px; }
+}
+@media (max-height: 655px) {
+  #themeForm { padding: 12px 14px; }
+  #themeTitle { font-size: 17px; }
+  #themeHint { margin: 3px 0 9px; font-size: 12px; }
+  .theme-actions { padding-top: 10px; }
+  .theme-options { gap: 5px; }
+  .theme-option { min-height: 50px; padding-block: 5px; }
+  .theme-sample { height: 38px; }
+}
+@media (max-height: 390px) {
+  #themeHint { display: none; }
+  #themeTitle { margin-bottom: 8px; }
+}
+
+/* Keep decorative layers behind the page and out of the controls. */
+:root:is([data-theme="skeleton"], [data-theme="cyberpunk"]) body {
+  background: var(--bg);
+  isolation: isolate;
+}
+:root:is([data-theme="skeleton"], [data-theme="cyberpunk"]) body::before {
+  content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none;
+}
+
+/* Translucent shells, with opaque fields where long text is edited. */
+:root[data-theme="skeleton"] body::before {
+  background:
+    radial-gradient(ellipse 46% 80% at 99% 4%, transparent 52%, #fff9 53%, #ffd6fd88 54%, transparent 61%),
+    radial-gradient(ellipse 48% 76% at 8% 86%, transparent 58%, #ffffff86 59%, #86f8f594 61%, transparent 66%),
+    radial-gradient(ellipse 65% 72% at 22% 14%, #dcfffe 6%, #75dbff 48%, transparent 72%),
+    radial-gradient(ellipse 50% 75% at 99% 68%, #fedcfd 9%, #c6aafa 50%, transparent 71%),
+    linear-gradient(135deg, #719cff, #a0f3e4 44%, #abc0ff 70%, #e8faff);
+}
+:root[data-theme="skeleton"] :is(.panel, .auth-panel, .daily-quote) {
+  border: 1px solid var(--glass-edge); border-radius: 22px;
+  background: var(--glass);
+  -webkit-backdrop-filter: blur(10px) saturate(115%);
+  backdrop-filter: blur(10px) saturate(115%);
+}
+:root[data-theme="skeleton"] .app-header {
+  background: linear-gradient(110deg, #ffffffbf, #e4f7ff96);
+  border-color: var(--glass-edge); box-shadow: 0 3px 18px #16416412;
+}
+:root[data-theme="skeleton"] :is(.company-group-card, .template-card) {
+  border-radius: 16px; border-color: var(--glass-edge);
+  background: linear-gradient(125deg, #ffffffbc, #ffffff60 62%, #f2fcff90);
+  box-shadow: inset 0 1px 2px #fff, 0 3px 12px #26669d12;
+}
+:root[data-theme="skeleton"] .company-group-card:is(:hover, :focus-within, .is-pinned) {
+  border-color: var(--accent); box-shadow: 0 3px 16px #0a548121, inset 0 0 0 2px #ffffffa6;
+}
+:root[data-theme="skeleton"] :is(.company-branch, .company-card-actions, .schedule-item, .agenda-tabs) {
+  border-color: #2e6a912e;
+}
+:root[data-theme="skeleton"] :is(.theme-button, .secondary-button, .icon-button, .filter-button:not(.active),
+  .calendar-nav-button, .calendar-today-button, .calendar-weekday, .view-toggle, .header-more > summary) {
+  background: #ffffff7d; box-shadow: inset 0 0 0 1px #ffffffcd, 0 1px 4px #154f7612;
+}
+:root[data-theme="skeleton"] :is(.primary-button:not(.needs-attention), .view-button.active, .filter-button.active, .detail-tab.active) {
+  background: linear-gradient(135deg, #126d96, #2456a3);
+  box-shadow: inset 0 1px 2px #ffffff70, 0 3px 10px #08537f36;
+}
+:root[data-theme="skeleton"] :is(.primary-button:not(.needs-attention), .theme-button, .sync-pill, .filter-button) {
+  border-radius: 999px;
+}
+:root[data-theme="skeleton"] .theme-dialog {
+  background: linear-gradient(135deg, #f6fdfff7, #edf6ffed);
+  border-color: white; -webkit-backdrop-filter: blur(22px); backdrop-filter: blur(22px);
+}
+:root[data-theme="skeleton"] .theme-option:not(:has(input:checked)) { background: #ffffff85; }
+:root[data-theme="skeleton"] .agenda-tabs button[aria-pressed="true"] { border-color: var(--accent); }
+:root[data-theme="skeleton"] .calendar-cell.today { background: #ffffff95; }
+:root[data-theme="skeleton"] :is(.company-branch:hover, .company-branch.is-filter-match, .schedule-item:hover) { background: #bce6ff85; }
+:root[data-theme="skeleton"] :is(.secondary-button:not(:disabled), .theme-button, .filter-button:not(.active)):hover {
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+@media (prefers-reduced-transparency: reduce) {
+  :root[data-theme="skeleton"] :is(.panel, .auth-panel, .daily-quote, .theme-dialog, .app-header) {
+    background: var(--panel); -webkit-backdrop-filter: none; backdrop-filter: none;
+  }
+}
+
+/* Neon traces and a single static city layer. */
+:root[data-theme="cyberpunk"] body::before {
+  background:
+    linear-gradient(#62efff0c 1px, transparent 1px) 0 0 / 32px 32px,
+    linear-gradient(90deg, #62efff0c 1px, transparent 1px) 0 0 / 32px 32px,
+    url("./assets/neon-skyline.svg") center bottom / max(100%, 920px) auto no-repeat,
+    radial-gradient(ellipse at 15% 10%, #063950, transparent 56%),
+    radial-gradient(ellipse at 92% 5%, #46174e, transparent 58%), var(--bg);
+}
+:root[data-theme="cyberpunk"] .app-header {
+  border-bottom-color: transparent;
+  background: linear-gradient(100deg, var(--accent), #7973ff 60%, var(--pink)) bottom / 100% 2px no-repeat, var(--header);
+  box-shadow: 0 2px 18px #1a8bcd26;
+}
+:root[data-theme="cyberpunk"] .brand-icon { filter: drop-shadow(0 0 6px #46f5f14a); }
+:root[data-theme="cyberpunk"] .brand-icon path { stroke: var(--on-fill); }
+:root[data-theme="cyberpunk"] .brand h1 {
+  color: #f8ffff; text-shadow: 1px 1px #c931a2, 0 0 13px #34ecef63;
+}
+:root[data-theme="cyberpunk"] :is(.panel, .daily-quote, .auth-panel, dialog, .scratchpad-panel, .mascot-help-panel) {
+  border: 1px solid #445485; border-radius: 5px;
+  background:
+    linear-gradient(90deg, var(--trace, var(--accent)) 66%, transparent 66% 71%, var(--trace, var(--accent)) 71% 80%, transparent 80% 85%, var(--trace, var(--accent)) 85%) 0 0 / 74px 3px no-repeat,
+    linear-gradient(135deg, #141933, #0b1026 75%);
+  box-shadow: 0 5px 25px #02061559, inset 0 0 35px #3362d20e;
+}
+:root[data-theme="cyberpunk"] .company-panel {
+  background:
+    linear-gradient(90deg, var(--accent), #6366ff 60%, transparent) 0 0 / 66% 2px no-repeat,
+    linear-gradient(125deg, #0c192beb, #10102bda);
+  border-color: #29607b;
+}
+:root[data-theme="cyberpunk"] :is(.agenda-panel, .template-panel, .daily-quote, .theme-dialog) { --trace: var(--pink); }
+:root[data-theme="cyberpunk"] :is(.agenda-panel, .daily-quote) { position: relative; isolation: isolate; }
+:root[data-theme="cyberpunk"] :is(.agenda-panel, .daily-quote)::before {
+  content: ""; position: absolute; inset: 0; pointer-events: none; z-index: -1;
+  background: url("./assets/neon-skyline.svg") right bottom / 112% auto no-repeat;
+  mask-image: linear-gradient(90deg, transparent 18%, #000 90%);
+  opacity: .34;
+}
+:root[data-theme="cyberpunk"] :is(.agenda-heading h2, .agenda-heading .ui-icon, .template-panel h2, #themeTitle) {
+  color: var(--pink); text-shadow: 0 0 14px #fc46cf46;
+}
+:root[data-theme="cyberpunk"] :is(.company-heading h2, #calendarMonthLabel, .form-heading h2, .detail-heading h2) {
+  color: var(--accent); text-shadow: 0 0 14px #43f7ec3d;
+}
+:root[data-theme="cyberpunk"] :is(.theme-button, .theme-option, .secondary-button, .icon-button, .filter-button,
+  .calendar-cell, .calendar-nav-button, .calendar-today-button, .view-button, .view-toggle, .detail-tab, .edit-button,
+  .company-copy-id, .company-pin-button, .company-add-branch, .schedule-date, .header-more > summary, .sync-pill,
+  .company-status-control .tag, #openAiImportButton, input:not([type="radio"], [type="checkbox"]), select, textarea) { border-radius: 4px; }
+:root[data-theme="cyberpunk"] :is(input:not([type="radio"], [type="checkbox"]), select, textarea) { border-color: #475986; }
+:root[data-theme="cyberpunk"] :is(.primary-button, .view-button.active, .filter-button.active, .detail-tab.active) {
+  font-weight: 800; box-shadow: 0 0 14px #46f5f12b;
+}
+:root[data-theme="cyberpunk"] .primary-button {
+  border-radius: 2px;
+  background: linear-gradient(135deg, transparent 6px, var(--fill) 6px calc(100% - 6px), transparent calc(100% - 6px));
+  box-shadow: none;
+}
+:root[data-theme="cyberpunk"] .primary-button:hover { --fill: var(--fill-hover); }
+:root[data-theme="cyberpunk"] .primary-button.needs-attention { --fill: var(--yellow); }
+:root[data-theme="cyberpunk"] #openAiImportButton { box-shadow: inset 0 0 0 1px #e368c585; color: var(--pink); }
+:root[data-theme="cyberpunk"] .theme-button { color: var(--accent); border-color: #368890; }
+:root[data-theme="cyberpunk"] .company-group-card {
+  border-radius: 5px; border-color: #394773;
+  background:
+    repeating-linear-gradient(115deg, #51def0a6 0 3px, transparent 3px 6px) right 12px top / 27px 3px no-repeat,
+    linear-gradient(110deg, #14213a, #131832 76%, #211a3b);
+}
+:root[data-theme="cyberpunk"] .company-group-card:is(:hover, :focus-within, .is-pinned) {
+  border-color: var(--accent); box-shadow: 0 0 12px #46f5f11f, inset 0 0 14px #46f5f109;
+}
+:root[data-theme="cyberpunk"] .company-group-card .company-icon {
+  border-radius: 5px; border: 1px solid currentColor; color: var(--info);
+}
+:root[data-theme="cyberpunk"] .company-group-card:nth-child(3n+2) .company-icon { color: var(--pink); }
+:root[data-theme="cyberpunk"] .company-group-card:nth-child(3n) .company-icon { color: var(--green); }
+:root[data-theme="cyberpunk"] :is(.calendar-date, .calendar-counts, .branch-dates, .agenda-tabs strong, .schedule-date) {
+  font-variant-numeric: tabular-nums;
+}
+:root[data-theme="cyberpunk"] .calendar-cell.today { box-shadow: inset 0 0 0 1px var(--accent), inset 0 0 12px #46f5f12e; }
+:root[data-theme="cyberpunk"] .calendar-counts span { color: var(--on-fill); border-radius: 2px; }
+:root[data-theme="cyberpunk"] :is(.calendar-counts .event, .calendar-legend .event::before) { background: #66cfff; }
+:root[data-theme="cyberpunk"] :is(.calendar-counts .deadline, .calendar-legend .deadline::before) { background: #ff829f; }
+@media (forced-colors: active) {
+  :root:is([data-theme="skeleton"], [data-theme="cyberpunk"]) body::before { display: none; }
 }
