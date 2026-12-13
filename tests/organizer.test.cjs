@@ -21,6 +21,31 @@ function load(context, ...names) {
 
 const target = {id: "a", companyName: "架空商事", trackType: "夏インターン", memo: "保存済みメモ", mypageId: "SECRET", esItems: [{answer:"回答の内容"}]};
 
+test("メールと画像の両方で、返信依頼と書類を別々に取得し、再読込しても作業を二重に追加しない", () => {
+  const image = require("../ai-image.js");
+  const announcement = "出席の可否を返信してください。成績証明書は未提出。履歴書は提出済み。";
+  const request = ai.buildRequest(announcement);
+  const imageRequest = image.buildImageRequest("data:image/png;base64,iVBORw0KGgo=");
+  for (const schema of [request.response_format.json_schema, imageRequest.response_format.json_schema.schema]) {
+    const item = schema.properties.cards.items;
+    for (const key of ["pendingDocuments", "nextActions"]) {
+      assert.ok(item.required.includes(key));
+      assert.equal(item.properties[key].type, "array");
+    }
+  }
+  const result = { cards: [{
+    companyName: target.companyName, pendingDocuments: ["成績証明書", " 成績証明書 ", null],
+    nextActions: ["出欠を返信する", "【次にやること】出欠を返信する", {}, ""],
+    memo: "【要点】企業研究\n【締切】1/10 17:00"
+  }] };
+  for (const cards of [ai.parseProviderCards(result, announcement), image.parseImageCards(result,ai)]) {
+    assert.deepEqual(organizer.splitMemo(cards[0].memo).tasks.map(row=>row.text), ["成績証明書","出欠を返信する"]);
+    assert.match(cards[0].memo, /17:00/);
+    assert.deepEqual(ai.sanitizeCards(cards), cards);
+    assert.equal("pendingDocuments" in cards[0], false);
+  }
+});
+
 test("整理先の選択では会社名と選考だけを付加し、長い会話中の別の見出しを指定先と混同しない", () => {
   const text = "逆質問を整理したい\n【整理先の企業】別会社（本選考）\n" + "会社名：例示する会社\n".repeat(30);
   const message = organizer.forTarget(text, target);
