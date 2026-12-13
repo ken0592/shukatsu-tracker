@@ -4,6 +4,8 @@
   const prefix = "shukatsu-tracker-company-order:";
   const sorts = new Set(["name", "deadline", "priority", "updated", "manual"]);
   const validOwner = owner => typeof owner === "string" && owner.trim().length > 0;
+  const uuid = value => typeof value === "string" &&
+    /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(value) ? value.toLowerCase() : null;
 
   function storageKey(owner) {
     return validOwner(owner) ? prefix + encodeURIComponent(owner) : "";
@@ -20,18 +22,26 @@
     return ids;
   }
 
-  function read(storage, owner) {
+  function readRecord(storage, owner) {
     const key = storageKey(owner);
-    if (!key || !storage || typeof storage.getItem !== "function") return { sort: "name", ids: [] };
+    let value;
     try {
-      const value = JSON.parse(storage.getItem(key) || "null");
-      return {
-        sort: sorts.has(value?.sort) ? value.sort : "name",
-        ids: cleanIds(value?.ids)
-      };
-    } catch {
-      return { sort: "name", ids: [] };
-    }
+      if (key) value = JSON.parse(storage.getItem(key) || "null");
+    } catch { /* Unavailable or damaged cache. */ }
+    // One malformed value would reject the entire PostgreSQL uuid[] write.
+    const ids = key && owner.startsWith("cloud:") && Array.isArray(value?.ids)
+      ? value.ids.map(uuid) : value?.ids;
+    return {
+      sort: sorts.has(value?.sort) ? value.sort : "name",
+      ids: cleanIds(ids),
+      revision: uuid(value?.revision),
+      pending: uuid(value?.pending)
+    };
+  }
+
+  function read(storage, owner) {
+    const { sort, ids } = readRecord(storage, owner);
+    return { sort, ids };
   }
 
   function write(storage, owner, settings) {
@@ -41,6 +51,9 @@
       sort: sorts.has(settings?.sort) ? settings.sort : "name",
       ids: cleanIds(settings?.ids)
     };
+    // A single storage transaction keeps an unsent edit together with its base.
+    if (settings?.revision) value.revision = settings.revision;
+    if (settings?.pending) value.pending = settings.pending;
     try {
       storage.setItem(key, JSON.stringify(value));
       return true;
@@ -84,7 +97,7 @@
     });
   }
 
-  const api = { storageKey, read, write, orderGroups, mergeOrder };
+  const api = { storageKey, read, readRecord, write, orderGroups, mergeOrder };
   global.SHUKATSU_ORDER = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })(typeof window !== "undefined" ? window : globalThis);

@@ -267,6 +267,12 @@
                 <button class="secondary-button" id="clearFiltersButton" type="button">条件クリア</button>
               </div>
             </div>
+            <div id="companyLayoutNotice" hidden>
+              <span role="status"></span>
+              <button type="button" class="secondary-button" data-layout="local">この端末の配置を使う</button>
+              <button type="button" class="secondary-button" data-layout="remote">クラウドの配置を使う</button>
+              <button type="button" class="secondary-button" data-layout="retry">再試行</button>
+            </div>
             <div class="list-notice" id="listNotice" hidden></div>
             <button class="delete-button empty-trash-button" id="emptyTrashButton" type="button" hidden>ゴミ箱を空にする</button>
             <div class="company-list" id="companyList"></div>
@@ -754,6 +760,7 @@
     <script src="./company-groups.js"></script>
     <script src="./company-pins.js"></script>
     <script src="./company-order.js"></script>
+    <script src="./company-layout-sync.js"></script>
     <script src="./company-arrange.js"></script>
     <script src="./csv-import.js"></script>
     <script src="./scratchpad.js"></script>

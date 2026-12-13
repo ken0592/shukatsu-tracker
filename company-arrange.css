@@ -80,3 +80,13 @@
   #arrangeBar .ui-icon { display: none; }
 }
 body:has(#arrangeBar:not([hidden])) .toast { bottom: 110px; }
+#companyLayoutNotice {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  margin-top: 12px; padding: 10px 12px; line-height: 1.6; font-size: 13px;
+  color: var(--text); background: var(--soft); border-radius: 10px;
+}
+#companyLayoutNotice span { flex: 1 1 260px; }
+#companyLayoutNotice button { min-height: 38px; padding: 6px 10px; font-size: 13px; }
+@container (max-width: 520px) {
+  #companyLayoutNotice button { flex: 1 1 auto; }
+}

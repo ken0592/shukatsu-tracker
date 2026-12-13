@@ -24,7 +24,7 @@
     return best;
   }
 
-  function mount({ list, start, bar, save }) {
+  function mount({ list, start, bar, save, onEnd }) {
     const undo = bar.querySelector("[data-undo-order]");
     const done = bar.querySelector("[data-finish-order]");
     const heading = bar.querySelector("strong");
@@ -82,6 +82,7 @@
         for (const child of card.children) child.inert = false;
         moves.get(card)?.cancel();
       }
+      if (onEnd) queueMicrotask(onEnd);
     }
 
     // Measure grid positions independently of the wiggle and slide animations.
@@ -386,7 +387,7 @@
       width = window.innerWidth;
     });
     document.addEventListener("visibilitychange", () => { if (document.hidden) end(); });
-    return { end, start };
+    return { end, start, get busy() { return editing || Boolean(press); } };
   }
 
   const api = { mount, slotAt };

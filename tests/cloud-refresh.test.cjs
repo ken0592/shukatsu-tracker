@@ -19,6 +19,7 @@ function harness() {
     isCurrentUserScope: user => user === state.session?.user?.id,
     refreshCloudEntryColumnSupport: async () => {},
     refreshCompanyPins() {},
+    refreshCompanyLayout() {},
     renderMode() {}, render() { calls.push(state.cloudLoadError); },
     fromDbEntry: row => row, fromDbTemplate: row => row,
     supabaseClient: { from: table => ({ select: () => ({ order: () => context.read(table) }) }) }

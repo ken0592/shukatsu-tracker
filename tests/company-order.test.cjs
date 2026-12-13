@@ -73,6 +73,7 @@ test("app.jsの企業配置保存は絞り込み位置と選考枝を保ち、�
   const els = { companySortInput: { value: "name" } };
   const context = {
     state, els, localStorage: storage, window: { SHUKATSU_ORDER: order, SHUKATSU_GROUPS: groupsModel },
+    companyLayoutSync: { setScope() {} },
     companyNameCollator: new Intl.Collator("ja"),
     activeEntries: () => state.entries.filter(entry => !entry.deletedAt),
     showToast() {}, Intl, Number, Map, Set, String, Object

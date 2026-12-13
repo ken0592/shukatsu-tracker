@@ -322,7 +322,19 @@ const arrangeCompanies = window.SHUKATSU_ARRANGE.mount({
   list: els.companyList,
   start: document.querySelector("#arrangeCompanies"),
   bar: document.querySelector("#arrangeBar"),
-  save: saveCompanyPlacement
+  save: saveCompanyPlacement,
+  onEnd: refreshCompanyLayout
+});
+
+const layoutNotice = document.querySelector("#companyLayoutNotice");
+const companyLayoutSync = window.SHUKATSU_LAYOUT.createStore({
+  storage: localStorage,
+  read: readCloudCompanyLayout,
+  put: putCloudCompanyLayout,
+  token: createId,
+  busy: () => arrangeCompanies.busy,
+  apply: applyCloudCompanyLayout,
+  status: renderCompanyLayoutStatus
 });
 
 const templateDragState = {
@@ -371,24 +383,37 @@ function bindEvents() {
       els.moreActions.querySelector("summary").focus();
     }
   });
+  layoutNotice.addEventListener("click", event => {
+    const action = event.target.closest("[data-layout]")?.dataset.layout;
+    if (action === "retry") void refreshCompanyLayout();
+    else if (action) void companyLayoutSync.choose(action);
+  });
   window.addEventListener("storage", event => {
     if (event.key === null || event.key === window.SHUKATSU_ORDER.storageKey(companyOrderOwner())) {
-      loadCompanyOrder();
-      renderCompanyList();
+      if (state.mode === "cloud") companyLayoutSync.storageChanged();
+      else {
+        loadCompanyOrder();
+        renderCompanyList();
+      }
     }
     if (event.key === null || event.key.startsWith(companyPinStoragePrefix)) {
       if (state.mode === "cloud") void refreshCompanyPins();
       else renderCompanyList();
     }
   });
-  window.addEventListener("focus", () => { refreshLocalDate(); void refreshCompanyPins(); });
-  window.addEventListener("online", () => { void refreshCompanyPins(); });
+  const refreshDashboard = () => {
+    refreshLocalDate();
+    void refreshCompanyPins();
+    void refreshCompanyLayout();
+  };
+  window.addEventListener("focus", refreshDashboard);
+  window.addEventListener("online", refreshDashboard);
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "visible") { refreshLocalDate(); void refreshCompanyPins(); }
+    if (document.visibilityState === "visible") refreshDashboard();
   });
   window.setInterval(() => {
-    if (document.visibilityState === "visible") { refreshLocalDate(); void refreshCompanyPins(); }
-  }, 30000);
+    if (document.visibilityState === "visible") refreshDashboard();
+  }, 15000);
   document.querySelector("#closeAddBranchButton").addEventListener("click", () => els.addBranchDialog.close());
   els.moveLegacySummerButton.addEventListener("click", handleSummerMigration);
   els.bulkIconButton.addEventListener("click", handleBulkIcons);
@@ -850,6 +875,7 @@ async function init() {
 }
 
 function clearUserScopedUiState(options = {}) {
+  companyLayoutSync.setScope(null);
   companyPins.setScope(null);
   scratchpad?.setScope(null);
   if (els.moreActions) els.moreActions.open = false;
@@ -3216,6 +3242,7 @@ function loadCompanyOrder() {
   state.companyOrderOwner = owner;
   state.companySort = els.companySortInput.value = sort;
   state.companyOrderIds = ids;
+  if (state.mode === "cloud") companyLayoutSync.setScope(state.session?.user?.id, state.userScopeVersion);
 }
 
 function setCompanyOrder(sort, ids) {
@@ -3223,10 +3250,63 @@ function setCompanyOrder(sort, ids) {
   if (!owner || owner !== state.companyOrderOwner) return false;
   state.companySort = els.companySortInput.value = sort;
   state.companyOrderIds = ids;
-  if (!window.SHUKATSU_ORDER.write(localStorage, owner, { sort, ids })) {
+  if (state.mode === "cloud") {
+    void companyLayoutSync.change({ sort, ids });
+  } else if (!window.SHUKATSU_ORDER.write(localStorage, owner, { sort, ids })) {
     showToast("並び順を保存できませんでした。再読み込みすると元に戻ります。");
   }
   return true;
+}
+
+function applyCloudCompanyLayout({ sort, ids }) {
+  if (state.mode !== "cloud" || !state.session || companyOrderOwner() !== state.companyOrderOwner) return;
+  if (sort === state.companySort && ids.length === state.companyOrderIds.length &&
+      ids.every((id, i) => id === state.companyOrderIds[i])) return;
+  state.companySort = els.companySortInput.value = sort;
+  state.companyOrderIds = ids;
+  renderCompanyList();
+}
+
+function renderCompanyLayoutStatus(status, error, cacheSaved) {
+  const conflict = status === "conflict";
+  layoutNotice.hidden = !conflict && status !== "error";
+  if (layoutNotice.hidden) return;
+  const missing = ["42P01", "PGRST205"].includes(error?.code);
+  layoutNotice.querySelector("span").textContent = conflict
+    ? "別の端末にも異なる配置があります。どちらの配置を全端末で使いますか？"
+    : cacheSaved === false ? "カードの配置を保存できませんでした。画面を閉じる前に再試行してください。"
+    : missing ? "カード配置の同期には、Supabaseで最新の supabase-schema.sql を実行してください。"
+    : "カードの配置を同期できませんでした。接続が戻ると自動で再試行します。";
+  for (const button of layoutNotice.querySelectorAll("button")) {
+    button.hidden = (button.dataset.layout === "retry") === conflict;
+  }
+}
+
+function refreshCompanyLayout() {
+  if (state.mode !== "cloud" || !state.session?.user?.id) return;
+  if (companyOrderOwner() !== state.companyOrderOwner) loadCompanyOrder();
+  return companyLayoutSync.refresh();
+}
+
+async function readCloudCompanyLayout(owner) {
+  const { data, error } = await supabaseClient.from("company_layouts")
+    .select("entry_ids,sort_mode,revision").eq("user_id", owner).maybeSingle();
+  if (error) throw error;
+  return data ? { sort: data.sort_mode, ids: data.entry_ids, revision: data.revision } : null;
+}
+
+async function putCloudCompanyLayout(owner, value, previous) {
+  const row = { entry_ids: value.ids, sort_mode: value.sort, revision: value.revision };
+  const table = supabaseClient.from("company_layouts");
+  // Conditional writes prevent a stale phone or an offline retry from
+  // overwriting an arrangement that was already saved on another device.
+  const query = previous
+    ? table.update(row).eq("user_id", owner).eq("revision", previous)
+    : table.insert({ ...row, user_id: owner });
+  const { data, error } = await query.select("revision");
+  if (!previous && error?.code === "23505") return false;
+  if (error) throw error;
+  return data?.[0]?.revision === value.revision;
 }
 
 // Use all siblings for the rank even if a filter matches just one selection.
@@ -4020,6 +4100,7 @@ async function loadCloudData() {
     else state.templates = templates.data.map(fromDbTemplate);
     state.cloudLoadError = failed.length ? `${failed.join("・")}を取得できませんでした。` : "";
     void refreshCompanyPins();
+    void refreshCompanyLayout();
   } catch {
     if (isCurrent()) state.cloudLoadError = "クラウドからデータを取得できませんでした。";
   } finally {

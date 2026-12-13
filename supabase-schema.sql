@@ -166,6 +166,28 @@ begin
 end;
 $$;
 
+-- 企業カードの並び順だけを本人のアカウントに保存します。
+-- 同時編集は revision を条件にした更新で検出します。
+do $layout$
+begin
+  if to_regclass('public.company_layouts') is null then
+    create table public.company_layouts (
+      user_id uuid primary key references auth.users(id) on delete cascade,
+      entry_ids uuid[] not null default '{}',
+      sort_mode text not null default 'name'
+        check (sort_mode in ('name', 'deadline', 'priority', 'updated', 'manual')),
+      revision uuid not null default gen_random_uuid()
+    );
+    alter table public.company_layouts enable row level security;
+    revoke all on table public.company_layouts from public, anon, authenticated;
+    grant select, insert, update on table public.company_layouts to authenticated;
+    create policy "Own company layout" on public.company_layouts
+      for all to authenticated
+      using (auth.uid() = user_id) with check (auth.uid() = user_id);
+  end if;
+end;
+$layout$;
+
 -- 企業カードのピン留めは企業データと分け、アカウントごとに同期します。
 -- pinned = false の行も解除状態として残し、古い端末のピンが復活しないようにします。
 create table if not exists public.company_pins (
