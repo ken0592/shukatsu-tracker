@@ -1,0 +1,67 @@
+.ai-image-backdrop {
+  position: fixed;
+  z-index: 1200;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  max-height: none;
+  margin: auto;
+  padding: clamp(12px, 3vw, 32px);
+  overflow-y: auto;
+  color: inherit;
+  background: transparent;
+  border: 0;
+}
+.ai-image-backdrop:not([open]) { display: none; }
+.ai-image-backdrop::backdrop { background: rgb(6 10 25 / 78%); backdrop-filter: blur(12px); }
+.ai-image-dialog {
+  width: min(760px, 100%);
+  padding: clamp(20px, 4vw, 34px);
+  color: #f0f4ff;
+  background: linear-gradient(145deg, #151d37, #101528 72%);
+  border: 1px solid rgb(129 166 255 / 35%);
+  border-radius: 24px;
+  box-shadow: 0 28px 100px rgb(0 0 0 / 55%), inset 0 1px rgb(255 255 255 / 8%);
+  font-family: inherit;
+}
+.ai-image-header, .ai-image-footer { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.ai-image-header { margin-bottom: 8px; }
+.ai-image-kicker { margin: 0 0 5px; color: #75e5d1; font-size: 10px; font-weight: 800; letter-spacing: .2em; }
+.ai-image-header h2 { margin: 0; font-size: clamp(19px, 4vw, 25px); letter-spacing: -.03em; }
+.ai-image-icon-button { display: grid; flex: 0 0 40px; width: 40px; height: 40px; place-items: center; color: #eaf0ff; background: #202b4d; border: 1px solid #394a76; border-radius: 12px; font-size: 24px; cursor: pointer; }
+.ai-image-intro { margin: 0 0 18px; color: #aebbd9; font-size: 14px; line-height: 1.65; }
+.ai-image-privacy { padding: 14px 16px; color: #f5e8c2; background: rgb(111 83 29 / 22%); border: 1px solid rgb(245 198 96 / 30%); border-radius: 14px; font-size: 13px; line-height: 1.65; }
+.ai-image-privacy strong { color: #ffd985; }
+.ai-image-privacy p { margin: 4px 0 0; }
+.ai-image-workspace { margin-top: 18px; }
+.ai-image-preview-wrap { position: relative; display: grid; min-height: 240px; max-height: 42vh; overflow: auto; place-items: center; color: #b8c5e5; background: #0b1020; border: 1px dashed #53658f; border-radius: 16px; outline-offset: 3px; }
+.ai-image-preview-wrap:focus-visible { outline: 2px solid #76e6d1; }
+.ai-image-empty { display: grid; justify-items: center; gap: 8px; padding: 28px; text-align: center; }
+.ai-image-empty[hidden] { display: none; }
+.ai-image-empty > span { color: #76e6d1; font-size: 42px; }
+.ai-image-empty strong { color: #e9f0ff; font-size: 15px; }
+.ai-image-empty small { color: #9baaca; }
+.ai-image-preview-wrap canvas { display: block; max-width: 100%; height: auto; cursor: default; touch-action: none; }
+.ai-image-preview-wrap canvas.is-masking { cursor: crosshair; }
+.ai-image-controls { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.ai-image-secondary, .ai-image-primary { min-height: 42px; padding: 0 14px; color: #dce6ff; background: #202b49; border: 1px solid #3c4e78; border-radius: 11px; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
+.ai-image-secondary:disabled, .ai-image-primary:disabled { opacity: .45; cursor: not-allowed; }
+.ai-image-secondary:not(:disabled):hover { background: #2c3b60; }
+.ai-image-mask-note { margin: 8px 0 0; color: #92a1c4; font-size: 12px; }
+.ai-image-model:empty { display: none; }
+.ai-image-model { margin-top: 12px; }
+.ai-image-confirm { display: flex; align-items: flex-start; gap: 10px; margin-top: 18px; color: #dce5fa; font-size: 13px; line-height: 1.6; }
+.ai-image-confirm input { flex: 0 0 auto; width: 18px; height: 18px; margin: 2px 0 0; accent-color: #68d9c7; }
+.ai-image-footer { align-items: flex-end; margin-top: 18px; }
+.ai-image-footer [data-ai-status] { margin: 0; color: #9eafd4; font-size: 13px; line-height: 1.5; }
+.ai-image-primary { flex: 0 0 auto; min-height: 46px; padding-inline: 18px; color: #071923; background: linear-gradient(110deg, #83ead3, #84bffc); border: 0; box-shadow: 0 8px 24px rgb(91 209 207 / 15%); }
+.ai-image-primary:not(:disabled):hover { filter: brightness(1.08); }
+@media (max-width: 560px) {
+  .ai-image-dialog { padding: 19px; border-radius: 19px; }
+  .ai-image-preview-wrap { min-height: 190px; max-height: 35vh; }
+  .ai-image-footer { align-items: stretch; flex-direction: column; }
+  .ai-image-primary { width: 100%; }
+}

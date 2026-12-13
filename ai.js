@@ -17,6 +17,12 @@
   const allowedEventTypes = ["", "ES締切", "Webテスト", "面接", "説明会", "面談", "インターン", "その他"];
   const allowedPriorities = ["最優先", "高", "中", "低", "未定"];
   const faqItems = [
+    { topic: "カードの位置交換", keywords: ["長押し", "入れ替え", "交換", "並べ替え", "配置変更"],
+      answer: "企業カードの長押しまたは「配置変更」で、入れ替えたいカードを相手のカードまで移動します。選んだ2枚だけが交換されます。「元に戻す」も使えます。ログイン中は端末間で配置を同期します。" },
+    { topic: "配色とマスコット", keywords: ["テーマ", "配色", "キャラ", "マスコット"],
+      answer: "配色の設定から季節やサイバーパンク、クエストボード、お菓子の国などを選べます。テーマに合わせて企業カードやキャラクターの見た目も変わります。" },
+    { topic: "就活アシスタント", keywords: ["模擬面接", "自己分析", "選考傾向", "スクショ", "画像から", "Qwen"],
+      answer: "マスコットのAI相談から今日の予定、選考傾向、自己分析、模擬面接、資料を選んで相談が使えます。参照する資料を選び、送信内容を確認してください。AIでメモ整理の「画像から読み取る」では、個人情報を塗りつぶしてから画像を送信します。自動・高速・高精度・熟考を選択できます。全てのオンラインAI機能で1日合計30回までです。" },
     {
       topic: "季節別インターンと選考の分類",
       keywords: ["夏インターン", "秋インターン", "冬インターン", "選考区分", "分類"],
@@ -60,7 +66,7 @@
     {
       topic: "AIメモ整理とTXT",
       keywords: ["ai", "メモ整理", "txt", "テキスト", "ファイル", "個人情報", "利用回数", "30回"],
-      answer: "「AIでメモ整理」では、TXTや貼り付けた文章から企業カード案を作れます。氏名・連絡先・IDなどは送信前に確認し、個人情報や秘密情報は入力しないでください。キャラからのAI相談・メモ整理・ES添削を合わせて、ログイン中の利用者1人につき1日30回まで使えます。"
+      answer: "「AIでメモ整理」では、TXTや貼り付けた文章から企業カード案を作れます。氏名・連絡先・IDなどは送信前に確認し、個人情報や秘密情報は入力しないでください。すべてのオンラインAI機能を合わせて、ログイン中の利用者1人につき1日30回まで使えます。"
     },
     {
       topic: "企業アイコン",
@@ -70,7 +76,7 @@
     {
       topic: "ステータスとゴミ箱",
       keywords: ["落選", "内定", "通過", "ステータス", "ゴミ箱", "削除", "辞退"],
-      answer: "進捗は「気になる・応募済み・選考中・採用・不採用」の5つです。企業カードの進捗を押して選ぶだけで自動保存されます。選考を開いて「冬インターンを削除」など対象名付きのボタンを押すと、その選考だけをゴミ箱に移します。他の選考のES・メモは残ります。削除した選考はゴミ箱や企業の＋から復元できます。未保存の詳細がある場合は先に保存します。"
+      answer: "進捗は「気になる・応募済み・選考中・採用・不採用・辞退」の6つです。企業カードの進捗を押して選ぶだけで自動保存されます。選考を開いて「冬インターンを削除」など対象名付きのボタンを押すと、その選考だけをゴミ箱に移します。他の選考のES・メモは残ります。削除した選考はゴミ箱や企業の＋から復元できます。未保存の詳細がある場合は先に保存します。"
     }
   ];
 
@@ -95,7 +101,7 @@
             companyName: { type: "string" },
             industry: { type: "string" },
             trackType: { type: "string", enum: allowedTrackTypes },
-            status: { type: "string", enum: ["気になる", "応募済み", "選考中", "採用", "不採用"] },
+            status: { type: "string", enum: ["気になる", "応募済み", "選考中", "採用", "不採用", "辞退"] },
             deadline: { type: "string" },
             eventDate: { type: "string" },
             eventType: { type: "string", enum: allowedEventTypes },
@@ -678,6 +684,11 @@
       "本人情報",
       (_match, label) => `${label}[本人情報を非表示]`
     );
+    // 自己紹介の定型表現も伏せる。名詞を人名と誤認する場合があるため送信前に表示する。
+    redact(/((?:名前|氏名)(?:は|が)|(?:大学院|大学|学部|学科|高校|学校|研究室|ゼミ|専門学校)(?:[1-6１-６一二三四五六]年生?)?の|(?:私|僕|わたし)は)([\p{Script=Han}々]{1,4}[ 　]?[\p{Script=Han}々]{1,4}|[ァ-ヶー]{2,12}[・ 　][ァ-ヶー]{2,12})(?=と申します|といいます|と言います|です(?:[。、！!？?\s]|$))/gu,
+      "本人情報", (_m, prefix) => prefix + "[氏名を非表示]");
+    redact(/((?:^|[。！\n、])\s*)([\p{Script=Han}々]{2,4}[ 　]?[\p{Script=Han}々]{1,4})(?=と申します)/gu,
+      "本人情報", (_m, prefix) => prefix + "[氏名を非表示]");
     redact(/https?:\/\/[^\s<>()\[\]{}]+/giu, "URL", "[URLを非表示]");
     redact(
       /((?:認証コード|確認コード|アクセスキー|API\s*キー|API\s*key|secret|token)\s*[：:=]\s*)([^\s,、;；]+)/giu,
@@ -721,7 +732,7 @@
     return `${result.total}件を非表示にします（${details}）。伏せた文章だけをAIに送ります。`;
   }
 
-  function buildRequest(redactedMemo, today = new Date().toISOString().slice(0, 10)) {
+  function buildRequest(redactedMemo, today = new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10)) {
     const schemaText = JSON.stringify(cardSchema);
     const memoText = normalizeMemoText(safeSlice(redactedMemo, maxMemoChars));
     const analysis = deriveMemoBlocks(memoText);
@@ -748,7 +759,7 @@
             "入力JSONのblocksは機械的に検出した境界ヒントです。別blockでも同じ会社・同じ選考区分なら統合し、1つのblockに複数の応募先が明記されていれば分けてください。",
             "競合・比較対象・取引先・顧客として書かれた会社や、ES回答の文章中に登場するだけの会社を応募先カードにしないでください。",
             "明記されていない内容を推測・創作しないでください。不明な文字列は空欄にしてください。",
-            "statusは気になる・応募済み・選考中・採用・不採用の5種類です。メモに状態が明記されている場合だけ設定します。応募やES提出済みは応募済み、面接や結果待ちは選考中、内定やインターン参加決定は採用、落選や辞退は不採用。ES締切だけの記述や状態が不明な場合は必ず気になるにしてください。",
+            "statusは気になる・応募済み・選考中・採用・不採用・辞退の6種類です。メモに状態が明記されている場合だけ設定します。応募やES提出済みは応募済み、面接や結果待ちは選考中、内定やインターン参加決定は採用、落選やお見送りは不採用、本人が断った場合や内定辞退は必ず辞退。ES締切だけの記述や状態が不明な場合は必ず気になるにしてください。",
             "priorityは志望度が明記されている場合だけ最優先・高・中・低にします。第一志望は最優先、不明なら必ず未定にしてください。",
             "日付は文脈と本日の日付から判断できる場合だけYYYY-MM-DDにしてください。年が不明なら最も近い将来の日付を選び、判断できなければ空欄にしてください。",
             "伏せ字を復元・推測しないでください。伏せ字そのものも出力に含めないでください。",
@@ -791,7 +802,7 @@
 
   function sanitizeChatHistory(history) {
     if (!Array.isArray(history)) return [];
-    return history.slice(-4)
+    return history.slice(-12)
       .filter((item) => item && ["user", "assistant"].includes(item.role) && typeof item.content === "string")
       .map((item) => ({ role: item.role,
         content: redactSensitiveMemo(normalizeMemoText(item.content), item.role === "user" ? maxFaqChars : maxFaqAnswerChars).text }))
@@ -922,6 +933,10 @@
   }
 
   async function reviewEs(input, options = {}) {
+    if (global.CareerAI && global.AiEsEnhanced) {
+      const value = global.AiEsEnhanced.prepare(input, global.SHUKATSU_AI).value;
+      return global.CareerAI.send({ task: "es-review", enhanced: true, ...value }, options);
+    }
     const { value } = prepareEsReview(input);
     const response = await fetchWithTimeout(endpoint, {
       method: "POST", headers: { "Content-Type": "application/json", ...authHeaders(options.accessToken) },
@@ -949,6 +964,10 @@
     if (countCharacters(memo) > maxMemoChars) {
       throw new Error(`メモは${maxMemoChars.toLocaleString("ja-JP")}文字以内にしてください。途中で切らず、内容を分けてお試しください。`);
     }
+    if (global.CareerAI) {
+      const payload = await global.CareerAI.send({ task: "cards", memo }, options);
+      return sanitizeCards(payload.cards);
+    }
     const response = await fetchWithTimeout(
       endpoint,
       {
@@ -969,6 +988,9 @@
     if (countCharacters(question) > maxFaqChars) {
       throw new Error(`質問は${maxFaqChars.toLocaleString("ja-JP")}文字以内にしてください。`);
     }
+    if (global.CareerAI) {
+      return global.CareerAI.send({ task: "faq", question, history: sanitizeChatHistory(options.history) }, options);
+    }
     const response = await fetchWithTimeout(
       endpoint,
       {
@@ -976,7 +998,7 @@
         headers: { "Content-Type": "application/json", ...authHeaders(options.accessToken) },
         body: JSON.stringify({ task: "faq", question, history: sanitizeChatHistory(options.history) })
       },
-      options.timeoutMs || 30000
+      options.timeoutMs || 65000
     );
 
     if (!response.ok) throw await responseError(response);
@@ -1245,6 +1267,8 @@
     askFaq,
     parseProviderCards,
     parseProviderFaq,
+    providerCandidates,
+    parseProviderCandidate,
     sanitizeCards,
     sanitizeFaqAnswer,
     mergeCardsByCompanyAndTrack

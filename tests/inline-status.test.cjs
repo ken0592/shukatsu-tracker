@@ -10,7 +10,7 @@ function harness(mode = 'local') {
   const scope = { userId: 'owner' };
   let current = true, renders = 0;
   const state = { mode, entries: [entry, { ...entry, id: 'winter', trackType: '冬インターン' }], pendingStatusChanges: new Set() };
-  const h = { state, simpleStatuses: ['気になる', '応募済み', '選考中', '採用', '不採用'], activeStatuses: ['気になる', '応募済み', '選考中'], finishedStatuses: ['採用', '不採用'], document: { activeElement: control, body: {} },
+  const h = { state, simpleStatuses: ['気になる', '応募済み', '選考中', '採用', '不採用', '辞退'], activeStatuses: ['気になる', '応募済み', '選考中'], finishedStatuses: ['採用', '不採用', '辞退'], document: { activeElement: control, body: {} },
     els: { companyList: { querySelectorAll: () => [] } },
     isTrashed: e => Boolean(e.deletedAt), captureUserScope: () => scope, isCurrentUserScope: () => current,
     showToast: s => messages.push(s), render: () => { renders++; control.disabled = false; control.value = state.entries.find(e => e.id === entry.id)?.status; },
@@ -83,7 +83,7 @@ test('通信失敗・競合・ログアウト・途中の更新で古い応答�
   }
 });
 
-test('旧進捗は5つの表示にまとめ、選択肢・編集フォーム・結果フィルターを揃える', () => {
+test('旧進捗は6つの表示にまとめ、辞退を不採用と分けて選択肢・編集フォーム・結果フィルターを揃える', () => {
   const x = harness();
   for (const name of ['companyStatusPicker', 'isActive', 'isFinished']) {
     const start = source.indexOf(`function ${name}(`);
@@ -97,15 +97,16 @@ test('旧進捗は5つの表示にまとめ、選択肢・編集フォーム・�
     '応募済み': ['応募済み', 'ES提出済み'],
     '選考中': ['選考中', '一次面接', '二次面接', '最終面接', 'Webテスト', '結果待ち', '選考通過'],
     '採用': ['採用', '内定', 'インターン選考通過', 'インターン参加決定', '参加済み'],
-    '不採用': ['不採用', '落選', '辞退']
+    '不採用': ['不採用', '落選'],
+    '辞退': ['辞退']
   };
   for (const [expected, legacy] of Object.entries(groups)) for (const status of legacy) {
     const entry = { ...original, status };
     assert.equal(x.h.simpleStatus(status), expected);
     const html = x.h.companyStatusPicker(entry);
-    assert.equal((html.match(/<option /g) || []).length, 5);
+    assert.equal((html.match(/<option /g) || []).length, 6);
     assert.ok(html.includes(`value="${expected}" selected`));
-    assert.equal(x.h.isFinished(entry), ['採用', '不採用'].includes(expected));
+    assert.equal(x.h.isFinished(entry), ['採用', '不採用', '辞退'].includes(expected));
     assert.equal(x.h.isActive(entry), !x.h.isFinished(entry));
     assert.equal(entry.status, status);
   }
@@ -117,9 +118,9 @@ test('旧進捗は5つの表示にまとめ、選択肢・編集フォーム・�
   assert.deepEqual(Array.from(select.matchAll(/<option>(.*?)<\/option>/g), m => m[1]), expected);
 });
 
-test('新しい5つの進捗がAI・CSVの取り込みでも失われない', () => {
+test('新しい6つの進捗がAI・CSVの取り込みでも失われない', () => {
   const ai = require('../ai.js'), csv = require('../csv-import.js');
-  for (const status of ['気になる', '応募済み', '選考中', '採用', '不採用']) {
+  for (const status of ['気になる', '応募済み', '選考中', '採用', '不採用', '辞退']) {
     assert.equal(ai.sanitizeCards([{ companyName: 'A社', status }])[0].status, status);
     assert.equal(csv.importCsv(`企業名,ステータス\nA社,${status}`).cards[0].status, status);
   }

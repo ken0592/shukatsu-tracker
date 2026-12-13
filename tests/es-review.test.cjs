@@ -57,7 +57,10 @@ async function invoke(body, options = {}) {
   global.fetch = async (url, init) => {
     calls.push({ url: String(url), init });
     if (String(url).includes("/auth/v1/user")) return Response.json({ id: "test-user", email_confirmed_at: "2026-09-05" });
-    if (String(url).includes("/rpc/consume_ai_quota")) return Response.json([{ is_allowed: options.allowed !== false, remaining: 28 }]);
+    if (String(url).includes("/rpc/manage_ai_quota")) {
+      const quota = JSON.parse(init.body);
+      return Response.json([{ is_allowed: options.allowed !== false, remaining: quota.operation === "release" ? 30 : 28 }]);
+    }
     return Response.json({ result: { response: options.invalid ? "invalid" : JSON.stringify(review) } }, { status: options.providerStatus || 200 });
   };
   const response = { headers: {}, setHeader(name, value) { this.headers[name] = value; }, status(value) { this.statusCode = value; return this; }, json(value) { this.body = value; return this; } };
@@ -72,8 +75,8 @@ test("ES添削APIは認証・共通回数制限・二重の伏せ字・不正応
   assert.equal(success.response.statusCode, 200);
   assert.deepEqual(success.response.body.review, review);
   assert.equal(success.response.body.remainingToday, 28);
-  assert.equal(success.calls.length, 3);
-  assert.equal(success.calls[2].init.body.includes("private@example.com"), false);
+  assert.deepEqual(success.calls.filter(call => call.url.includes("manage_ai_quota")).map(call => JSON.parse(call.init.body).operation), ["reserve", "commit"]);
+  assert.equal(success.calls.find(call => call.url.includes("cloudflare.com")).init.body.includes("private@example.com"), false);
   assert.ok(success.response.body.serverRedactions > 0);
   const invalid = await invoke({ task: "es-review", ...input, answer: "あ".repeat(2001) });
   assert.equal(invalid.response.statusCode, 400);
@@ -85,8 +88,12 @@ test("ES添削APIは認証・共通回数制限・二重の伏せ字・不正応
   assert.equal(limited.response.statusCode, 429);
   assert.equal(limited.calls.length, 2);
   assert.ok(Number(limited.response.headers["Retry-After"]) > 0);
-  assert.equal((await invoke({ task: "es-review", ...input }, { invalid: true })).response.statusCode, 422);
-  assert.equal((await invoke({ task: "es-review", ...input }, { providerStatus: 429 })).response.statusCode, 429);
+  const invalidOutput = await invoke({ task: "es-review", ...input }, { invalid: true });
+  assert.equal(invalidOutput.response.statusCode, 422);
+  assert.deepEqual(invalidOutput.calls.filter(call => call.url.includes("manage_ai_quota")).map(call => JSON.parse(call.init.body).operation), ["reserve", "release"]);
+  const providerBusy = await invoke({ task: "es-review", ...input }, { providerStatus: 429 });
+  assert.equal(providerBusy.response.statusCode, 429);
+  assert.deepEqual(providerBusy.calls.filter(call => call.url.includes("manage_ai_quota")).map(call => JSON.parse(call.init.body).operation), ["reserve", "release"]);
 });
 
 test("クライアントも送信前に検証・伏せ字処理を行い、ready=falseを尊重する", async () => {

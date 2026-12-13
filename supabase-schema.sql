@@ -292,3 +292,61 @@ $$;
 
 revoke all on function public.consume_ai_quota() from public, anon;
 grant execute on function public.consume_ai_quota() to authenticated;
+
+-- AIの利用枠を一時確保し、正常な応答だけをカウントする。リクエスト本文は記録しない。
+begin;
+alter table public.ai_daily_usage add column if not exists reservations jsonb not null default '{}'::jsonb;
+
+create or replace function public.manage_ai_quota(operation text, ticket uuid, usage_day date)
+returns table (is_allowed boolean, remaining integer)
+language plpgsql security definer set search_path = public, pg_temp
+as $$
+declare
+  uid_now uuid := auth.uid();
+  today_jst date := (now() at time zone 'Asia/Tokyo')::date;
+  used integer;
+  held jsonb;
+  allowed boolean := true;
+  available integer;
+begin
+  if uid_now is null or operation is null or operation not in ('check','reserve','commit','release')
+    or (operation <> 'check' and ticket is null) or usage_day is null
+    or (usage_day <> today_jst and not (usage_day = today_jst - 1 and operation in ('commit','release'))) then
+    raise exception 'invalid quota request';
+  end if;
+  insert into public.ai_daily_usage(user_id,usage_date,request_count)
+    values(uid_now,usage_day,0) on conflict do nothing;
+  select u.request_count, u.reservations into used, held
+    from public.ai_daily_usage u where user_id = uid_now and usage_date = usage_day for update;
+  -- サーバーが途中で停止しても2分後に再利用できる。
+  select coalesce(jsonb_object_agg(k,v),'{}'::jsonb) into held
+    from jsonb_each_text(held) as r(k,v) where v::timestamptz > now() - interval '2 minutes';
+  available := greatest(0,30 - used - (select count(*) from jsonb_object_keys(held)));
+  if operation = 'reserve' then
+    allowed := available > 0 and not (held ? ticket::text);
+    if allowed then
+      held := held || jsonb_build_object(ticket::text,now());
+      available := available - 1;
+    end if;
+  elsif operation in ('commit','release') then
+    allowed := held ? ticket::text;
+    if allowed then
+      held := held - ticket::text;
+      if operation = 'commit' and used < 30 then
+        used := used + 1;
+      elsif operation = 'commit' then
+        allowed := false;
+      else
+        available := least(30 - used,available + 1);
+      end if;
+    end if;
+  end if;
+  update public.ai_daily_usage set request_count = used, reservations = held
+    where user_id = uid_now and usage_date = usage_day;
+  return query select allowed, greatest(0,available);
+end;
+$$;
+
+revoke all on function public.manage_ai_quota(text,uuid,date) from public, anon;
+grant execute on function public.manage_ai_quota(text,uuid,date) to authenticated;
+commit;

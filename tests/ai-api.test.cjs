@@ -7,7 +7,7 @@ const ai = require("../ai.js");
 const handler = require("../api/ai-cards.js");
 
 const AUTH_URL_PART = "/auth/v1/user";
-const QUOTA_URL_PART = "/rpc/consume_ai_quota";
+const QUOTA_URL_PART = "/rpc/manage_ai_quota";
 const PROVIDER_URL_PART = "api.cloudflare.com";
 
 function mockResponse() {
@@ -96,6 +96,10 @@ function createFetchMock({
   authStatus = 200,
   quotaPayload = [{ is_allowed: true, remaining: 29 }],
   quotaStatus = 200,
+  quotaCommitPayload = [{ is_allowed: true, remaining: 29 }],
+  quotaReleasePayload = [{ is_allowed: true, remaining: 30 }],
+  quotaCommitStatus = 200,
+  quotaReleaseStatus = 200,
   providerPayload = validCardProviderPayload(),
   providerStatus = 200
 } = {}) {
@@ -105,7 +109,12 @@ function createFetchMock({
     calls.push({ url: stringUrl, options });
 
     if (stringUrl.includes(AUTH_URL_PART)) return jsonResponse(userPayload, authStatus);
-    if (stringUrl.includes(QUOTA_URL_PART)) return jsonResponse(quotaPayload, quotaStatus);
+    if (stringUrl.includes(QUOTA_URL_PART)) {
+      const payload = JSON.parse(options.body || "{}");
+      if (payload.operation === "commit") return jsonResponse(quotaCommitPayload, quotaCommitStatus);
+      if (payload.operation === "release") return jsonResponse(quotaReleasePayload, quotaReleaseStatus);
+      return jsonResponse(quotaPayload, quotaStatus);
+    }
     if (stringUrl.includes(PROVIDER_URL_PART)) return jsonResponse(providerPayload, providerStatus);
     throw new Error(`Unexpected URL: ${stringUrl}`);
   };
@@ -129,6 +138,10 @@ function callsFor(calls, urlPart) {
   return calls.filter((call) => call.url.includes(urlPart));
 }
 
+function quotaOperations(calls) {
+  return callsFor(calls, QUOTA_URL_PART).map((call) => JSON.parse(call.options.body));
+}
+
 async function testCardsBackwardCompatibilityAndRemainingCount() {
   const { calls, response } = await invoke(
     postRequest(
@@ -148,7 +161,13 @@ async function testCardsBackwardCompatibilityAndRemainingCount() {
   assert.ok(response.body.serverRedactions >= 2);
 
   assert.equal(callsFor(calls, AUTH_URL_PART).length, 1);
-  assert.equal(callsFor(calls, QUOTA_URL_PART).length, 1);
+  assert.equal(calls.some((call) => call.url.includes("/rpc/consume_ai_quota")), false, "旧quota RPCへフォールバックしない");
+  assert.deepEqual(quotaOperations(calls).map(({ operation }) => operation), ["reserve", "commit"]);
+  const [reservation, commit] = quotaOperations(calls);
+  assert.match(reservation.ticket, /^[0-9a-f-]{36}$/iu);
+  assert.equal(commit.ticket, reservation.ticket);
+  assert.match(reservation.usage_day, /^\d{4}-\d{2}-\d{2}$/u);
+  assert.equal(commit.usage_day, reservation.usage_day);
   const providerCalls = callsFor(calls, PROVIDER_URL_PART);
   assert.equal(providerCalls.length, 1);
   assert.equal(providerCalls[0].options.headers["Content-Type"], "application/json");
@@ -235,6 +254,15 @@ async function testUnauthenticatedRequestsReturn401() {
   assert.equal(callsFor(invalidToken.calls, PROVIDER_URL_PART).length, 0);
 }
 
+async function testAuthenticatedHealthChecksQuotaWithoutReserving() {
+  const { calls, response } = await invoke({ method: "GET", headers: { authorization: "Bearer valid-user-token" } });
+  assert.equal(response.statusCode, 200);
+  assert.equal(response.body.remainingToday, 29);
+  assert.deepEqual(quotaOperations(calls).map(({ operation }) => operation), ["check"]);
+  assert.equal(quotaOperations(calls)[0].ticket, null);
+  assert.equal(callsFor(calls, PROVIDER_URL_PART).length, 0);
+}
+
 async function testQuotaRejectionReturns429WithoutProviderCall() {
   const { calls, response } = await invoke(
     postRequest({ task: "faq", question: "使い方を教えて" }),
@@ -244,7 +272,7 @@ async function testQuotaRejectionReturns429WithoutProviderCall() {
   assert.equal(response.statusCode, 429);
   assert.match(response.body.error, /利用回数/);
   assert.ok(Number(response.headers["Retry-After"]) > 0);
-  assert.equal(callsFor(calls, QUOTA_URL_PART).length, 1);
+  assert.deepEqual(quotaOperations(calls).map(({ operation }) => operation), ["reserve"]);
   assert.equal(callsFor(calls, PROVIDER_URL_PART).length, 0);
 }
 
@@ -256,7 +284,7 @@ async function testQuotaFailureReturns503WithoutProviderCall() {
 
   assert.equal(response.statusCode, 503);
   assert.match(response.body.error, /利用回数/);
-  assert.equal(callsFor(calls, QUOTA_URL_PART).length, 1);
+  assert.deepEqual(quotaOperations(calls).map(({ operation }) => operation), ["reserve"]);
   assert.equal(callsFor(calls, PROVIDER_URL_PART).length, 0);
 }
 
@@ -278,7 +306,7 @@ async function testFaqLimitCountsUnicodeCharacters() {
     { providerPayload: validFaqProviderPayload("絵文字を含む質問を受け付けました。") }
   );
   assert.equal(atLimit.response.statusCode, 200);
-  assert.equal(callsFor(atLimit.calls, QUOTA_URL_PART).length, 1);
+  assert.deepEqual(quotaOperations(atLimit.calls).map(({ operation }) => operation), ["reserve", "commit"]);
   assert.equal(callsFor(atLimit.calls, PROVIDER_URL_PART).length, 1);
 
   const overLimit = await invoke(
@@ -297,7 +325,7 @@ async function testRepeatedCompanySectionsAreNotRejectedAsThirteenCompanies() {
   const { calls, response } = await invoke(postRequest({ task: "cards", memo }));
 
   assert.equal(response.statusCode, 200);
-  assert.equal(callsFor(calls, QUOTA_URL_PART).length, 1);
+  assert.deepEqual(quotaOperations(calls).map(({ operation }) => operation), ["reserve", "commit"]);
   assert.equal(callsFor(calls, PROVIDER_URL_PART).length, 1);
 }
 
@@ -348,8 +376,19 @@ async function testInvalidProviderOutputReturns422() {
   assert.equal(response.statusCode, 422);
   assert.match(response.body.error, /AIの回答/);
   assert.equal(callsFor(calls, AUTH_URL_PART).length, 1);
-  assert.equal(callsFor(calls, QUOTA_URL_PART).length, 1);
+  assert.deepEqual(quotaOperations(calls).map(({ operation }) => operation), ["reserve", "release"]);
   assert.equal(callsFor(calls, PROVIDER_URL_PART).length, 1);
+}
+
+async function testProviderFailureReleasesReservation() {
+  const { calls, response } = await invoke(
+    postRequest({ task: "faq", question: "使い方を教えて" }),
+    { providerStatus: 429 }
+  );
+  assert.equal(response.statusCode, 429);
+  assert.deepEqual(quotaOperations(calls).map(({ operation }) => operation), ["reserve", "release"]);
+  assert.equal(quotaOperations(calls)[0].ticket, quotaOperations(calls)[1].ticket);
+  assert.match(response.body.error, /消費していません/u);
 }
 
 const tests = [
@@ -357,6 +396,7 @@ const tests = [
   ["Content-Type必須", testContentTypeIsRequired],
   ["FAQ成功・質問PIIのサーバー側伏せ字", testFaqSuccessRedactsPiiBeforeProvider],
   ["未認証401", testUnauthenticatedRequestsReturn401],
+  ["ログイン中のヘルスチェックは回数確認のみ", testAuthenticatedHealthChecksQuotaWithoutReserving],
   ["quota拒否429・provider未呼出", testQuotaRejectionReturns429WithoutProviderCall],
   ["quota障害503・provider未呼出", testQuotaFailureReturns503WithoutProviderCall],
   ["長すぎるFAQ 413", testTooLongFaqReturns413BeforeQuotaAndProvider],
@@ -365,7 +405,8 @@ const tests = [
   ["異なる13社はquota消費前に拒否", testThirteenUniqueCompanyCandidatesAreRejectedBeforeQuota],
   ["長すぎるメモを黙って切らず413", testTooLongMemoReturns413WithoutSilentTruncation],
   ["未知task 400", testUnknownTaskReturns400BeforeQuotaAndProvider],
-  ["provider不正出力422", testInvalidProviderOutputReturns422]
+  ["provider不正出力422", testInvalidProviderOutputReturns422],
+  ["provider障害で仮確保を解放", testProviderFailureReleasesReservation]
 ];
 
 async function main() {

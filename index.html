@@ -14,6 +14,10 @@
     <link rel="stylesheet" href="./atmosphere.css" />
     <link rel="stylesheet" href="./storybook.css" />
     <link rel="stylesheet" href="./company-cards.css" />
+    <link rel="stylesheet" href="./career-ai.css" />
+    <link rel="stylesheet" href="./career-assistant.css" />
+    <link rel="stylesheet" href="./ai-es.css" />
+    <link rel="stylesheet" href="./ai-image.css" />
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.110.8/dist/umd/supabase.min.js" crossorigin="anonymous"></script>
     <script src="./config.js"></script>
   </head>
@@ -260,6 +264,7 @@
                     <option>選考中</option>
                     <option>採用</option>
                     <option>不採用</option>
+              <option>辞退</option>
                   </select>
                 </label>
                 <label>
@@ -371,15 +376,15 @@
         <div class="form-heading">
           <div>
             <p class="eyebrow">Online AI</p>
-            <h2 id="aiImportTitle">TXT・CSVから企業カードを作る</h2>
+            <h2 id="aiImportTitle">メモや画像から企業カードを作る</h2>
           </div>
           <button class="icon-button" id="closeAiImportButton" type="button" aria-label="内容を保持して閉じる">×</button>
         </div>
 
         <section class="ai-safety-banner" aria-label="AIの安全対策">
-          <span class="ai-local-badge">利用料 0円・どの端末でも利用可</span>
+          <span class="ai-local-badge">送信内容を確認</span>
           <div>
-            <strong>TXTだけを伏せ字にしてAIへ、CSVは端末内だけで解析します</strong>
+            <strong>文章は伏せ字にしてAIへ、CSVは端末内で解析します</strong>
             <p>CSVのマイページIDやURLはAIへ送りません。TXT・Markdown内のラベル付きIDも、会社を端末内で安全に特定できた場合だけカード案へ戻し、AIへ送る文章では伏せ字にします。パスワードと保管場所の列は取り込まず、メモなどに紛れた認証情報も保存前に伏せ字にします。元ファイルは保存しません。</p>
           </div>
         </section>
@@ -393,6 +398,7 @@
 
         <div class="ai-file-row">
           <button class="secondary-button" id="selectAiMemoFileButton" type="button" aria-describedby="aiMemoFileName">TXT・CSVファイルを選ぶ</button>
+          <button type="button" id="openAiImage" class="secondary-button">画像から読み取る</button>
           <input id="aiMemoFileInput" type="file" accept="text/plain,.txt,.md,text/markdown,.csv,text/csv,application/csv,application/vnd.ms-excel" multiple hidden />
           <span id="aiMemoFileName" role="status" aria-live="polite">ファイル未選択</span>
         </div>
@@ -409,12 +415,13 @@
           </details>
         </section>
 
+        <div data-ai-controls></div>
         <div class="ai-connection-row">
           <strong>ログイン中の利用者は、PC・スマホのどちらからでも使えます</strong>
-          <span class="ai-connection-status connected" id="aiConnectionStatus" role="status">オンライン</span>
+          <span class="ai-connection-status" id="aiConnectionStatus" role="status">送信前</span>
         </div>
 
-        <p class="ai-setup-note">CSVだけならAI利用回数を消費しません。TXTを一緒に整理するときだけ、AI相談・ES添削と合わせて1人1日30回の上限に数えます。</p>
+        <p class="ai-setup-note">CSVは端末内だけで解析します。文章・画像の解析はほかのAI機能と合わせて1日30回までです。</p>
 
         <div class="ai-error" id="aiImportError" role="alert" hidden></div>
         <p class="visually-hidden" id="aiResultStatus" role="status" aria-live="polite"></p>
@@ -471,6 +478,7 @@
               <option>選考中</option>
               <option>採用</option>
               <option>不採用</option>
+              <option>辞退</option>
             </select>
           </label>
         </div>
@@ -587,6 +595,7 @@
         <section class="company-branch-navigation" aria-label="この企業の選考">
           <div class="selection-toolbar"><strong>この企業の選考</strong><button class="delete-button small-button" id="deleteBranchButton" type="button">この選考を削除</button></div>
           <div id="detailBranchNavigation" class="branch-choices"></div>
+          <button type="button" id="detailInterview" class="secondary-button career-interview">この選考で模擬面接</button>
           <p class="field-hint">選考を切り替えると、編集中のES・メモを自動保存します。</p>
         </section>
         <div class="detail-tabs" role="tablist" aria-label="企業詳細の表示切り替え">
@@ -686,10 +695,19 @@
         <button class="secondary-button small-button" id="clearMascotChatButton" type="button">会話をリセット</button>
         <button class="icon-button" id="closeMascotHelpButton" type="button" aria-label="閉じる">×</button>
       </div>
+      <div class="career-shortcuts" aria-label="就活アシスタント">
+        <button type="button" data-career-mode="plan">今日の予定</button>
+        <button type="button" data-career-mode="interview">模擬面接</button>
+        <button type="button" data-career-mode="analysis">自己分析</button>
+        <button type="button" data-career-mode="trends">選考傾向</button>
+        <button type="button" data-career-mode="chat">資料を選んで相談</button>
+      </div>
       <div class="help-chat-log" id="mascotHelpLog" aria-live="polite">
         <p class="help-message assistant">使い方や就活の悩みを聞かせてね。AIが一緒に考えるよ。続けて質問もできるよ。</p>
       </div>
-      <p class="help-chat-note" id="mascotHelpNote">ログインして利用できます。質問と直近2往復をAIへ送り、保存済みデータは参照しません。個人情報は入力しないでください。メモ整理・ES添削と共通で1日30回までです。</p>
+      <p class="help-chat-note" id="mascotHelpNote">通常の相談では質問と直近6往復を送ります。保存済みの資料は参照しません。個人情報は入力しないでください。</p>
+      <div data-ai-controls></div>
+      <p class="career-redaction" id="faqRedacted" hidden></p>
       <form class="help-chat-form" id="mascotHelpForm">
         <input id="mascotHelpInput" autocomplete="off" aria-label="AIへの相談" aria-describedby="mascotHelpNote" placeholder="例: 面接が不安。何から準備する？" />
         <button class="primary-button" id="mascotHelpSubmitButton" type="submit">送信</button>
@@ -708,9 +726,10 @@
         <p class="es-review-note">字数は見出し・設問から読み取った目安です。空白・改行も数えます。提出先の数え方も確認してください。</p>
       </section>
       <section class="es-review-section">
-        <h3>AIに送る文章</h3>
-        <p class="es-review-note">この質問と回答だけをCloudflareのAIに送ります。伏せ字の漏れがあれば閉じて修正してください。</p>
+        <h3>AI添削を実行</h3>
+        <p class="es-review-note">設問・回答と自分で選んだ参考情報を送信します。伏せ字の漏れがあれば送信前に修正してください。</p>
         <pre class="es-review-preview" id="esReviewPreview"></pre>
+        <div data-ai-controls></div>
         <p id="esReviewStatus" role="status" aria-live="polite"></p>
         <button class="primary-button" id="generateEsReviewButton" type="button">この内容でAI添削する（1回）</button>
         <p class="es-review-note">メモ整理・AI相談と共通で1日30回まで。AIが事実や字数を間違えることもあるため、取り込む前に確認してください。</p>
@@ -718,6 +737,7 @@
       <section class="es-review-section" id="esReviewResult" hidden>
         <h3>添削結果</h3>
         <p id="esReviewSummary"></p>
+        <div id="esReviewEnhancedResult"></div>
         <h4>良いところ</h4><ul id="esReviewStrengths"></ul>
         <h4>見直すとよいところ</h4><ul id="esReviewImprovements"></ul>
         <h4>推敲案</h4><pre class="es-review-preview" id="esReviewRevised"></pre>
@@ -778,6 +798,9 @@
 
     <script src="./quotes.js"></script>
     <script src="./ai.js"></script>
+    <script src="./career-ai.js"></script>
+    <script src="./ai-es.js"></script>
+    <script src="./ai-image.js"></script>
     <script src="./company-icons.js"></script>
     <script src="./company-groups.js"></script>
     <script src="./company-pins.js"></script>
@@ -787,6 +810,7 @@
     <script src="./csv-import.js"></script>
     <script src="./scratchpad.js"></script>
     <script src="./app.js"></script>
+    <script src="./career-assistant.js"></script>
     <script type="module" src="./mascot-motion.js"></script>
   </body>
 </html>

@@ -16,7 +16,7 @@ const companyNameCollator = new Intl.Collator("ja", {
   sensitivity: "base",
   numeric: true
 });
-const simpleStatuses = ["気になる", "応募済み", "選考中", "採用", "不採用"];
+const simpleStatuses = ["気になる", "応募済み", "選考中", "採用", "不採用", "辞退"];
 // Accept older records and backups without rewriting their original status.
 const activeStatuses = ["気になる", "応募予定", "応募済み", "ES提出済み", "Webテスト", "一次面接", "二次面接", "最終面接", "結果待ち", "選考通過", "インターン選考通過", "インターン参加決定", "選考中"];
 const finishedStatuses = ["内定", "落選", "辞退", "参加済み", "採用", "不採用"];
@@ -368,6 +368,27 @@ const companyPins = window.SHUKATSU_PINS.createStore({
     : "ピンを同期できませんでした。接続を確認して、もう一度お試しください。")
 });
 
+// Only fields that can be selected in the assistant. No account, site credentials or private notes.
+window.SHUKATSU_CAREER_CONTEXT = () => ({
+  session: state.mode === "cloud" && Boolean(state.session?.access_token),
+  entries: activeEntries().map(({id, companyName, trackType, status, priority, deadline, eventType, eventDate, esItems}) =>
+    ({id, companyName, trackType, status, priority, deadline, eventType, eventDate, esItems}))
+});
+window.CareerAI?.configure(() => state.session);
+window.receiveImageCards = cards => {
+  if (state.aiGeneratePending || state.aiFileReadPending) throw Error("ほかの読み込みが終わるまでお待ちください。");
+  const incoming = localAi.sanitizeCards(cards);
+  if (!incoming.length) throw Error("有効な企業名が見つかりませんでした。");
+  state.aiCards = consolidateAiImportCards([...state.aiCards, ...incoming]);
+  setAiImportNotice("画像から読み取りました。日時や選考結果を確認し、必要なカードを開いて保存してください。");
+  if (!els.aiImportDialog.open) openAiImportDialog({focusResults:true});
+  else {
+    setAiImportError("");
+    renderAiCards();
+    els.aiResultList.querySelector("[data-ai-card-index]:not(:disabled)")?.focus();
+  }
+};
+
 bindEvents();
 init();
 
@@ -426,7 +447,14 @@ function bindEvents() {
     panel: document.querySelector("#companyIconCandidates"),
     button: document.querySelector("#findCompanyIconButton")
   });
-  els.openAiImportButton.addEventListener("click", openAiImportDialog);
+  document.querySelector("#openAiImage").addEventListener("click", () => {
+    if (!state.aiGeneratePending && !state.aiFileReadPending) window.AiImage.open();
+  });
+  document.querySelector("#detailInterview").addEventListener("click", () =>
+    window.CareerAssistant.open({mode:"interview",entryId:state.detailEditingId}));
+  document.querySelectorAll("[data-career-mode]").forEach(button => button.addEventListener("click", () =>
+    window.CareerAssistant.open({mode:button.dataset.careerMode})));
+  els.openAiImportButton.addEventListener("click", () => openAiImportDialog());
   els.closeAiImportButton.addEventListener("click", () => closeAiImportDialog(false));
   els.clearAiImportButton.addEventListener("click", clearAiImportData);
   els.aiImportDialog.addEventListener("cancel", (event) => {
@@ -516,7 +544,13 @@ function bindEvents() {
     resetMascotChat();
     els.mascotHelpInput.focus();
   });
-  els.mascotHelpInput.addEventListener("input", () => els.mascotHelpInput.setCustomValidity(""));
+  els.mascotHelpInput.addEventListener("input", () => {
+    els.mascotHelpInput.setCustomValidity("");
+    const preview = document.querySelector("#faqRedacted");
+    const result = localAi.redactSensitiveMemo(els.mascotHelpInput.value, localAi.maxFaqChars);
+    preview.textContent = result.total ? "送信する質問　" + result.text : "";
+    preview.hidden = !result.total;
+  });
   els.closeCelebrationButton.addEventListener("click", closeCelebration);
   els.celebrationOverlay.addEventListener("click", (event) => {
     if (event.target === els.celebrationOverlay) closeCelebration();
@@ -708,6 +742,11 @@ function bindEvents() {
   });
 
   document.addEventListener("click", (event) => {
+    const interview = event.target.closest("[data-interview-id]");
+    if (interview) {
+      window.CareerAssistant.open({mode:"interview",entryId:interview.dataset.interviewId});
+      return;
+    }
     const pinButton = event.target.closest("[data-pin-company]");
     if (pinButton) { toggleCompanyPin(pinButton.dataset.pinCompany); return; }
     const copyIdButton = event.target.closest("[data-copy-mypage-id]");
@@ -904,6 +943,9 @@ function clearUserScopedUiState(options = {}) {
   els.authForm.reset();
   clearAiImportData();
   closeAiImportDialog(false);
+  globalThis.CareerAI?.reset();
+  globalThis.CareerAssistant?.reset();
+  globalThis.AiImage?.reset();
   clearFaqUserScopedUiState();
   resetEntryForm();
   resetTemplateForm();
@@ -938,6 +980,7 @@ function resetMascotChat() {
   state.faqHistory = [];
   setFaqPending(false);
   els.mascotHelpInput.value = "";
+  if (globalThis.document?.querySelector?.("#faqRedacted")) document.querySelector("#faqRedacted").hidden = true;
   els.mascotHelpInput.setCustomValidity("");
   els.mascotHelpLog.textContent = "";
   appendHelpMessage(
@@ -1004,6 +1047,7 @@ async function handleSignOut() {
 }
 
 function openAiImportDialog(options = {}) {
+  globalThis.CareerAI?.refresh();
   updateAiPrivacyPreview();
   renderAiCards();
   setAiImportError("");
@@ -1042,7 +1086,7 @@ function clearAiImportData() {
   state.aiReviewedConflictKeys.clear();
   setAiImportError("");
   setAiImportNotice("");
-  setAiConnectionStatus("オンライン", "connected");
+  setAiConnectionStatus("送信前", "");
   updateAiGenerateButton();
   updateAiPrivacyPreview();
   renderAiCards();
@@ -1594,6 +1638,8 @@ function updateAiGenerateButton() {
   const pastedCsv = Boolean(els.aiMemoInput.value.trim() && localCsv?.looksLikeCsv(els.aiMemoInput.value));
   els.generateAiCardsButton.disabled = busy;
   els.selectAiMemoFileButton.disabled = busy;
+  const imageButton = globalThis.document?.querySelector?.("#openAiImage");
+  if (imageButton) imageButton.disabled = busy;
   els.aiMemoInput.readOnly = busy;
   els.aiImportForm.setAttribute("aria-busy", String(busy));
   if (state.aiFileReadPending) {
@@ -3440,6 +3486,10 @@ function esReviewElement(name) {
 }
 
 function closeEsReview() {
+  if (globalThis.AiEsEnhanced) {
+    document.querySelector("#aiEsEnhanced")?.remove();
+    esReviewElement("EnhancedResult").replaceChildren();
+  }
   state.esReviewDraft?.controller?.abort();
   state.esReviewDraft = null;
   const dialog = esReviewElement("Dialog");
@@ -3470,6 +3520,18 @@ function openEsReview(pane) {
   button.disabled = true;
   document.querySelector("#applyEsReviewButton").disabled = false;
   try {
+    if (globalThis.AiEsEnhanced) {
+      draft.companyName = state.detailBaseEntry?.companyName;
+      esReviewElement("Preview").hidden = true;
+      const data = window.SHUKATSU_CAREER_CONTEXT();
+      window.AiEsEnhanced.open(draft, {entries:data.entries});
+      esReviewElement("Status").textContent = !data.session ? "AI添削にはログインが必要です。" :
+        answer.trim() ? "" : "過去のESを選ぶと、回答の下書きを作れます。";
+      button.disabled = !data.session || !window.AiEsEnhanced.canSubmit(draft);
+      window.CareerAI.refresh();
+      esReviewElement("Dialog").showModal();
+      return;
+    }
     const prepared = localAi.prepareEsReview(draft);
     draft.input = prepared.value;
     esReviewElement("Preview").textContent = `質問：${prepared.value.question}\n\n回答：${prepared.value.answer}`;
@@ -3491,7 +3553,14 @@ function isCurrentEsReview(draft) {
 
 async function generateEsReview() {
   const draft = state.esReviewDraft;
-  if (!draft?.input || draft.pending || !isCurrentEsReview(draft) || !state.session?.access_token) return;
+  if (!draft || draft.pending || !isCurrentEsReview(draft) || !state.session?.access_token) return;
+  if (globalThis.AiEsEnhanced) {
+    const prepared = window.AiEsEnhanced.collectInput(draft);
+    if (prepared.error) { esReviewElement("Status").textContent = prepared.error; return; }
+    draft.input = prepared.value;
+    document.querySelectorAll("#aiEsEnhanced :is(select,textarea,input)").forEach(field => field.disabled = true);
+  }
+  if (!draft.input) return;
   draft.pending = true;
   draft.controller = new AbortController();
   const button = document.querySelector("#generateEsReviewButton");
@@ -3502,6 +3571,13 @@ async function generateEsReview() {
     const result = await localAi.reviewEs(draft.input, { accessToken: state.session.access_token, signal: draft.controller.signal });
     if (!isCurrentEsReview(draft)) return;
     draft.review = result.review;
+    if (globalThis.AiEsEnhanced) {
+      esReviewElement("EnhancedResult").innerHTML = window.AiEsEnhanced.render(result.review, {...draft.input, original:draft.answer});
+      esReviewElement("Result").hidden = false;
+      esReviewElement("Status").textContent = "添削できました。追加された事実や数字を確認してください。";
+      esReviewElement("Result").scrollIntoView({ block:"start", behavior:"smooth" });
+      return;
+    }
     esReviewElement("Summary").textContent = result.review.summary;
     for (const name of ["Strengths", "Improvements"]) {
       const items = result.review[name.toLowerCase()];
@@ -3518,6 +3594,9 @@ async function generateEsReview() {
     if (isCurrentEsReview(draft)) {
       draft.pending = false;
       button.disabled = Boolean(draft.review);
+      if (!draft.review && globalThis.AiEsEnhanced) {
+        document.querySelectorAll("#aiEsEnhanced :is(select,textarea,input)").forEach(field => field.disabled = false);
+      }
       button.textContent = draft.review ? "添削済み" : "もう一度AI添削する（1回）";
     }
   }
@@ -3536,7 +3615,8 @@ function applyEsReview() {
     esReviewElement("Status").textContent = "回答は1つの質問につき20件までです。不要な回答を整理してから追加してください。";
     return;
   }
-  const variant = createEsVariant(`${original.label || "回答"}・AI添削`, draft.review.revisedAnswer);
+  const label = draft.input?.targetCharacters ? draft.input.targetCharacters + "字" : original.label || "回答";
+  const variant = createEsVariant(`${label}・AI添削`, draft.review.revisedAnswer);
   item.variants.push(variant);
   item.activeVariantId = variant.id;
   replaceEsCard(draft.card, item, true);
@@ -4829,6 +4909,7 @@ function renderCompanyGroups(visibleEntries) {
       </div>
       <div class="company-card-actions">
         ${companyMypageLinks(branches)}
+        <button type="button" class="career-interview-icon" data-interview-id="${escapeAttribute(source.id)}" title="模擬面接" aria-label="${escapeAttribute(source.companyName)}の模擬面接"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v5M8 22h8"/></svg></button>
         <button class="company-pin-button" data-pin-company="${escapeAttribute(source.id)}" type="button" aria-pressed="${group.pinned}" aria-label="${escapeAttribute(source.companyName)}${group.pinned ? "の固定を解除" : "を先頭に固定"}" title="${group.pinned ? "固定を解除" : "先頭に固定"}" ${state.mode === "cloud" && companyPins.isPending(model.key(source) || source.id) ? "disabled" : ""}>
           <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path class="pin-head" d="M8 3h8l-1 7 3 3v2H6v-2l3-3-1-7Z"/><path d="M12 15v7"/></svg>
         </button>
@@ -4958,7 +5039,6 @@ function companyStatusPicker(entry) {
         const selected = status === simpleStatus(entry.status);
         let label = status;
         if (status === "採用" && ["本選考", "早期選考"].includes(entry.trackType)) label = "採用（内定）";
-        if (selected && entry.status === "辞退") label = "辞退";
         return `<option value="${escapeAttribute(status)}" ${selected ? "selected" : ""}>${escapeHtml(label)}</option>`;
       }).join("")}
     </select>
@@ -6283,6 +6363,7 @@ function showToast(message) {
 }
 
 function openMascotHelp() {
+  globalThis.CareerAI?.refresh();
   els.mascotHelpPanel.hidden = false;
   els.mascot.setAttribute("aria-expanded", "true");
   playMascotMotion("greet");
@@ -6310,8 +6391,9 @@ async function handleMascotHelpSubmit(event) {
   }
   els.mascotHelpInput.setCustomValidity("");
 
-  appendHelpMessage(question, "user");
+  appendHelpMessage(localAi?.redactSensitiveMemo?.(question, maxFaqChars).text || question, "user");
   els.mascotHelpInput.value = "";
+  if (globalThis.document?.querySelector?.("#faqRedacted")) document.querySelector("#faqRedacted").hidden = true;
   if (state.mode === "local") {
     appendHelpMessage("AIに相談するには、公開版を開いてログインしてください。", "assistant error");
     els.mascotHelpInput.value = question;
@@ -6438,12 +6520,12 @@ function matchesListFilter(entry) {
 
 function isActive(entry) {
   if (isTrashed(entry)) return false;
-  return !["採用", "不採用"].includes(simpleStatus(entry.status));
+  return !["採用", "不採用", "辞退"].includes(simpleStatus(entry.status));
 }
 
 function isFinished(entry) {
   if (isTrashed(entry)) return false;
-  return ["採用", "不採用"].includes(simpleStatus(entry.status));
+  return ["採用", "不採用", "辞退"].includes(simpleStatus(entry.status));
 }
 
 function activeEntries() {
@@ -6653,7 +6735,7 @@ function trackTag(trackType) {
 function simpleStatus(status) {
   if (simpleStatuses.includes(status)) return status;
   if (["内定", "インターン選考通過", "インターン参加決定", "参加済み"].includes(status)) return "採用";
-  if (["落選", "辞退"].includes(status)) return "不採用";
+  if (status === "落選") return "不採用";
   if (status === "ES提出済み") return "応募済み";
   if (["Webテスト", "一次面接", "二次面接", "最終面接", "結果待ち", "選考通過"].includes(status)) return "選考中";
   return "気になる";

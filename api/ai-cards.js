@@ -1,6 +1,8 @@
 "use strict";
 
 const ai = require("../ai.js");
+const tasks = require("../lib/ai-tasks.js");
+const { randomUUID } = require("node:crypto");
 
 const SUPABASE_URL = process.env.SUPABASE_URL || "https://fqsacoijtxgzsnvluecy.supabase.co";
 const SUPABASE_PUBLISHABLE_KEY = process.env.SUPABASE_PUBLISHABLE_KEY || "sb_publishable_49ZKBFL3sb9DeJhPt5EXrg_YKvAsptw";
@@ -14,10 +16,14 @@ module.exports = async function handler(request, response) {
   response.setHeader("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'");
 
   if (request.method === "GET") {
+    const accessToken = readBearerToken(request.headers?.authorization);
+    const day = tasks.dayJst();
+    const quota = accessToken && await authenticateUser(accessToken)
+      ? await manageQuota(accessToken, "check", null, day) : null;
     return response.status(200).json({
       ready: Boolean(process.env.CLOUDFLARE_ACCOUNT_ID && process.env.CLOUDFLARE_AI_TOKEN),
-      loginRequired: true,
-      model: CLOUDFLARE_MODEL
+      loginRequired: true, model: CLOUDFLARE_MODEL, qwen4: tasks.qwen4Ready(),
+      remainingToday: quota?.remaining ?? null, day
     });
   }
 
@@ -31,12 +37,10 @@ module.exports = async function handler(request, response) {
     return response.status(415).json({ error: "JSON形式で送信してください。" });
   }
   const contentLength = Number(request.headers?.["content-length"] || 0);
-  if (Number.isFinite(contentLength) && contentLength > 64 * 1024) {
+  const bodyLimit = request.body?.task === "image" ? 3 * 1024 * 1024 :
+    request.body?.task === "career" ? 192 * 1024 : 64 * 1024;
+  if (contentLength > bodyLimit || Buffer.byteLength(typeof request.body === "string" ? request.body : JSON.stringify(request.body ?? "")) > bodyLimit) {
     return response.status(413).json({ error: "送信内容が大きすぎます。" });
-  }
-
-  if (!process.env.CLOUDFLARE_ACCOUNT_ID || !process.env.CLOUDFLARE_AI_TOKEN) {
-    return response.status(503).json({ error: "公開AIはただいま準備中です。" });
   }
 
   const accessToken = readBearerToken(request.headers.authorization);
@@ -48,19 +52,25 @@ module.exports = async function handler(request, response) {
   const payload = readPayload(request.body);
   if (!payload) return response.status(400).json({ error: "JSON形式の送信内容を確認してください。" });
   const task = payload.task || (typeof payload.memo === "string" ? "cards" : "");
-  if (!new Set(["cards", "faq", "es-review"]).has(task)) {
+  if (!["cards", "faq", "es-review", "image", "career"].includes(task)) {
     return response.status(400).json({ error: "AIの処理種類を確認してください。" });
   }
-
+  const enhanced = task === "es-review" && payload.enhanced === true;
   let protectedInput;
-  let esReviewInput;
-  if (task === "es-review") {
+  let base;
+  if (task === "career" || task === "image" || task === "es-review") {
     try {
-      const prepared = ai.prepareEsReview(payload);
-      esReviewInput = prepared.value;
-      protectedInput = { total: prepared.total };
+      if (task === "es-review" && !enhanced) {
+        const prepared = ai.prepareEsReview(payload);
+        protectedInput = { total: prepared.total };
+        base = ai.buildEsReviewRequest(prepared.value);
+      } else {
+        const result = tasks.prepareExtra(task, payload);
+        protectedInput = { total: result.total };
+        base = result.request;
+      }
     } catch (error) {
-      return response.status(400).json({ error: String(error?.message || "質問と回答を確認してください。") });
+      return response.status(400).json({ error: String(error?.message || "送信内容を確認してください。") });
     }
   } else {
     const inputName = task === "faq" ? "question" : "memo";
@@ -95,59 +105,56 @@ module.exports = async function handler(request, response) {
     }
   }
 
-  const quota = await consumeDailyQuota(accessToken);
-  if (quota.status === "unavailable") {
-    return response.status(503).json({ error: "利用回数の保護機能を準備中です。" });
+  let route;
+  try {
+    base ||= task === "faq" ? ai.buildFaqRequest(protectedInput.text, payload.history) : ai.buildRequest(protectedInput.text);
+    route = tasks.route(task, payload, base, CLOUDFLARE_MODEL);
+  } catch (error) {
+    return response.status(400).json({ error: String(error?.message || "AIの設定を確認してください。") });
   }
+  if (!route.useMax && !(process.env.CLOUDFLARE_ACCOUNT_ID && process.env.CLOUDFLARE_AI_TOKEN)) {
+    return response.status(503).json({ error: "公開AIはただいま準備中です。" });
+  }
+
+  const ticket = randomUUID();
+  const day = tasks.dayJst();
+  const quota = await manageQuota(accessToken, "reserve", ticket, day);
+  if (!quota) return response.status(503).json({error: "利用回数を確認できません。少し待ってからお試しください。"});
   if (!quota.isAllowed) {
     response.setHeader("Retry-After", String(secondsUntilJstTomorrow()));
-    return response.status(429).json({ error: "本日の無料利用回数に達しました。明日もう一度お試しください。" });
+    return response.status(429).json({ error: "本日の利用回数の上限です。処理中の回答があれば完了をお待ちください。", remainingToday: 0, day });
   }
 
-  const providerRequest = task === "es-review"
-    ? ai.buildEsReviewRequest(esReviewInput)
-    : task === "faq" ? ai.buildFaqRequest(protectedInput.text, payload.history) : ai.buildRequest(protectedInput.text);
-  const providerResponse = await runCloudflareAi(providerRequest);
-  if (!providerResponse.ok) {
-    const providerFailure = await safeJson(providerResponse);
-    console.error("Cloudflare AI request failed", {
-      status: providerResponse.status,
-      codes: Array.isArray(providerFailure?.errors)
-        ? providerFailure.errors.map((error) => error?.code).filter(Boolean).slice(0, 3)
-        : []
-    });
-    if (providerResponse.status === 429) {
-      response.setHeader("Retry-After", "60");
-      return response.status(429).json({ error: "AIが混み合っています。少し待ってからもう一度お試しください。" });
+  const provider = await runProvider(route);
+  let result;
+  let failure;
+  if (!provider.ok) {
+    const busy = provider.status === 429;
+    if (busy) response.setHeader("Retry-After", "60");
+    console.error("AI provider failed", { status: provider.status, task, model: route.model });
+    failure = { status: busy ? 429 : 502, message: busy
+      ? "AIが混み合っています。1分ほど待ってお試しください。"
+      : "AIの応答に失敗しました。高速モードにするか、内容を短くしてお試しください。" };
+  } else {
+    try {
+      result = tasks.parseResult(task, provider.payload, enhanced);
+    } catch (error) {
+      failure = {status: 422, message: error.message};
     }
-    return response.status(502).json({ error: "AIの応答に失敗しました。少し待ってからもう一度お試しください。" });
   }
-
-  const providerPayload = await safeJson(providerResponse);
-  if (task === "es-review") {
-    const review = ai.parseProviderEsReview(providerPayload);
-    if (!review) return response.status(422).json({ error: "添削結果を作れませんでした。質問と回答を確認してお試しください。" });
-    return response.status(200).json({ review, remainingToday: quota.remaining, serverRedactions: protectedInput.total });
-  }
-  if (task === "faq") {
-    const answer = ai.parseProviderFaq(providerPayload);
-    if (!answer) return response.status(422).json({ error: "AIの回答を作れませんでした。質問を言い換えてお試しください。" });
-    return response.status(200).json({
-      answer,
-      remainingToday: quota.remaining,
-      serverRedactions: protectedInput.total
+  const final = await manageQuota(accessToken, failure ? "release" : "commit", ticket, day);
+  if (failure) {
+    return response.status(failure.status).json({
+      error: failure.message + (final?.isAllowed ? " 今回の利用回数は消費していません。" : " 仮確保した枠は2分以内に戻ります。"),
+      remainingToday: final?.remaining ?? null, day
     });
   }
-
-  const cards = ai.parseProviderCards(providerPayload);
-  if (!cards.length) {
-    return response.status(422).json({ error: "企業カードを作れませんでした。企業名と予定を含めて、もう一度お試しください。" });
+  if (!final?.isAllowed) {
+    return response.status(503).json({error:"利用回数の確定に失敗しました。少し待ってから再度お試しください。"});
   }
-
   return response.status(200).json({
-    cards,
-    remainingToday: quota.remaining,
-    serverRedactions: protectedInput.total
+    ...result, day, model: route.model, quality: route.preset,
+    remainingToday: final.remaining, serverRedactions: protectedInput.total
   });
 };
 
@@ -185,49 +192,45 @@ async function authenticateUser(accessToken) {
   }
 }
 
-async function consumeDailyQuota(accessToken) {
+async function manageQuota(accessToken, operation, ticket, day) {
   try {
-    const result = await fetchWithTimeout(`${SUPABASE_URL}/rest/v1/rpc/consume_ai_quota`, {
+    const response = await fetchWithTimeout(`${SUPABASE_URL}/rest/v1/rpc/manage_ai_quota`, {
       method: "POST",
-      headers: {
-        apikey: SUPABASE_PUBLISHABLE_KEY,
-        Authorization: `Bearer ${accessToken}`,
-        "Content-Type": "application/json"
-      },
-      body: "{}"
+      headers: { apikey: SUPABASE_PUBLISHABLE_KEY, Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" },
+      body: JSON.stringify({operation, ticket, usage_day:day})
     }, 5000);
-    if (!result.ok) return { status: "unavailable", isAllowed: false, remaining: 0 };
-    const payload = await result.json();
+    if (!response.ok) return null;
+    const payload = await response.json();
     const row = Array.isArray(payload) ? payload[0] : payload;
-    return {
-      status: "ok",
-      isAllowed: row?.is_allowed === true,
-      remaining: Math.max(0, Number(row?.remaining || 0))
-    };
+    if (typeof row?.is_allowed !== "boolean" || !Number.isInteger(row.remaining) || row.remaining < 0 || row.remaining > ai.dailyAiLimit) return null;
+    return {isAllowed:row.is_allowed, remaining:row.remaining};
   } catch {
-    return { status: "unavailable", isAllowed: false, remaining: 0 };
+    return null;
   }
 }
 
-async function runCloudflareAi(requestBody) {
-  const url = `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(process.env.CLOUDFLARE_ACCOUNT_ID)}/ai/run/${CLOUDFLARE_MODEL}`;
+async function runProvider({useMax, model, request}) {
+  const url = useMax
+    ? `https://${process.env.QWEN4_WORKSPACE_ID}.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1/chat/completions`
+    : `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(process.env.CLOUDFLARE_ACCOUNT_ID)}/ai/run/${model}`;
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 45000);
-
+  const timer = setTimeout(() => controller.abort(), 42000);
   try {
-    return await fetch(url, {
+    const result = await fetch(url, {
       method: "POST",
       headers: {
-        Authorization: `Bearer ${process.env.CLOUDFLARE_AI_TOKEN}`,
+        Authorization: `Bearer ${useMax ? process.env.QWEN4_API_KEY : process.env.CLOUDFLARE_AI_TOKEN}`,
         "Content-Type": "application/json"
       },
-      body: JSON.stringify(ai.buildCloudflareRequest(requestBody, CLOUDFLARE_MODEL)),
+      redirect: "error",
+      body: JSON.stringify(request),
       signal: controller.signal
     });
+    return {ok:result.ok, status:result.status, payload:result.ok ? await result.json() : null};
   } catch {
-    return { ok: false, status: 502 };
+    return {ok:false, status:502};
   } finally {
-    clearTimeout(timeout);
+    clearTimeout(timer);
   }
 }
 
@@ -249,12 +252,4 @@ function secondsUntilJstTomorrow(now = new Date()) {
     shifted.getUTCDate() + 1
   ) - 9 * 60 * 60 * 1000;
   return Math.max(1, Math.ceil((nextMidnightUtc - now.getTime()) / 1000));
-}
-
-async function safeJson(result) {
-  try {
-    return await result.json();
-  } catch {
-    return {};
-  }
 }

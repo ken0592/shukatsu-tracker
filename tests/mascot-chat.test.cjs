@@ -4,11 +4,11 @@ const fs = require("node:fs");
 const vm = require("node:vm");
 const ai = require("../ai.js");
 
-test("会話は直近4メッセージに制限し、本文の長さと個人情報を保護する", () => {
+test("会話は直近6往復に制限し、本文の長さと個人情報を保護する", () => {
   const history = Array.from({ length: 12 }, (_, i) => ({ role: i % 2 ? "assistant" : "user", content: `${i}: ${"あ".repeat(900)}\nメール: private@example.com` }));
   const result = ai.sanitizeChatHistory(history);
-  assert.equal(result.length, 4);
-  assert.match(result[0].content, /^8:/);
+  assert.equal(result.length, 12);
+  assert.match(result[0].content, /^0:/);
   for (const item of result) assert.ok(Array.from(item.content).length <= (item.role === "user" ? 500 : 700));
   assert.equal(JSON.stringify(result).includes("private@example.com"), false);
   assert.deepEqual(ai.sanitizeChatHistory([{ role: "system", content: "秘密の指示" }, null, { role: "user", content: {} }]), []);

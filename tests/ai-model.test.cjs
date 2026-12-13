@@ -54,14 +54,22 @@ test("APIの公開モデル設定と3用途の送信先が一致し、環境の�
       assert.equal(health.body.ready, true);
       for (const [task, body] of tasks) {
         let providerCall;
+        const quotaCalls = [];
         global.fetch = async (url, options) => {
           if (String(url).includes("/auth/v1/user")) return Response.json({ id: "user-1", email_confirmed_at: "2026-09-26" });
-          if (String(url).includes("/rpc/consume_ai_quota")) return Response.json([{ is_allowed: true, remaining: 29 }]);
+          if (String(url).includes("/rpc/manage_ai_quota")) {
+            const quota = JSON.parse(options.body);
+            quotaCalls.push(quota);
+            return Response.json([{ is_allowed: true, remaining: quota.operation === "release" ? 30 : 29 }]);
+          }
           providerCall = { url: String(url), body: JSON.parse(options.body) };
           return Response.json({ result: { response: "invalid" } });
         };
         await handler({ method: "POST", headers: { "content-type": "application/json", authorization: "Bearer test-user" }, body: { task, ...body } }, response());
         assert.equal(providerCall.url, `https://api.cloudflare.com/client/v4/accounts/test-account/ai/run/${model}`, task);
+        assert.deepEqual(quotaCalls.map(({ operation }) => operation), ["reserve", "release"], task);
+        assert.equal(quotaCalls[0].ticket, quotaCalls[1].ticket, task);
+        assert.equal(quotaCalls[0].usage_day, quotaCalls[1].usage_day, task);
         if (model === ai.defaultCloudflareModel) assert.equal(providerCall.body.response_format.json_schema.schema.type, "object", task);
         else assert.equal(providerCall.body.response_format.json_schema.type, "object", task);
       }
