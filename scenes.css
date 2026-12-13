@@ -255,9 +255,6 @@
 .mascot-help-heading .eyebrow { color: var(--scene-secondary); font-size: 10px; }
 .mascot-help-heading .small-button { font-size: 12px; white-space: nowrap; padding-inline: 8px; }
 .mascot-help-heading .icon-button { flex: 0 0 32px; }
-.mascot-help-panel .help-chat-log { max-height: min(330px, 42dvh); }
-.mascot-help-panel .help-message.assistant { border-radius: 4px 14px 14px; }
-.mascot-help-panel .help-message.user { border-radius: 14px 4px 14px 14px; }
 :root[data-theme] .celebration-overlay .celebration-card {
   background: linear-gradient(0deg, var(--panel) 0 41%, transparent 74%), var(--scene-image);
   background-size: cover; background-position: center; border: 1px solid var(--accent-line);

@@ -15,8 +15,8 @@
     <link rel="stylesheet" href="./storybook.css" />
     <link rel="stylesheet" href="./company-cards.css" />
     <link rel="stylesheet" href="./career-ai.css" />
-    <link rel="stylesheet" href="./career-assistant.css" />
     <link rel="stylesheet" href="./ai-es.css" />
+    <link rel="stylesheet" href="./organizer.css" />
     <link rel="stylesheet" href="./ai-image.css" />
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.110.8/dist/umd/supabase.min.js" crossorigin="anonymous"></script>
     <script src="./config.js"></script>
@@ -64,7 +64,7 @@
       </div>
       <div class="header-actions">
         <button class="secondary-button" id="openScratchpadButton" type="button" aria-controls="scratchpadPanel" aria-expanded="false" disabled><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7M17 3a2.8 2.8 0 0 1 4 4l-9 9-5 1 1-5Z"/></svg>メモ</button>
-        <button class="ai-button" id="openAiImportButton" type="button"><span aria-hidden="true">✦</span> AIでメモ整理</button>
+        <button class="ai-button" id="openAiImportButton" type="button"><span aria-hidden="true">✦</span> AIで整理</button>
         <button class="primary-button" id="openFormButton" type="button" aria-label="企業を追加"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg><span>企業を</span>追加</button>
         <details class="header-more" id="moreActions">
           <summary aria-label="その他の操作" title="その他の操作">⋯</summary>
@@ -375,30 +375,28 @@
       <form class="ai-import-form" id="aiImportForm" method="dialog">
         <div class="form-heading">
           <div>
-            <p class="eyebrow">Online AI</p>
-            <h2 id="aiImportTitle">メモや画像から企業カードを作る</h2>
+            <p class="eyebrow">AIで整理</p>
+            <h2 id="aiImportTitle">企業ごとに情報をまとめる</h2>
           </div>
           <button class="icon-button" id="closeAiImportButton" type="button" aria-label="内容を保持して閉じる">×</button>
         </div>
 
-        <section class="ai-safety-banner" aria-label="AIの安全対策">
-          <span class="ai-local-badge">送信内容を確認</span>
-          <div>
-            <strong>文章は伏せ字にしてAIへ、CSVは端末内で解析します</strong>
-            <p>CSVのマイページIDやURLはAIへ送りません。TXT・Markdown内のラベル付きIDも、会社を端末内で安全に特定できた場合だけカード案へ戻し、AIへ送る文章では伏せ字にします。パスワードと保管場所の列は取り込まず、メモなどに紛れた認証情報も保存前に伏せ字にします。元ファイルは保存しません。</p>
-          </div>
-        </section>
-
+        <p class="organizer-intro">メールや企業研究メモ、ChatGPTとの会話から、要点・締切・次にやることを抜き出します。保存前に内容を確認できます。</p>
+        <label class="organizer-target">
+          文章の整理先
+          <select id="aiTarget" aria-describedby="aiTargetHint">
+            <option value="">自動で企業・選考ごとに分ける</option>
+          </select>
+          <span class="field-hint" id="aiTargetHint">文章に社名がない場合は、追加先の選考を選べます。画像・CSVは常に自動で振り分けます。</span>
+        </label>
         <label>
-          TXT・貼り付けメモ
-          <textarea id="aiMemoInput" rows="10" placeholder="例：〇〇株式会社 IT企業。7/25 ES締切。第一志望。次は8/2に一次面接。\n複数社をまとめて貼ってもカード案を分けます。"></textarea>
-          <span class="field-hint">TXTは合計12,000文字まで。CSVとTXT/Markdownをまとめて選べます。Notionからコピーした表や、書き出したCSV・Markdownにも対応します。UTF-8・Shift_JIS・BOM付きUTF-16を読めます。</span>
-          <span class="field-hint">伏せ字は完全ではありません。パスワード・合言葉・秘密情報は入力しないでください。</span>
+          <span class="organizer-input-label">文章を貼り付ける <span id="aiCharCount">0 / 12,000字</span></span>
+          <textarea id="aiMemoInput" rows="6" placeholder="例）青空商事の本選考。7月25日17時までに履歴書を提出。8月2日13時から一次面接。&#10;ESの設問と回答、面接対策のメモもまとめて貼れます。"></textarea>
         </label>
 
         <div class="ai-file-row">
-          <button class="secondary-button" id="selectAiMemoFileButton" type="button" aria-describedby="aiMemoFileName">TXT・CSVファイルを選ぶ</button>
           <button type="button" id="openAiImage" class="secondary-button">画像から読み取る</button>
+          <button class="secondary-button" id="selectAiMemoFileButton" type="button" aria-describedby="aiMemoFileName">TXT・CSV・Markdown</button>
           <input id="aiMemoFileInput" type="file" accept="text/plain,.txt,.md,text/markdown,.csv,text/csv,application/csv,application/vnd.ms-excel" multiple hidden />
           <span id="aiMemoFileName" role="status" aria-live="polite">ファイル未選択</span>
         </div>
@@ -406,31 +404,31 @@
 
         <section class="ai-privacy-check" aria-live="polite">
           <div>
-            <strong>TXTの送信前プライバシーチェック</strong>
-            <p id="aiPrivacySummary">TXTを入れると、AIに送る前に隠す情報を確認できます。CSVはここへ送信しません。</p>
+            <strong>送信前の確認</strong>
+            <p id="aiPrivacySummary">個人情報を自動で伏せます。CSVは端末内だけで解析します。</p>
+            <p>伏せ字は完全ではありません。パスワード・合言葉・秘密情報は入力しないでください。</p>
           </div>
           <details>
             <summary>AIに渡す文章を確認</summary>
             <pre id="aiRedactedPreview">まだ文章がありません。</pre>
+            <p>選考を指定すると企業名と選考区分を文章に加えます。保存済みのESやメモは送りません。ラベル付きのマイページIDは、企業を特定できた場合だけ端末内で戻します。</p>
           </details>
         </section>
 
         <div data-ai-controls></div>
         <div class="ai-connection-row">
-          <strong>ログイン中の利用者は、PC・スマホのどちらからでも使えます</strong>
+          <strong>文章・画像はログイン後、合計1日30回まで</strong>
           <span class="ai-connection-status" id="aiConnectionStatus" role="status">送信前</span>
         </div>
 
-        <p class="ai-setup-note">CSVは端末内だけで解析します。文章・画像の解析はほかのAI機能と合わせて1日30回までです。</p>
-
         <div class="ai-error" id="aiImportError" role="alert" hidden></div>
         <p class="visually-hidden" id="aiResultStatus" role="status" aria-live="polite"></p>
-        <div class="ai-result-list" id="aiResultList"></div>
+        <div class="ai-result-list" id="aiResultList" tabindex="-1" role="region" aria-label="整理結果"></div>
 
         <div class="form-actions ai-form-actions">
-          <span>既存の同じ企業・種類には新情報だけを足し、重複カードを防ぎます。</span>
-          <button class="secondary-button" id="clearAiImportButton" type="button">取込内容をクリア</button>
-          <button class="primary-button" id="generateAiCardsButton" type="submit">情報を統合してカード案を作る</button>
+          <span>登録済みの選考には新しい情報だけを追加します。</span>
+          <button class="secondary-button" id="clearAiImportButton" type="button">クリア</button>
+          <button class="primary-button" id="generateAiCardsButton" type="submit">整理して確認する</button>
         </div>
       </form>
     </dialog>
@@ -555,6 +553,10 @@
         </label>
 
 
+        <label id="entryInterviewField" hidden>
+          面接対策メモ
+          <textarea id="interviewNotesInput" name="interviewNotes" rows="4"></textarea>
+        </label>
         <label>
           その他メモ
           <textarea id="memoInput" name="memo" rows="4" placeholder="企業研究、連絡履歴、気になることなど"></textarea>
@@ -595,7 +597,6 @@
         <section class="company-branch-navigation" aria-label="この企業の選考">
           <div class="selection-toolbar"><strong>この企業の選考</strong><button class="delete-button small-button" id="deleteBranchButton" type="button">この選考を削除</button></div>
           <div id="detailBranchNavigation" class="branch-choices"></div>
-          <button type="button" id="detailInterview" class="secondary-button career-interview">この選考で模擬面接</button>
           <p class="field-hint">選考を切り替えると、編集中のES・メモを自動保存します。</p>
         </section>
         <div class="detail-tabs" role="tablist" aria-label="企業詳細の表示切り替え">
@@ -614,6 +615,11 @@
             </section>
 
             <section class="detail-section">
+              <div id="detailTasks" class="organizer-tasks" hidden></div>
+              <label id="detailInterviewField" hidden>
+                面接対策メモ
+                <textarea id="detailInterviewNotesInput" name="detailInterviewNotes" rows="5"></textarea>
+              </label>
               <label>
                 その他メモ
                 <textarea id="detailMemoInput" name="detailMemo" rows="5" placeholder="企業研究、連絡履歴、気になることなど"></textarea>
@@ -689,63 +695,14 @@
         <span class="weather" aria-hidden="true"></span>
         <span class="scene-character" data-mascot-motion aria-hidden="true"><img alt="" decoding="async" draggable="false" /><noscript><img src="./assets/buddy-winter.png" alt="" /></noscript></span>
         <div>
-          <p class="eyebrow">AI CHAT</p>
-          <h2 id="mascotHelpTitle">AIに相談</h2>
+          <p class="eyebrow" id="mascotDay">今週の予定</p>
+          <h2 id="mascotHelpTitle">締切とやること</h2>
         </div>
-        <button class="secondary-button small-button" id="clearMascotChatButton" type="button">会話をリセット</button>
         <button class="icon-button" id="closeMascotHelpButton" type="button" aria-label="閉じる">×</button>
       </div>
-      <div class="career-shortcuts" aria-label="就活アシスタント">
-        <button type="button" data-career-mode="plan">今日の予定</button>
-        <button type="button" data-career-mode="interview">模擬面接</button>
-        <button type="button" data-career-mode="analysis">自己分析</button>
-        <button type="button" data-career-mode="trends">選考傾向</button>
-        <button type="button" data-career-mode="chat">資料を選んで相談</button>
-      </div>
-      <div class="help-chat-log" id="mascotHelpLog" aria-live="polite">
-        <p class="help-message assistant">使い方や就活の悩みを聞かせてね。AIが一緒に考えるよ。続けて質問もできるよ。</p>
-      </div>
-      <p class="help-chat-note" id="mascotHelpNote">通常の相談では質問と直近6往復を送ります。保存済みの資料は参照しません。個人情報は入力しないでください。</p>
-      <div data-ai-controls></div>
-      <p class="career-redaction" id="faqRedacted" hidden></p>
-      <form class="help-chat-form" id="mascotHelpForm">
-        <input id="mascotHelpInput" autocomplete="off" aria-label="AIへの相談" aria-describedby="mascotHelpNote" placeholder="例: 面接が不安。何から準備する？" />
-        <button class="primary-button" id="mascotHelpSubmitButton" type="submit">送信</button>
-      </form>
+      <button class="primary-button" id="mascotOrganize" type="button">✦ AIでメール・メモ・画像を整理</button>
+      <div id="mascotAgenda" class="organizer-agenda"></div>
     </section>
-
-    <dialog class="es-review-dialog" id="esReviewDialog" aria-labelledby="esReviewTitle">
-      <div class="form-heading">
-        <div><p class="eyebrow">ES Check</p><h2 id="esReviewTitle">ESチェック・AI添削</h2></div>
-        <button class="icon-button" id="closeEsReviewButton" type="button" aria-label="ESチェックを閉じる">×</button>
-      </div>
-      <section class="es-review-section">
-        <h3>提出前のチェック</h3>
-        <p id="esReviewCount"></p>
-        <ul id="esReviewChecks"></ul>
-        <p class="es-review-note">字数は見出し・設問から読み取った目安です。空白・改行も数えます。提出先の数え方も確認してください。</p>
-      </section>
-      <section class="es-review-section">
-        <h3>AI添削を実行</h3>
-        <p class="es-review-note">設問・回答と自分で選んだ参考情報を送信します。伏せ字の漏れがあれば送信前に修正してください。</p>
-        <pre class="es-review-preview" id="esReviewPreview"></pre>
-        <div data-ai-controls></div>
-        <p id="esReviewStatus" role="status" aria-live="polite"></p>
-        <button class="primary-button" id="generateEsReviewButton" type="button">この内容でAI添削する（1回）</button>
-        <p class="es-review-note">メモ整理・AI相談と共通で1日30回まで。AIが事実や字数を間違えることもあるため、取り込む前に確認してください。</p>
-      </section>
-      <section class="es-review-section" id="esReviewResult" hidden>
-        <h3>添削結果</h3>
-        <p id="esReviewSummary"></p>
-        <div id="esReviewEnhancedResult"></div>
-        <h4>良いところ</h4><ul id="esReviewStrengths"></ul>
-        <h4>見直すとよいところ</h4><ul id="esReviewImprovements"></ul>
-        <h4>推敲案</h4><pre class="es-review-preview" id="esReviewRevised"></pre>
-        <p id="esReviewRevisedCount"></p>
-        <button class="secondary-button" id="applyEsReviewButton" type="button">別の回答として追加</button>
-        <p class="es-review-note">元の回答を残して追加します。伏せ字を補い、企業詳細の「詳細を保存」で保存してください。</p>
-      </section>
-    </dialog>
 
     <section class="scratchpad-panel" id="scratchpadPanel" role="dialog" aria-labelledby="scratchpadTitle" hidden>
       <div class="scratchpad-heading">
@@ -773,12 +730,12 @@
       <button type="button" class="primary-button" data-finish-order>完了</button>
     </div>
     <div class="toast" id="toast" role="status" hidden></div>
-    <button class="mascot" id="mascot" type="button" data-mascot-motion aria-label="AIに相談する" aria-controls="mascotHelpPanel" aria-expanded="false">
+    <button class="mascot" id="mascot" type="button" data-mascot-motion aria-label="締切とやることを確認" aria-controls="mascotHelpPanel" aria-expanded="false">
       <span class="mascot-fallback" aria-hidden="true">祝</span>
       <img alt="" decoding="async" draggable="false" />
       <noscript><img src="./assets/buddy-winter.png" alt="" /></noscript>
       <span class="mascot-bubble" id="mascotBubble">今日もいける！</span>
-      <span class="mascot-caption" aria-hidden="true">✦ AIに相談</span>
+      <span class="mascot-caption" aria-hidden="true">やること</span>
     </button>
 
     <div class="celebration-overlay" id="celebrationOverlay" hidden>
@@ -799,7 +756,6 @@
     <script src="./quotes.js"></script>
     <script src="./ai.js"></script>
     <script src="./career-ai.js"></script>
-    <script src="./ai-es.js"></script>
     <script src="./ai-image.js"></script>
     <script src="./company-icons.js"></script>
     <script src="./company-groups.js"></script>
@@ -809,8 +765,8 @@
     <script src="./company-arrange.js"></script>
     <script src="./csv-import.js"></script>
     <script src="./scratchpad.js"></script>
+    <script src="./organizer.js"></script>
     <script src="./app.js"></script>
-    <script src="./career-assistant.js"></script>
     <script type="module" src="./mascot-motion.js"></script>
   </body>
 </html>

@@ -4,92 +4,43 @@ const { test } = require("node:test");
 const vm = require("node:vm");
 const fs = require("node:fs");
 const path = require("node:path");
-const ai = require("../ai.js");
 const source = fs.readFileSync(path.join(__dirname, "../app.js"), "utf8");
 const start = source.indexOf("function esDraftCountText(");
-const end = source.indexOf("function updateDetailEsCharCounts(", start);
+const end = source.indexOf("function insertSelectedTemplateIntoDetail(", start);
 assert.ok(start >= 0 && end > start);
 
-function harness() {
-  const nodes = new Map();
-  const node = (selector) => {
-    if (!nodes.has(selector)) nodes.set(selector, { textContent: "", hidden: true, open: true, close() { this.open = false; }, scrollIntoView() {} });
-    return nodes.get(selector);
-  };
-  const original = { id: "question-1", question: "経験", variants: [{ id: "answer-1", label: "400字", answer: "元の経験" }], activeVariantId: "answer-1" };
-  const draft = { card: { isConnected: true }, entryId: "entry-1", variantId: "answer-1", question: "経験", label: "400字", answer: "元の経験", userId: "user-1", input: { question: "経験", answer: "元の経験" }, review: { revisedAnswer: "添削した経験" } };
-  const state = { esReviewDraft: draft, detailEditingId: "entry-1", session: { user: { id: "user-1" }, access_token: "test" } };
-  const replacements = [];
-  const localAi = { ...ai };
-  const context = vm.createContext({ state, localAi, document: { querySelector: node }, AbortController,
-    els: { detailEsList: { querySelector: () => null } }, cssEscape: (value) => value,
-    collectEsItemFromCard: () => structuredClone(original),
-    createEsVariant: (label, answer) => ({ id: "new-answer", label, answer }),
-    replaceEsCard: (_card, item) => replacements.push(item), showToast() {},
-    escapeHtml: (text) => String(text).replace(/</g, "&lt;"), formatCharCount: (text) => `${ai.countCharacters(text)}文字`
-  });
+function harness({ question = "学生時代に力を入れたこと（400字）", label = "400字", answer = "", issues = [] } = {}) {
+  const countCharacters = (text) => Array.from(String(text)).length;
+  const count = { textContent: "", classList: { values: {}, toggle(name, value) { this.values[name] = value; } } };
+  const localCheck = { textContent: "", classList: { values: {}, toggle(name, value) { this.values[name] = value; } } };
+  const answerField = { value: answer };
+  const pane = { querySelector(selector) {
+    return ({ "[data-es-answer]": answerField, "[data-es-count]": count,
+      "[data-es-variant-label]": { value: label }, "[data-es-local-check]": localCheck })[selector] || null;
+  } };
+  const card = { querySelector: (selector) => selector === "[data-es-question]" ? { value: question } : null,
+    querySelectorAll: () => [pane] };
+  const context = vm.createContext({ localAi: { checkEsDraft: () => ({ count: countCharacters(answer), limit: 400, issues }) },
+    els: { detailEsList: { querySelectorAll: () => [card] } },
+    formatCharCount: (value) => `${countCharacters(value)}文字`, updateEsCardSummary() {} });
   vm.runInContext(source.slice(start, end), context);
-  return { context, state, draft, original, replacements, localAi, node };
+  return { context, count, localCheck };
 }
 
-test("添削案は元回答を残して別回答へ追加し、二度取り込めない", () => {
-  const h = harness();
-  h.context.applyEsReview();
-  h.context.applyEsReview();
-  assert.equal(h.replacements.length, 1);
-  assert.deepEqual(h.replacements[0].variants[0], h.original.variants[0]);
-  assert.equal(h.replacements[0].variants[1].answer, "添削した経験");
-  assert.equal(h.replacements[0].activeVariantId, "new-answer");
-  assert.equal(h.state.esReviewDraft, null);
+test("ES文字数は既存の空白と改行も数える", () => {
+  const { context } = harness({ answer: "あ\n い" });
+  assert.equal(context.esDraftCountText("経験", { answer: "あ\n い" }), "4 / 400文字（目安・あと396文字）");
 });
 
-test("別企業・別利用者・変更済み回答・回答上限では取り込まない", () => {
-  for (const change of [
-    (h) => { h.state.detailEditingId = "entry-2"; },
-    (h) => { h.state.session.user.id = "user-2"; },
-    (h) => { h.original.variants[0].answer = "書き直した経験"; },
-    (h) => { h.original.variants = Array.from({ length: 20 }, (_, index) => ({ ...h.original.variants[0], id: `answer-${index + 1}` })); }
-  ]) {
-    const h = harness(); change(h); h.context.applyEsReview(); assert.equal(h.replacements.length, 0);
-  }
+test("編集中に字数と仮文言のローカル確認を表示する", () => {
+  const h = harness({ answer: "○○で工夫しました。", issues: ["仮の文言や未記入の印が残っている可能性があります。"] });
+  h.context.updateDetailEsCharCounts();
+  assert.match(h.count.textContent, /^10 \/ 400文字/u);
+  assert.match(h.localCheck.textContent, /仮の文言/u);
+  assert.equal(h.localCheck.classList.values["has-issues"], true);
 });
 
-test("連打で重複送信せず、閉じた画面の遅い応答を表示しない", async () => {
-  const h = harness();
-  let finish;
-  let calls = 0;
-  let signal;
-  h.draft.review = null;
-  h.localAi.reviewEs = (_input, options) => { calls++; signal = options.signal; return new Promise((resolve) => { finish = resolve; }); };
-  const pending = h.context.generateEsReview();
-  await h.context.generateEsReview();
-  assert.equal(calls, 1);
-  h.context.closeEsReview();
-  assert.equal(signal.aborted, true);
-  finish({ review: { summary: "古い結果" }, remainingToday: 29 });
-  await pending;
-  assert.equal(h.node("#esReviewSummary").textContent, "");
-  assert.equal(h.state.esReviewDraft, null);
-});
-
-test("通信失敗後は再試行でき、回答を書き換えない", async () => {
-  const h = harness();
-  h.draft.review = null;
-  h.localAi.reviewEs = async () => { throw new Error("通信失敗"); };
-  await h.context.generateEsReview();
-  assert.equal(h.node("#generateEsReviewButton").disabled, false);
-  assert.equal(h.node("#esReviewStatus").textContent, "通信失敗");
-  assert.equal(h.replacements.length, 0);
-});
-
-test("成功した結果は文字として表示し、追加操作まで元の回答を変更しない", async () => {
-  const h = harness();
-  h.draft.review = null;
-  h.localAi.reviewEs = async () => ({ review: { summary: "確認結果", strengths: ["<script>unsafe</script>"], improvements: [], revisedAnswer: "添削した経験" }, remainingToday: 28 });
-  await h.context.generateEsReview();
-  assert.equal(h.node("#esReviewResult").hidden, false);
-  assert.equal(h.node("#esReviewRevised").textContent, "添削した経験");
-  assert.match(h.node("#esReviewStrengths").innerHTML, /&lt;script>/);
-  assert.equal(h.node("#generateEsReviewButton").disabled, true);
-  assert.equal(h.replacements.length, 0);
+test("ESレビューUIと送信処理を読み込まない", () => {
+  assert.doesNotMatch(source, /function (?:openEsReview|generateEsReview|applyEsReview)\(/u);
+  assert.doesNotMatch(source, /data-es-review|AiEsEnhanced/u);
 });

@@ -128,8 +128,7 @@ function testTwelveThousandCharacterBoundary() {
 
 function testUnicodeCharacterCountingAndBoundaryCompaction() {
   assert.equal(ai.countCharacters("😀".repeat(500)), 500);
-  const faqRequest = ai.buildFaqRequest("😀".repeat(ai.maxFaqChars));
-  assert.equal(faqRequest.messages[1].content.includes("😀".repeat(ai.maxFaqChars)), true);
+  assert.equal(ai.countCharacters(ai.redactSensitiveMemo("😀".repeat(500)).text), 500);
 
   const manyBoundaries = Array.from(
     { length: 60 },

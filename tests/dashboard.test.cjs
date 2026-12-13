@@ -163,7 +163,7 @@ test("年末の更新は当月なら翌月を開き、ユーザーが見てい�
   for (const browsing of [false, true]) {
     const h = harness("2026-12-31");
     const renders = [];
-    for (const name of ["renderDailyQuote", "renderAgenda", "renderCalendar", "renderCompanyList"]) {
+    for (const name of ["renderDailyQuote", "renderAgenda", "renderMascotAgenda", "renderCalendar", "renderCompanyList"]) {
       h[name] = () => renders.push(name);
     }
     Object.assign(h.state, { entries: [], calendarYear: 2026, calendarMonth: browsing ? 9 : 11, selectedDay: "" });
@@ -173,7 +173,7 @@ test("年末の更新は当月なら翌月を開き、ユーザーが見てい�
     assert.equal(h.state.todayKey, "2027-01-01");
     assert.equal(h.state.calendarYear, browsing ? 2026 : 2027);
     assert.equal(h.state.calendarMonth, browsing ? 9 : 0);
-    assert.equal(renders.length, 4);
+    assert.equal(renders.length, 5);
   }
 });
 

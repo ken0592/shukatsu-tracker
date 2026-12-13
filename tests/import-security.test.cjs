@@ -24,7 +24,7 @@ assert.match(app, /\[selectedText, manualText\]\.filter\(Boolean\)\.join/u, "new
 assert.match(app, /state\.aiFileReadPending \|\| state\.aiGeneratePending/u, "old result cards must be blocked while import work is pending");
 assert.match(app, /previousUserId !== nextUserId\)[\s\S]*clearUserScopedUiState\(/u, "changing authenticated users must clear private import state");
 assert.match(app, /function clearUserScopedUiState\([^)]*\)[\s\S]*clearAiImportData\(\)/u, "user state cleanup must cancel AI and file requests");
-assert.match(app, /function clearUserScopedUiState\([^)]*\)[\s\S]*clearFaqUserScopedUiState\(\)/u, "changing users must cancel FAQ requests and clear their conversation");
+assert.match(app, /function clearUserScopedUiState\([^)]*\)[\s\S]*els\.mascotAgenda\.textContent = ""[\s\S]*els\.aiTarget\.length = 1/u, "changing users must clear the task list and target companies");
 assert.match(app, /function clearUserScopedUiState\([^)]*\)[\s\S]*state\.entries = \[\][\s\S]*state\.templates = \[\]/u, "changing users must immediately clear the previous user's cards and templates");
 assert.match(app, /function clearUserScopedUiState\([^)]*\)[\s\S]*els\.authForm\.reset\(\)[\s\S]*resetTemplateForm\(\)/u, "changing users must clear credentials and unfinished template text");
 assert.match(app, /async function loadCloudData\(\)[\s\S]*captureUserScope\(\)[\s\S]*isCurrentUserScope\(scope\)/u, "stale cloud loads must not cross user boundaries");

@@ -142,13 +142,15 @@ test("opening chat greets; success and rejection celebrate with matching gesture
   };
   context.els = {
     mascotHelpPanel: { hidden: true }, mascot: { setAttribute() {}, classList: classList() },
-    mascotHelpInput: { focus() {} }, celebrationEyebrow: { textContent: "" },
+    mascotOrganize: { focus() {} }, celebrationEyebrow: { textContent: "" },
     celebrationTitle: { innerHTML: "" }, celebrationMessage: { textContent: "" },
     celebrationOverlay: { hidden: true, classList: classList() },
     celebrationConfetti: { textContent: "" }
   };
   context.state = { aiReturnAfterCelebration: false, aiCards: [] };
 
+  context.scheduleItems = () => [];
+  context.renderMascotAgenda = () => "今日の予定";
   context.openMascotHelp();
   assert.equal(context.els.mascotHelpPanel.hidden, false);
   assert.deepEqual(events.map(({ event }) => event.detail.action), ["greet", "greet"]);

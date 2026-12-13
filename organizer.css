@@ -1,0 +1,62 @@
+.ai-import-form { grid-template-columns: minmax(0,1fr); gap: 12px; }
+.organizer-intro { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.65; }
+.organizer-target select { width: 100%; text-overflow: ellipsis; }
+.organizer-input-label { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+#aiCharCount { color: var(--muted); font-size: 12px; font-weight: 500; font-variant-numeric: tabular-nums; }
+#aiCharCount.over-limit { color: var(--red); font-weight: 700; }
+#aiMemoInput { min-height: 112px; resize: vertical; line-height: 1.6; }
+#aiMemoFileName { min-width: 0; overflow-wrap: anywhere; }
+.ai-import-form .ai-privacy-check { padding: 12px; gap: 6px; }
+.ai-import-form .ai-privacy-check details { margin: 0; }
+.ai-import-form .ai-connection-row { flex-wrap: wrap; }
+.ai-import-form .ai-connection-row strong { color: var(--muted); font-size: 12px; font-weight: 500; }
+.ai-import-form .ai-form-actions { background: var(--panel); position: sticky; bottom: -20px; padding: 12px 0; }
+.ai-import-form .ai-form-actions > span { flex: 1 1 170px; }
+.ai-result-list { scroll-margin-block: 14px; }
+.ai-result-card-main { flex: 1; }
+.organizer-interview summary, .organizer-agenda summary { cursor: pointer; font-size: 13px; font-weight: 700; color: var(--accent-text); }
+.organizer-interview p { white-space: pre-wrap; }
+.organizer-summary {
+  display: grid; gap: 7px; margin: 0; padding: 10px 12px;
+  border-radius: 9px; background: var(--subtle); font-size: 13px; line-height: 1.6;
+}
+.organizer-summary > div { display: grid; grid-template-columns: 6.5em 1fr; gap: 5px; }
+.organizer-summary dt { color: var(--accent-text); font-weight: 750; }
+.organizer-summary dd { margin: 0; overflow-wrap: anywhere; }
+.organizer-tasks { display: grid; gap: 8px; font-size: 14px; }
+.organizer-tasks label {
+  display: flex; gap: 10px; align-items: center; cursor: pointer;
+  padding: 9px 12px; border: 1px solid var(--line); border-radius: 9px;
+  background: var(--subtle); color: var(--text); font-weight: 500; overflow-wrap: anywhere;
+}
+.organizer-tasks small { color: var(--accent-text); font-weight: 700; }
+.organizer-tasks input[type=checkbox] { accent-color: var(--fill); width: 20px; min-width: 20px; height: 20px; min-height: 20px; margin: 0; }
+.organizer-tasks input:checked + span { color: var(--muted); text-decoration: line-through; }
+#mascotHelpPanel {
+  z-index: 80; grid-template-columns: minmax(0,1fr); width: min(390px,calc(100% - 24px));
+  bottom: clamp(12px,15dvh,135px); max-height: min(660px,80dvh);
+}
+.organizer-agenda, .organizer-agenda details[open] { display: grid; gap: 6px; }
+.organizer-agenda > strong { margin: 6px 0 2px; font-size: 14px; }
+.organizer-agenda p { margin: 0; font-size: 13px; color: var(--muted); line-height: 1.6; }
+.organizer-agenda summary { padding: 6px 0; color: var(--red); }
+.organizer-row {
+  width: 100%; padding: 10px; display: grid; align-items: center; grid-template-columns: max-content minmax(0,1fr) 14px;
+  gap: 10px; font-size: 12px; text-align: left; color: var(--muted);
+  background: var(--subtle); border: 1px solid var(--line); border-radius: 10px; overflow-wrap: anywhere;
+}
+.organizer-row:hover { background: var(--soft); border-color: var(--accent-line); }
+.organizer-row > span:first-child { color: var(--accent-text); font-weight: 800; }
+.organizer-row strong { font-size: 14px; color: var(--text); }
+.organizer-row > span:last-child { font-size: 20px; }
+.organizer-task-text { display: block; color: var(--text); margin-top: 2px; font-size: 13px; }
+@media (max-width: 620px) {
+  .ai-import-form .ai-form-actions { display: grid; grid-template-columns: auto minmax(0,1fr); padding-block: 8px; bottom: -14px; }
+  .ai-import-form .ai-form-actions > span { display: none; }
+  .ai-import-form .ai-form-actions button { padding-inline: 8px; white-space: normal; }
+  .ai-import-form .ai-file-row { display: flex; flex-wrap: wrap; }
+  .ai-import-form .ai-file-row button { flex: 1 1 130px; font-size: 13px; padding: 9px 5px; }
+  .ai-import-form .ai-file-row span { flex-basis: 100%; }
+  .organizer-summary > div { grid-template-columns: 1fr; gap: 0; }
+  .organizer-summary dt { font-size: 12px; }
+}

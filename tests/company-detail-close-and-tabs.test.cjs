@@ -19,7 +19,7 @@ function closeContext({ changed = false, pending = false, confirm = true } = {})
     els: {
       companyDetailDialog: { open: true, close() { calls.close++; } },
       companyDetailForm: { reset() {} }, detailEsSearchInput: { value: '' },
-      detailEsList: { textContent: '' }, detailInfoSummary: { textContent: '' },
+      detailEsList: { textContent: '' }, detailInfoSummary: { textContent: '' }, detailTasks: { textContent: '' },
       detailMemoInput: { value: changed ? '未保存' : '保存済み' }
     },
     hasUnsavedSelectionDetails: () => changed,

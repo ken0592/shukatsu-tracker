@@ -52,7 +52,10 @@ test("builds a Qwen-compatible multimodal request using the existing card schema
   assert.equal(userMessage.content[1].type, "image_url");
   assert.equal(userMessage.content[1].image_url.url, png);
   assert.match(request.messages[0].content, /個人情報/u);
+  assert.match(request.messages[0].content, /AIの回答例や添削案/u);
   assert.match(userMessage.content[0].text, /eventType/u);
   assert.match(userMessage.content[0].text, /memo/u);
   assert.match(userMessage.content[0].text, /時刻/u);
+  assert.match(userMessage.content[0].text, /【次にやること】/u);
+  assert.match(userMessage.content[0].text, /提出済み書類を未提出として記録しない/u);
 });

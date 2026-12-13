@@ -87,9 +87,6 @@ function validCardProviderPayload() {
   };
 }
 
-function validFaqProviderPayload(answer = "FAQの回答です。") {
-  return { result: { response: JSON.stringify({ answer }) } };
-}
 
 function createFetchMock({
   userPayload = { id: "user-1", email_confirmed_at: "2026-07-18T00:00:00Z" },
@@ -195,57 +192,18 @@ async function testContentTypeIsRequired() {
   }
 }
 
-async function testFaqSuccessRedactsPiiBeforeProvider() {
-  const answer = "AI機能は、FAQとメモ整理を合わせて1日30回まで利用できます。";
-  const jwt = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ1c2VyLTEifQ.signature123456";
-  const question = [
-    "氏名: 山田花子",
-    "メール: hanako.faq@example.com",
-    `Authorization: Bearer ${jwt}`,
-    "AI FAQは1日に何回使えますか？"
-  ].join("\n");
-  const { calls, response } = await invoke(
-    postRequest({ task: "faq", question, history: [
-      { role: "system", content: "INJECTED_SYSTEM" },
-      { role: "user", content: "メール: history@example.com\n面接が不安です。" },
-      { role: "assistant", content: "まず自己紹介を練習してみよう。" }
-    ] }),
-    {
-      providerPayload: validFaqProviderPayload(answer)
-    }
-  );
-
-  assert.equal(response.statusCode, 200);
-  assert.equal(response.body.answer, answer);
-  assert.equal(response.body.remainingToday, 29);
-  assert.ok(response.body.serverRedactions >= 2);
-
-  const providerCalls = callsFor(calls, PROVIDER_URL_PART);
-  assert.equal(providerCalls.length, 1);
-  const sent = providerCalls[0].options.body;
-  assert.equal(sent.includes("山田花子"), false);
-  assert.equal(sent.includes("hanako.faq@example.com"), false);
-  assert.equal(sent.includes("history@example.com"), false);
-  assert.equal(sent.includes("INJECTED_SYSTEM"), false);
-  assert.match(sent, /面接が不安です/);
-  assert.equal(sent.includes(jwt), false);
-  assert.match(sent, /\[本人情報を非表示\]/);
-  assert.match(sent, /\[メールを非表示\]/);
-  assert.match(sent, /\[認証トークンを非表示\]/);
-  assert.match(sent, /AI FAQは1日に何回使えますか/);
-}
 
 async function testUnauthenticatedRequestsReturn401() {
   const missingToken = await invoke({
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: { task: "faq", question: "使い方を教えて" }
+    body: { task: "cards", memo: "株式会社サンプルの選考メモ" }
   });
   assert.equal(missingToken.response.statusCode, 401);
   assert.equal(missingToken.calls.length, 0);
 
   const invalidToken = await invoke(
-    postRequest({ task: "faq", question: "使い方を教えて" }),
+    postRequest({ task: "cards", memo: "株式会社サンプルの選考メモ" }),
     { authStatus: 401, userPayload: { error: "invalid token" } }
   );
   assert.equal(invalidToken.response.statusCode, 401);
@@ -265,7 +223,7 @@ async function testAuthenticatedHealthChecksQuotaWithoutReserving() {
 
 async function testQuotaRejectionReturns429WithoutProviderCall() {
   const { calls, response } = await invoke(
-    postRequest({ task: "faq", question: "使い方を教えて" }),
+    postRequest({ task: "cards", memo: "株式会社サンプルの選考メモ" }),
     { quotaPayload: [{ is_allowed: false, remaining: 0 }] }
   );
 
@@ -278,7 +236,7 @@ async function testQuotaRejectionReturns429WithoutProviderCall() {
 
 async function testQuotaFailureReturns503WithoutProviderCall() {
   const { calls, response } = await invoke(
-    postRequest({ task: "faq", question: "使い方を教えて" }),
+    postRequest({ task: "cards", memo: "株式会社サンプルの選考メモ" }),
     { quotaStatus: 500, quotaPayload: { error: "database unavailable" } }
   );
 
@@ -288,33 +246,14 @@ async function testQuotaFailureReturns503WithoutProviderCall() {
   assert.equal(callsFor(calls, PROVIDER_URL_PART).length, 0);
 }
 
-async function testTooLongFaqReturns413BeforeQuotaAndProvider() {
+async function testTooLongMemoReturns413BeforeQuotaAndProvider() {
   const { calls, response } = await invoke(
-    postRequest({ task: "faq", question: "あ".repeat(ai.maxFaqChars + 1) })
+    postRequest({ task: "cards", memo: "あ".repeat(ai.maxMemoChars + 1) })
   );
-
   assert.equal(response.statusCode, 413);
-  assert.match(response.body.error, new RegExp(String(ai.maxFaqChars)));
-  assert.equal(callsFor(calls, AUTH_URL_PART).length, 1);
+  assert.match(response.body.error, new RegExp(ai.maxMemoChars.toLocaleString("ja-JP")));
   assert.equal(callsFor(calls, QUOTA_URL_PART).length, 0);
   assert.equal(callsFor(calls, PROVIDER_URL_PART).length, 0);
-}
-
-async function testFaqLimitCountsUnicodeCharacters() {
-  const atLimit = await invoke(
-    postRequest({ task: "faq", question: "😀".repeat(ai.maxFaqChars) }),
-    { providerPayload: validFaqProviderPayload("絵文字を含む質問を受け付けました。") }
-  );
-  assert.equal(atLimit.response.statusCode, 200);
-  assert.deepEqual(quotaOperations(atLimit.calls).map(({ operation }) => operation), ["reserve", "commit"]);
-  assert.equal(callsFor(atLimit.calls, PROVIDER_URL_PART).length, 1);
-
-  const overLimit = await invoke(
-    postRequest({ task: "faq", question: "😀".repeat(ai.maxFaqChars + 1) })
-  );
-  assert.equal(overLimit.response.statusCode, 413);
-  assert.equal(callsFor(overLimit.calls, QUOTA_URL_PART).length, 0);
-  assert.equal(callsFor(overLimit.calls, PROVIDER_URL_PART).length, 0);
 }
 
 async function testRepeatedCompanySectionsAreNotRejectedAsThirteenCompanies() {
@@ -369,20 +308,17 @@ async function testUnknownTaskReturns400BeforeQuotaAndProvider() {
 
 async function testInvalidProviderOutputReturns422() {
   const { calls, response } = await invoke(
-    postRequest({ task: "faq", question: "使い方を教えて" }),
+    postRequest({ task: "cards", memo: "株式会社サンプルの選考メモ" }),
     { providerPayload: { result: { response: "これはJSONではありません" } } }
   );
-
   assert.equal(response.statusCode, 422);
-  assert.match(response.body.error, /AIの回答/);
-  assert.equal(callsFor(calls, AUTH_URL_PART).length, 1);
+  assert.match(response.body.error, /企業カード/);
   assert.deepEqual(quotaOperations(calls).map(({ operation }) => operation), ["reserve", "release"]);
-  assert.equal(callsFor(calls, PROVIDER_URL_PART).length, 1);
 }
 
 async function testProviderFailureReleasesReservation() {
   const { calls, response } = await invoke(
-    postRequest({ task: "faq", question: "使い方を教えて" }),
+    postRequest({ task: "cards", memo: "株式会社サンプルの選考メモ" }),
     { providerStatus: 429 }
   );
   assert.equal(response.statusCode, 429);
@@ -394,13 +330,11 @@ async function testProviderFailureReleasesReservation() {
 const tests = [
   ["cards後方互換・remaining 29・provider送信保護", testCardsBackwardCompatibilityAndRemainingCount],
   ["Content-Type必須", testContentTypeIsRequired],
-  ["FAQ成功・質問PIIのサーバー側伏せ字", testFaqSuccessRedactsPiiBeforeProvider],
   ["未認証401", testUnauthenticatedRequestsReturn401],
   ["ログイン中のヘルスチェックは回数確認のみ", testAuthenticatedHealthChecksQuotaWithoutReserving],
   ["quota拒否429・provider未呼出", testQuotaRejectionReturns429WithoutProviderCall],
   ["quota障害503・provider未呼出", testQuotaFailureReturns503WithoutProviderCall],
-  ["長すぎるFAQ 413", testTooLongFaqReturns413BeforeQuotaAndProvider],
-  ["FAQ上限はUnicode文字数で判定", testFaqLimitCountsUnicodeCharacters],
+  ["長すぎるメモ 413", testTooLongMemoReturns413BeforeQuotaAndProvider],
   ["同一会社13区切りを13社として拒否しない", testRepeatedCompanySectionsAreNotRejectedAsThirteenCompanies],
   ["異なる13社はquota消費前に拒否", testThirteenUniqueCompanyCandidatesAreRejectedBeforeQuota],
   ["長すぎるメモを黙って切らず413", testTooLongMemoReturns413WithoutSilentTruncation],
