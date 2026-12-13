@@ -8,20 +8,9 @@
   const clamp = (n, min, max) => Math.max(min, Math.min(n, max));
   const point = e => ({ x: e.clientX, y: e.clientY });
 
-  // Slots in the last grid row may be empty. Choose the row by its actual
-  // bounds first, so the last card is reachable even in a wide grid.
+  // A gap, an empty cell or a point outside the list is not a swap partner.
   function slotAt(slots, x, y) {
-    let best = 0, dx = Infinity, dy = Infinity;
-    slots.forEach((slot, i) => {
-      const vertical = Math.max(0, slot.y - y, y - slot.y - slot.h);
-      const horizontal = Math.abs(x - slot.x - slot.w / 2);
-      if (vertical < dy || (vertical === dy && horizontal < dx)) {
-        best = i;
-        dx = horizontal;
-        dy = vertical;
-      }
-    });
-    return best;
+    return slots.findIndex(slot => x >= slot.x && x < slot.x + slot.w && y >= slot.y && y < slot.y + slot.h);
   }
 
   function mount({ list, start, bar, save, onEnd }) {
@@ -36,7 +25,7 @@
     const canAnimate = () => !reduced.matches && document.documentElement.dataset.motion !== "off";
     let editing = false, selected = null, press = null;
 
-    function message(title = "配置を変更", note = "ドラッグかタップで移動") {
+    function message(title = "2枚を入れ替え", note = "ドラッグか2枚をタップ") {
       heading.textContent = title;
       hint.textContent = note;
       undo.disabled = !history.length;
@@ -49,7 +38,7 @@
       if (!selected) return;
       selected.classList.add("is-picked");
       selected.setAttribute("aria-pressed", "true");
-      message(nameOf(card), pinned(card) ? "固定したカードの位置をタップ" : "移動先のカードをタップ");
+      message(nameOf(card), pinned(card) ? "固定中の相手をタップ" : "交換相手をタップ");
     }
 
     function begin() {
@@ -62,7 +51,7 @@
       for (const card of cards()) {
         card.tabIndex = 0;
         card.setAttribute("role", "button");
-        card.setAttribute("aria-label", `${nameOf(card)}${pinned(card) ? "（固定）" : ""}。矢印キーで移動`);
+        card.setAttribute("aria-label", `${nameOf(card)}${pinned(card) ? "（固定）" : ""}。矢印キーで入れ替え`);
         card.setAttribute("aria-pressed", "false");
         for (const child of card.children) child.inert = true;
       }
@@ -105,33 +94,35 @@
       });
     }
 
-    function ordered(items, card, index) {
-      const next = items.filter(item => item !== card);
-      next.splice(index, 0, card);
-      return next;
+    function swapSlots(items, from, to, dragging = false) {
+      const first = Math.min(from, to), last = Math.max(from, to);
+      // Move just the endpoints. The dragged card is already under the pointer.
+      slide(dragging ? [items[to]] : [items[from], items[to]], () => {
+        list.insertBefore(items[last], items[first]);
+        if (last > first + 1) list.insertBefore(items[first], items[last + 1] || null);
+      });
     }
 
     function place(card, index, input = "tap") {
       const items = cards();
       const previous = items.indexOf(card);
-      if (previous < 0 || index === previous || !items[index]) return;
-      if (pinned(items[index]) !== pinned(card)) {
-        message("固定した企業は先頭です", "同じ固定状態のカード同士で移動");
+      const partner = items[index];
+      if (previous < 0 || !partner || partner === card) return;
+      if (pinned(partner) !== pinned(card)) {
+        message("固定状態が違います", "同じ固定状態の2枚を選択");
         return;
       }
-      const next = ordered(items, card, index);
+      const next = items.slice();
+      [next[previous], next[index]] = [partner, card];
       const peers = next.filter(item => pinned(item) === pinned(card));
       const restore = save(peers.map(item => item.dataset.companyId));
       if (!restore) return;
-      history.push({ card, previous, restore });
+      history.push({ previous, index, restore });
       select(null);
-      const insert = () => list.insertBefore(card, next[index + 1] || null);
-      // The drag preview has already slid the neighbours into their slots.
-      if (input === "drag") insert();
-      else slide(items, insert);
+      swapSlots(items, previous, index, input === "drag");
       if (input === "keyboard") card.focus({ preventScroll: true });
       if (input !== "drag") card.scrollIntoView({ block: "nearest" });
-      message(nameOf(card), `${index + 1}番目に移動しました`);
+      message("2枚を入れ替えました", `${previous + 1}番目 ↔ ${index + 1}番目`);
     }
 
     function pickOrPlace(card) {
@@ -148,10 +139,6 @@
       if (!p || !list.contains(p.card)) return cancel();
       const rect = p.card.getBoundingClientRect();
       p.items = cards();
-      p.index = p.items.indexOf(p.card);
-      const firstNormal = p.items.findIndex(item => !pinned(item));
-      p.min = pinned(p.card) ? 0 : firstNormal;
-      p.max = pinned(p.card) && firstNormal >= 0 ? firstNormal - 1 : p.items.length - 1;
       p.dx = p.origin.x - rect.left;
       p.dy = p.origin.y - rect.top;
       // Attach to the viewport, outside panels with backdrop filters. The
@@ -174,7 +161,7 @@
       if (!p.touch) {
         try { list.setPointerCapture(p.id); } catch { /* Window listeners also track the drag. */ }
       }
-      message(nameOf(p.card), pinned(p.card) ? "先頭の固定枠内で移動" : "移動先で離してください");
+      message(nameOf(p.card), pinned(p.card) ? "固定中の相手の上で離す" : "交換相手の上で離す");
       preview();
     }
 
@@ -185,22 +172,20 @@
       p.ghost.style.transform = `translate3d(${x - p.dx}px, ${y - p.dy}px, 0)`;
       if (!p.moved) return;
       const rect = list.getBoundingClientRect();
-      // A tall card can change both row heights as it crosses a boundary.
-      // Don't switch back until the pointer actually moves away from it.
-      const gridX = x - rect.left, gridY = y - rect.top;
-      if (p.lastShift && Math.hypot(gridX - p.lastShift.x, gridY - p.lastShift.y) < 10) return;
-      const target = slotAt(p.slots, gridX, gridY);
-      const index = clamp(target, p.min, p.max);
-      if (index === p.index && p.blocked === (index !== target)) return;
-      p.blocked = index !== target;
-      if (index !== p.index) {
-        p.index = index;
-        p.lastShift = { x: gridX, y: gridY };
-        const next = ordered(p.items, p.card, index);
-        slide(p.items, () => next.forEach((item, i) => { item.style.order = i; }));
-        p.slots = layout(next);
+      // Keep the grid stable while dragging. Crossing a card never reorders it.
+      const index = slotAt(p.slots, x - rect.left, y - rect.top);
+      if (p.index === index) return;
+      p.items[p.index]?.classList.remove("is-swap-target");
+      p.index = index;
+      const partner = p.items[index];
+      if (!partner || partner === p.card) {
+        message(nameOf(p.card), "交換相手の上で離す");
+      } else if (pinned(partner) !== pinned(p.card)) {
+        message("固定状態が違います", "ここでは交換できません");
+      } else {
+        partner.classList.add("is-swap-target");
+        message(nameOf(partner), "離すとこの企業と交換");
       }
-      message(nameOf(p.card), p.blocked ? "固定した企業は先頭です" : `${p.items.length}社中 ${index + 1}番目`);
     }
 
     function scrollEdge() {
@@ -255,7 +240,7 @@
       cancelAnimationFrame(p.frame);
       p.ghost.remove();
       p.card.classList.remove("is-vacant");
-      for (const item of p.items) item.style.removeProperty("order");
+      p.items[p.index]?.classList.remove("is-swap-target");
       document.body.classList.remove("arrange-dragging");
       if (!p.touch && list.hasPointerCapture?.(p.id)) list.releasePointerCapture(p.id);
       message();
@@ -268,9 +253,8 @@
       if (!editing) return;
       if (event.cancelable) event.preventDefault();
       if (p.moved) {
-        const slot = p.items.indexOf(p.card);
-        if (slot !== p.index) place(p.card, p.index, "drag");
-        else if (p.blocked) message("固定した企業は先頭です", "固定を解除すると移動できます");
+        if (p.items[p.index] && p.items[p.index] !== p.card) place(p.card, p.index, "drag");
+        else message("交換を取り消しました", "ドラッグか2枚をタップ");
       } else {
         pickOrPlace(p.card);
       }
@@ -338,14 +322,13 @@
     });
     undo.addEventListener("click", () => {
       if (press || !history.length) return;
-      const { card, previous, restore } = history.pop();
+      const { previous, index, restore } = history.pop();
       if (!restore()) return end();
       const items = cards();
-      const next = ordered(items, card, previous);
       select(null);
-      slide(items, () => list.insertBefore(card, next[previous + 1] || null));
-      card.scrollIntoView({ block: "nearest" });
-      message(nameOf(card), "元の位置に戻しました");
+      swapSlots(items, index, previous);
+      items[index].scrollIntoView({ block: "nearest" });
+      message(nameOf(items[index]), "交換を元に戻しました");
     });
     list.addEventListener("keydown", event => {
       if (!editing || press) return;
@@ -362,12 +345,7 @@
       const columns = items.filter(item => item.offsetTop === items[0].offsetTop).length;
       const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -columns, ArrowDown: columns }[event.key];
       const index = items.indexOf(card);
-      const target = index + step;
-      if (event.key === "ArrowDown" && target >= items.length && Math.floor(index / columns) < Math.floor((items.length - 1) / columns)) {
-        place(card, items.length - 1, "keyboard");
-      } else {
-        place(card, target, "keyboard");
-      }
+      place(card, index + step, "keyboard");
     });
     document.addEventListener("keydown", event => {
       if (event.key !== "Escape" || (!editing && !press)) return;

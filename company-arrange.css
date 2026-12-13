@@ -37,13 +37,17 @@
   outline: 2px solid var(--accent);
   box-shadow: 0 4px 20px color-mix(in srgb, var(--accent) 20%, transparent);
 }
+#companyList.is-arranging .company-group-card.is-swap-target {
+  outline: 3px solid var(--accent); outline-offset: 1px;
+  box-shadow: 0 0 0 5px var(--panel);
+}
 #companyList.is-arranging .company-group-card.is-vacant {
   border-color: transparent; outline: 2px dashed var(--accent); outline-offset: -2px; box-shadow: none;
   background: color-mix(in srgb, var(--accent) 11%, transparent);
 }
 #companyList.is-arranging .company-group-card.is-vacant > * { visibility: hidden; }
 @media (prefers-reduced-motion: no-preference) {
-  :root:not([data-motion="off"]) #companyList.is-arranging .company-group-card:not(.is-vacant,.is-picked) {
+  :root:not([data-motion="off"]) #companyList.is-arranging .company-group-card:not(.is-vacant,.is-picked,.is-swap-target) {
     animation: company-wiggle .23s ease-in-out infinite alternate;
   }
   #companyList.is-arranging .company-group-card:nth-child(2n) { animation-delay: -.22s !important; }
@@ -55,7 +59,7 @@
 .arrange-dragging, .arrange-dragging * { cursor: grabbing !important; -webkit-user-select: none; user-select: none; }
 .company-list.arrange-ghost:not(.trash-view) {
   position: fixed; inset: 0 auto auto 0; margin: 0; z-index: 85; pointer-events: none;
-  display: grid; grid-template-columns: 1fr; grid-template-rows: 1fr; will-change: transform;
+  display: grid; grid-template-columns: 1fr; grid-template-rows: 1fr; will-change: transform; opacity: .68;
 }
 .arrange-ghost > .company-group-card {
   border-color: var(--accent) !important;

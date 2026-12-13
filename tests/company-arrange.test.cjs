@@ -42,6 +42,10 @@ function makeTarget() {
   return node;
 }
 
+function center({ card }) {
+  return [card.offsetLeft + card.offsetWidth / 2, card.offsetTop + card.offsetHeight / 2];
+}
+
 function fixture(count = 4, pinnedCount = 1) {
   let now = 0, id = 0;
   const timers = new Map(), frames = new Map(), saved = [];
@@ -172,33 +176,52 @@ function fixture(count = 4, pinnedCount = 1) {
   return { window, document, body, list, cards, start, bar, undo, done, heading, hint, saved, timers, api, touch };
 }
 
-test("long pressing the company title lifts one grouped card and touch dragging saves its new slot", () => {
-  const h = fixture();
-  const picked = h.cards[2];
-  h.touch("touchstart", picked.titleButton, 370, 250);
+test("long pressing and dragging swaps two nonadjacent unpinned cards without moving those between them", () => {
+  const h = fixture(5, 1);
+  const picked = h.cards[4], target = h.cards[1];
+  const [startX, startY] = center(picked), [targetX, targetY] = center(target);
+  h.touch("touchstart", picked.titleButton, startX, startY);
   h.window.fireTimer(420);
   assert.equal(h.bar.hidden, false);
   assert.ok(picked.card.classList.contains("is-vacant"));
   assert.ok(h.body.children.some(node => node.className.includes("arrange-ghost")));
-  h.touch("touchmove", picked.titleButton, 20, 30);
-  h.touch("touchend", picked.titleButton, 20, 30);
-  assert.deepEqual(h.saved[0], ["id-2", "id-1", "id-3"]);
-  assert.deepEqual(h.list.children.map(card => card.dataset.companyId), ["id-0", "id-2", "id-1", "id-3"]);
+  h.touch("touchmove", picked.titleButton, ...center(h.cards[2]));
+  assert.ok(h.cards[2].card.classList.contains("is-swap-target"));
+  h.touch("touchmove", picked.titleButton, targetX, targetY);
+  assert.equal(h.cards[2].card.classList.contains("is-swap-target"), false);
+  assert.deepEqual(h.list.children.map(card => card.dataset.companyId), ["id-0", "id-1", "id-2", "id-3", "id-4"], "preview does not move any cards");
+  assert.ok(target.card.classList.contains("is-swap-target"));
+  h.touch("touchend", picked.titleButton, targetX, targetY);
+  assert.deepEqual(h.saved[0], ["id-4", "id-2", "id-3", "id-1"]);
+  assert.deepEqual(h.list.children.map(card => card.dataset.companyId), ["id-0", "id-4", "id-2", "id-3", "id-1"]);
   assert.equal(picked.card.classList.contains("is-vacant"), false);
+  assert.equal(target.card.classList.contains("is-swap-target"), false);
   assert.equal(h.body.children.length, 0);
 });
 
-test("a normal tap selects a company, then tapping another card swaps their positions", () => {
-  const h = fixture();
+test("tapping nonadjacent cards swaps just that pair and undo restores their positions", () => {
+  const h = fixture(5, 1);
   h.start.fire("click", { detail: 0 });
-  const first = h.cards[1], second = h.cards[2];
+  const first = h.cards[1], second = h.cards[3];
   h.touch("touchstart", first.detailButton, 20, 20);
   h.touch("touchend", first.detailButton, 20, 20);
   assert.equal(first.card.attrs["aria-pressed"], "true");
   h.touch("touchstart", second.detailButton, 370, 20);
   h.touch("touchend", second.detailButton, 370, 20);
-  assert.deepEqual(h.list.children.map(card => card.dataset.companyId), ["id-0", "id-2", "id-1", "id-3"]);
-  assert.deepEqual(h.saved[0], ["id-2", "id-1", "id-3"]);
+  assert.deepEqual(h.list.children.map(card => card.dataset.companyId), ["id-0", "id-3", "id-2", "id-1", "id-4"]);
+  assert.deepEqual(h.saved[0], ["id-3", "id-2", "id-1", "id-4"]);
+  h.undo.fire("click");
+  assert.deepEqual(h.list.children.map(card => card.dataset.companyId), ["id-0", "id-1", "id-2", "id-3", "id-4"]);
+});
+
+test("keyboard arrows swap with their grid partner, leaving intervening cards in place", () => {
+  const h = fixture(5, 1);
+  const picked = h.cards[1].card;
+  h.start.fire("click", { detail: 0 });
+  h.list.fire("keydown", { target: picked, key: "ArrowDown", preventDefault() {} });
+  assert.deepEqual(h.list.children.map(card => card.dataset.companyId), ["id-0", "id-3", "id-2", "id-1", "id-4"]);
+  assert.deepEqual(h.saved[0], ["id-3", "id-2", "id-1", "id-4"]);
+  assert.equal(picked.focused, true);
 });
 
 test("scrolling cancels the pending press, leaves the list usable, and taps on controls do not start rearranging", () => {
@@ -218,14 +241,58 @@ test("scrolling cancels the pending press, leaves the list usable, and taps on c
 test("pinned cards stay in the pinned section; undo restores the previous order and pinned moves are constrained", () => {
   const h = fixture(5, 2);
   const unpinned = h.cards[3];
-  h.touch("touchstart", unpinned.titleButton, 370, 250);
+  const [startX, startY] = center(unpinned), [targetX, targetY] = center(h.cards[4]);
+  h.touch("touchstart", unpinned.titleButton, startX, startY);
   h.window.fireTimer(420);
-  h.touch("touchmove", unpinned.titleButton, 20, 30);
-  h.touch("touchend", unpinned.titleButton, 20, 30);
-  assert.deepEqual(h.saved[0], ["id-3", "id-2", "id-4"]);
+  h.touch("touchmove", unpinned.titleButton, targetX, targetY);
+  h.touch("touchend", unpinned.titleButton, targetX, targetY);
+  assert.deepEqual(h.saved[0], ["id-2", "id-4", "id-3"]);
+  assert.deepEqual(h.list.children.map(card => card.dataset.companyId), ["id-0", "id-1", "id-2", "id-4", "id-3"]);
   h.undo.fire("click");
   assert.deepEqual(h.list.children.map(card => card.dataset.companyId), ["id-0", "id-1", "id-2", "id-3", "id-4"]);
-  assert.deepEqual(h.saved[1], ["undo", "id-3", "id-2", "id-4"]);
+  assert.deepEqual(h.saved[1], ["undo", "id-2", "id-4", "id-3"]);
+});
+
+test("dropping onto a pinned card cancels without saving", () => {
+  const h = fixture(5, 2);
+  const picked = h.cards[3];
+  const [startX, startY] = center(picked), [targetX, targetY] = center(h.cards[0]);
+  h.touch("touchstart", picked.titleButton, startX, startY);
+  h.window.fireTimer(420);
+  h.touch("touchmove", picked.titleButton, targetX, targetY);
+  assert.equal(h.cards[0].card.classList.contains("is-swap-target"), false);
+  h.touch("touchend", picked.titleButton, targetX, targetY);
+  assert.deepEqual(h.saved, []);
+  assert.deepEqual(h.list.children.map(card => card.dataset.companyId), ["id-0", "id-1", "id-2", "id-3", "id-4"]);
+  assert.equal(picked.card.classList.contains("is-vacant"), false);
+});
+
+test("dropping a long-pressed card in an empty grid cell cancels without saving", () => {
+  const h = fixture(3, 1);
+  const picked = h.cards[2];
+  const [startX, startY] = center(picked);
+  h.touch("touchstart", picked.titleButton, startX, startY);
+  h.window.fireTimer(420);
+  h.touch("touchmove", picked.titleButton, 470, 315);
+  assert.equal(picked.card.classList.contains("is-swap-target"), false);
+  h.touch("touchend", picked.titleButton, 470, 315);
+  assert.deepEqual(h.saved, []);
+  assert.deepEqual(h.list.children.map(card => card.dataset.companyId), ["id-0", "id-1", "id-2"]);
+  assert.equal(picked.card.classList.contains("is-vacant"), false);
+  assert.equal(h.body.children.length, 0);
+});
+
+test("slotAt returns a card only when the pointer is inside its bounds", () => {
+  const slots = [
+    { x: 0, y: 0, w: 300, h: 180 }, { x: 320, y: 0, w: 300, h: 180 },
+    { x: 0, y: 200, w: 300, h: 180 }
+  ];
+  assert.equal(slotAt(slots, 20, 20), 0);
+  assert.equal(slotAt(slots, 335, 50), 1);
+  assert.equal(slotAt(slots, 20, 260), 2);
+  assert.equal(slotAt(slots, 310, 50), -1, "column gap is empty");
+  assert.equal(slotAt(slots, 600, 260), -1, "incomplete last row stays empty");
+  assert.equal(slotAt(slots, 700, 260), -1, "outside the cards is empty");
 });
 
 test("pointer cancellation and Escape remove ghost cards without saving a pending move", () => {
@@ -242,14 +309,4 @@ test("pointer cancellation and Escape remove ghost cards without saving a pendin
   assert.equal(h.body.children.length, 0);
   assert.deepEqual(h.saved, []);
   assert.equal(card.card.classList.contains("is-vacant"), false);
-});
-
-test("slotAt chooses the closest grid row before horizontal distance, including an incomplete last row", () => {
-  const slots = [
-    { x: 0, y: 0, w: 300, h: 180 }, { x: 320, y: 0, w: 300, h: 180 },
-    { x: 0, y: 200, w: 300, h: 180 }, { x: 320, y: 200, w: 300, h: 180 }
-  ];
-  assert.equal(slotAt(slots, 20, 260), 2);
-  assert.equal(slotAt(slots.slice(0, 3), 600, 260), 2);
-  assert.equal(slotAt(slots, 335, 50), 1);
 });
