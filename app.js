@@ -4451,6 +4451,12 @@ async function updateCloudTemplate(template, scope = captureUserScope()) {
 
 function render() {
   renderMode();
+  if (els.aiImportDialog.open) {
+    // The import dialog can open before the first cloud read completes.
+    refreshAiTargets();
+    updateAiPrivacyPreview();
+    if (!state.aiGeneratePending && !state.aiFileReadPending) renderAiCards();
+  }
   renderDailyQuote();
   const schedule = scheduleItems(state.entries);
   renderAgenda(schedule);

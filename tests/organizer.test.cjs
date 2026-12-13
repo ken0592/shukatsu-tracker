@@ -35,7 +35,7 @@ test("メールと画像の両方で、返信依頼と書類を別々に取得�
   }
   const result = { cards: [{
     companyName: target.companyName, pendingDocuments: ["成績証明書", " 成績証明書 ", null],
-    nextActions: ["出欠を返信する", "【次にやること】出欠を返信する", {}, ""],
+    nextActions: ["出欠を返信する", "成績証明書を提出する", "【次にやること】出欠を返信する", {}, ""],
     memo: "【要点】企業研究\n【締切】1/10 17:00"
   }] };
   for (const cards of [ai.parseProviderCards(result, announcement), image.parseImageCards(result,ai)]) {
@@ -44,6 +44,19 @@ test("メールと画像の両方で、返信依頼と書類を別々に取得�
     assert.deepEqual(ai.sanitizeCards(cards), cards);
     assert.equal("pendingDocuments" in cards[0], false);
   }
+});
+
+test("同じ書類の提出だけをまとめ、その他の指示や別の書類は残す", () => {
+  const [card] = ai.sanitizeCards([{
+    companyName: "星砂システムズ",
+    pendingDocuments: ["成績証明書"],
+    nextActions: ["出席の可否を返信する", "成績証明書を提出する。", "成績証明書を窓口で取得する", "履歴書を提出する"],
+    memo: "【予定】2027-01-15 13:30 一次面接（オンライン）\n【締切】2027-01-10 17:00 成績証明書提出"
+  }]);
+  const parsed = organizer.splitMemo(card.memo);
+  assert.deepEqual(parsed.tasks.map(item => item.text), ["成績証明書", "出席の可否を返信する", "成績証明書を窓口で取得する", "履歴書を提出する"]);
+  assert.match(card.memo, /13:30/);
+  assert.match(card.memo, /17:00/);
 });
 
 test("整理先の選択では会社名と選考だけを付加し、長い会話中の別の見出しを指定先と混同しない", () => {

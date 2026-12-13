@@ -883,6 +883,7 @@
     // The model returns arrays. Only the regular memo travels to the browser and database.
     const memo = cleanText(card.memo, 6000);
     const seen = new Set(memo.split(/\r?\n/u).map(normalizeExactKey));
+    const documents = new Set([...seen].filter(line => line.startsWith("【未提出書類】")).map(line => line.slice("【未提出書類】".length)));
     const lines = [];
     for (const [items, label] of [[card.pendingDocuments, "未提出書類"], [card.nextActions, "次にやること"]]) {
       if (!Array.isArray(items)) continue;
@@ -892,6 +893,10 @@
         const line = `【${label}】${text}`;
         const key = normalizeExactKey(line);
         if (!text || seen.has(key)) continue;
+        const itemKey = normalizeExactKey(text).replace(/[。.!！]+$/u, "");
+        if (label === "未提出書類") documents.add(itemKey);
+        // A bare submission action can duplicate a document. Keep any extra instructions.
+        if (label === "次にやること" && documents.has(itemKey.replace(/を?提出(?:する)?$/u, ""))) continue;
         lines.push(line);
         seen.add(key);
       }
