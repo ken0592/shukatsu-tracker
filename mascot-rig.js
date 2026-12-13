@@ -323,222 +323,237 @@ function cat(body){
   }};
 }
 
-function questOwl(body){
-  const head=group(body,0,.14,.012),wings=[],tufts=[];
-  const green='#31725a',lightGreen='#70aa75';
-  const gold='#efbd5b',ivory='#f4e8cd';
-  // A rounded chestnut body, a pale feathered bib and soft little toes.
-  oval(body,'#865c41',0,-.505,-.018,.433,.373,.359,'satin',.96,.1);
-  oval(body,'#d8bb88',0,-.537,.238,.283,.277,.151,'soft',.92,.2);
-  oval(body,'#ead6aa',0,-.451,.347,.146,.15,.033,'satin',.88);
-  const feet=paws(body,'#d99d54',.198,-.811,.206,.167);
-  feet.forEach(foot=>{
-    for(let i=-1;i<=1;i++) oval(foot,'#f0bd68',i*.054,-.015,.094,.027,.048,.024,'satin');
-  });
-  // The short forest cape peeks out around both sides and ends in a scalloped gold hem.
-  const cape=group(body,0,-.432,-.205);
-  oval(cape,'#123e37',0,-.14,0,.397,.297,.103,'satin',.84,.35);
-  oval(cape,'#1c5849',0,-.074,.059,.349,.214,.048,'soft',.89,.18);
-  // Two emerald tails fall over the shoulders, with a stitched gold edge.
-  const mantle=group(body,0,-.397,.12);
+function spellbook(body){
+  const head=group(body,0,.015,0),gold='#e8bd66',bright='#fff0b2';
+  const ink='#177a78',paper='#f9e4b9';
+  head.scale.setScalar(1.15);
+  const book=group(head,0,0,0);
+  // The emerald leather case projects beyond the page block like a real cover.
   for(const s of sides){
-    const fold=oval(mantle,s<0?'#1d5548':'#235f4a',s*.272,-.136,.169,.178,.276,.096,'satin',.87,.24);
-    fold.rotation.z=-s*.11;
-    const stripe=oval(mantle,lightGreen,s*.352,-.152,.292,.021,.221,.016,'metal',.88);
-    stripe.rotation.z=-s*.11;
-    for(let j=0;j<3;j++){
-      oval(mantle,'#ead395',s*(.186+j*.052),-.347,.279,.014,.014,.012,'metal');
+    const cover=group(book,s*.035,-.028,-.053);
+    cover.rotation.y=-s*.1;
+    oval(cover,'#173b36',s*.3,0,0,.373,.461,.068,'satin',.45,.055);
+    oval(cover,'#23604b',s*.3,0,.039,.349,.436,.021,'soft',.45,.045);
+    oval(cover,'#bb9250',s*.3,0,.054,.335,.422,.009,'metal',.48);
+    oval(cover,'#244f3e',s*.3,0,.062,.321,.409,.009,'satin',.5);
+    hoop(cover,gold,s*.3,-.294,.073,.046,.009,'metal');
+    hoop(cover,gold,s*.3,.294,.073,.046,.009,'metal');
+    for(const x of [s*.588,s*.055]){
+      for(const y of [-.345,.345]){
+        const jewel=star(cover,x,y,.083,.039,bright);
+        jewel.rotation.z=s*.14;
+      }
     }
+    // Fine gold ornament along the leather corner flanges.
+    cord(cover,gold,[[s*.578,-.275,.082],[s*.555,-.317,.084],[s*.507,-.343,.083]],.006,'metal');
+    cord(cover,gold,[[s*.578,.275,.082],[s*.555,.317,.084],[s*.507,.343,.083]],.006,'metal');
   }
-  const collar=group(body,0,-.31,.321);
-  oval(collar,'#23614c',0,-.025,0,.284,.125,.064,'satin',.9);
+  // A rounded leather hinge, tooled with raised brass bands.
+  oval(book,'#102d2d',0,-.028,.036,.068,.453,.091,'satin',.75,.12);
+  oval(book,'#bd9253',0,-.028,.081,.024,.418,.012,'metal',.68);
+  for(const y of [-.3,-.15,0,.15,.3]){
+    hoop(book,gold,0,y,.081,.044,.007,'metal',true);
+  }
+  // A page underneath remains visible while the illustrated leaf flips.
+  const under=group(book,.035,-.028,.012);
+  under.rotation.y=-.095;
+  oval(under,'#f3ce94',.295,0,.008,.306,.403,.027,'soft',.43);
+  star(under,.295,.066,.065,.134,'#d78329');
+  for(const y of [-.16,-.228,-.296]){
+    cord(under,ink,[[.125,y,.045],[.29,y-.008,.046],[.44,y,.045]],.007,'satin');
+  }
+  let pageTurn;
+  const runeBurst=[];
   for(const s of sides){
-    const wing=group(body,s*.378,-.355,.168);
-    oval(wing,'#694936',0,-.095,0,.168,.254,.124,'satin',.93,.15);
-    oval(wing,'#98674a',0,-.087,.073,.126,.195,.069,'soft',.91,.2);
-    for(let j=0;j<3;j++){
-      const plume=oval(wing,j===1?'#e0bb83':'#c89966',s*(j-1)*.052,-.16-j*.03,.112,.047,.109,.025,'satin',.88,.16);
-      plume.rotation.z=s*.2;
+    const pages=group(book,s*.035,-.028,.029);
+    pages.rotation.y=-s*.095;
+    oval(pages,'#c5ae85',s*.295,0,-.006,.313,.409,.044,'satin',.43,.035);
+    oval(pages,'#e3d2af',s*.294,0,-.06,.294,.387,.008,'satin',.44,.035);
+    oval(pages,paper,s*.294,0,.022,.299,.394,.019,'soft',.45,.035);
+    const page=group(pages,s*.29,0,.043);
+    // The two facing pages form a miniature star atlas.
+    const dial=group(page,0,.048,.027);
+    oval(dial,'#12475a',0,0,0,.177,.177,.013,'soft');
+    hoop(dial,'#d7882d',0,0,.004,.176,.013,'metal');
+    hoop(dial,'#ffd056',0,0,.01,.146,.004,'metal');
+    for(let i=0;i<8;i++){
+      const angle=i*PI/4;
+      oval(dial,bright,.155*sin(angle),.155*cos(angle),.017,.009);
     }
-    wings.push(wing);
+    if(s<0){
+      star(dial,0,0,.03,.116,'#ffc849');
+      oval(dial,'#e04429',0,0,.065,.033,.033,.015,'satin');
+    }else{
+      oval(dial,'#ffcb51',-.023,0,.021,.102,.102,.012,'light');
+      oval(dial,'#12475a',.022,.026,.035,.094,.091,.011,'soft');
+      runeBurst.push(star(dial,.063,.046,.056,.051,'#fff399'));
+    }
+    for(let row=0;row<3;row++){
+      const y=-.19-.055*row, w=row===2?.085:.148;
+      cord(page,ink,[[-w,y,.021],[0,y-.008,.019],[w,y,.021]],.007,'satin');
+    }
+    for(const x of [-.122,.122]){
+      oval(page,'#cb8235',x,.302,.024,.074,.009,.006,'metal');
+    }
+    star(page,0,.302,.026,.052,'#ed7754');
+    const sigil=star(page,s*.224,.325,.025,.047,'#39c6bd');
+    if(s>0) runeBurst.push(sigil);
+    for(const y of [-.365,.365]){
+      const corner=group(page,s*.269,y,.021);
+      hoop(corner,gold,0,0,0,.033,.006,'metal');
+      oval(corner,'#35bdb5',0,0,.006,.009,.009,.005,'light');
+    }
+    if(s>0) pageTurn=pages;
   }
-  // Large, layered cream eye disks give this tiny round face a clear owl silhouette.
-  oval(head,'#46372f',0,.008,-.015,.535,.464,.432,'satin',.98,.045);
-  oval(head,'#b18860',0,-.172,.253,.408,.273,.177,'satin',.95,.18);
-  for(const s of sides){
-    const tuft=group(head,s*.342,.307,-.045);
-    const ear=oval(tuft,'#704936',0,.091,0,.115,.198,.09,'satin',.88,.54);
-    ear.rotation.z=-s*.25;
-    oval(tuft,'#d9b984',0,.083,.071,.049,.112,.026,'soft',.92);
-    tufts.push(tuft);
-    const patch=oval(head,ivory,s*.204,.002,.367,.222,.236,.105,'satin',.91,.12);
-    patch.rotation.z=s*.055;
-    oval(head,'#e9d6b1',s*.206,-.034,.443,.167,.179,.042,'soft',.98);
+  // A scarlet silk page marker escapes below the gilded spine.
+  const bookmark=group(book,.008,-.205,.115);
+  cord(bookmark,'#b4323c',[[0,0,0],[.018,-.13,.006],[.014,-.265,.013],[.046,-.342,.018]],.017,'satin');
+  oval(bookmark,'#e2a95b',.046,-.35,.019,.018,.029,.012,'metal');
+  // A floating feather quill balances the silhouette and follows the magic.
+  const quill=group(head,.557,.363,.115);
+  const feather=oval(quill,'#44cfc9',.012,.108,0,.071,.236,.029,'satin',.61,-.42);
+  feather.rotation.z=-.24;
+  cord(quill,bright,[[-.074,-.022,.026],[.002,.092,.043],[.077,.253,.017]],.009,'satin');
+  for(let i=0;i<3;i++){
+    cord(quill,'#c79368',[[.003,.042+i*.047,.033],[.043,.083+i*.047,.023],[.069,.104+i*.047,.018]],.004);
   }
-  const lashes=eyes(head,.202,.012,.485,.105,-.126,.453,'#362631');
-  // Taper the beak toward its lower tip.
-  oval(head,'#cc6925',0,-.148,.443,.069,.082,.066,'satin',.92,-.52);
-  oval(head,'#ffb735',0,-.119,.472,.082,.081,.076,'satin',.89,-.47);
-  // A jaunty, broad-brimmed adventurer hat with its own feather and compass clasp.
-  const hat=group(head,-.048,.379,.006);
-  hat.rotation.z=-.11;
-  oval(hat,'#20533f',0,.065,0,.294,.198,.267,'satin',.77,.51);
-  oval(hat,'#2d7658',0,.105,.028,.236,.16,.226,'soft',.82,.48);
-  oval(hat,'#68a970',0,.018,.11,.302,.052,.222,'satin',.78);
-  oval(hat,gold,0,.023,.171,.253,.019,.025,'metal');
-  const featherGroup=group(hat,.153,.18,-.003);
-  const plume=oval(featherGroup,'#93ce8d',.012,.118,0,.086,.22,.032,'satin',.69,-.48);
-  plume.rotation.z=-.43;
-  cord(featherGroup,'#e3c982',[[0,.015,.027],[.017,.114,.031],[.06,.213,.014]],.007,'metal');
-  for(let i=0;i<4;i++){
-    cord(featherGroup,'#b3d092',[[.01+i*.015,.047+i*.031,.029],[.038+i*.012,.092+i*.029,.026],[.071,.137+i*.027,.012]],.004);
-  }
-  for(let i=-1;i<=1;i++) oval(hat,green,i*.06,-.018,.153,.043,.03,.022,'metal',.84);
-  // A cape fastening, with layered metal, a star and a tiny compass centre.
-  const clasp=group(body,-.022,-.296,.392);
-  hoop(clasp,gold,0,0,0,.1,.018,'metal');
-  oval(clasp,'#d99d47',0,0,.012,.079,.079,.03,'metal');
-  const badge=star(clasp,0,0,.038,.074,'#fff0ad');
-  oval(clasp,'#795532',0,0,.064,.014,.014,.009,'metal');
-  // A map satchel and a hand-held wand make the profession readable at avatar size.
-  cord(body,'#d3ab6d',[[-.1,-.33,.396],[-.238,-.49,.415],[-.293,-.59,.435]],.022,'satin');
-  const satchel=group(body,-.284,-.575,.443);
-  satchel.rotation.z=-.2;
-  oval(satchel,'#9f5134',0,-.017,0,.127,.102,.046,'soft',.47);
-  oval(satchel,'#ca8450',0,.022,.04,.124,.056,.03,'soft',.59);
-  oval(satchel,gold,0,-.008,.07,.026,.028,.012,'metal');
-  const wand=group(body,.432,-.411,.418);
-  oval(wand,'#a95e30',0,.155,0,.026,.337,.026,'satin',.65);
-  oval(wand,gold,0,.373,.006,.04,.064,.028,'metal');
-  const wandTip=star(wand,0,.49,.006,.133,'#ffce4a');
-  oval(wandTip,'#fff4ae',0,0,.028,.042,.042,.021,'light');
-  oval(body,'#916443',.423,-.402,.455,.091,.075,.05,'satin',.91,.12);
+  const quillNib=group(quill,-.074,-.022,.026);
+  const nib=oval(quillNib,'#e7c579',0,-.05,0,.025,.085,.012,'metal',.67);
+  nib.rotation.z=.5;
+  // Three independently sized stars make a small cyan and amber constellation.
   const sparkles=[
-    star(body,0,0,0,.067,'#fff2ac'),
-    star(body,0,0,0,.046,'#9cffff'),
-    star(body,0,0,0,.051,'#ffd678')
+    star(head,-.64,.24,.16,.06,bright),
+    star(head,.65,.25,.15,.055,'#6fe7db'),
+    star(head,-.62,-.36,.14,.052,'#63d5cd')
   ];
-  return {head,lashes,turn:-.075,move({t,phase,act}){
-    const flutter=act*sin(phase*PI*6);
-    body.position.y+=.016*sin(t*2.05)+act*.061*Math.abs(sin(phase*PI*3));
-    body.rotation.z+=.014*sin(t*1.35)+act*.038*sin(phase*PI*2);
-    wings.forEach((wing,i)=>{
-      wing.rotation.z=sides[i]*(.27+.075*sin(t*2.2+i)+act*(.75+.45*flutter));
-      wing.rotation.x=.045*sin(t*1.8+i*PI)-act*.29*Math.max(0,sin(phase*PI*4+i*PI));
+  const sparkleSizes=sparkles.map(item=>item.scale.clone());
+  const runeSizes=runeBurst.map(item=>item.scale.clone());
+  const turn=0;
+  return {head,lashes:[],turn,move({t,phase,act}){
+    const open=act*2.58;
+    pageTurn.rotation.y=-.095-open;
+    pageTurn.rotation.x=.025*sin(t*1.1)+act*.055*sin(phase*PI*4);
+    pageTurn.rotation.z=act*.045*sin(phase*PI*6);
+    // Cyan light travels across the spread while the raised page turns.
+    runeBurst.forEach((item,i)=>{
+      item.rotation.z=.06*sin(t*1.8+i*.9)+act*.14*sin(phase*PI*4+i);
+      item.scale.copy(runeSizes[i]).multiplyScalar(.96+.04*sin(t*2+i));
     });
-    tufts.forEach((tuft,i)=>tuft.rotation.z=-sides[i]*(.03+.028*sin(t*1.5+i)+act*.06));
-    featherGroup.rotation.z=.03*sin(t*1.8)-act*.22*sin(phase*PI*3);
-    wand.rotation.z=-.56+.055*sin(t*2)+act*.27*sin(phase*PI*4);
-    wandTip.rotation.z=.13*sin(t*1.1)+act*PI*1.8;
-    wandTip.scale.setScalar(.94+.07*sin(t*2)+act*.2);
-    cape.rotation.z=.025*sin(t*1.55)+act*.11*sin(phase*PI*4);
-    badge.rotation.z=-.08*sin(t*1.35)+act*.23*sin(phase*PI*2);
+    quill.rotation.z=-.12+.06*sin(t*1.4)+act*.3*sin(phase*PI*4);
+    quill.rotation.y=.05*sin(t*1.2)-act*.22*sin(phase*PI*2);
+    feather.rotation.z=-.24+.03*sin(t*2.1)+act*.16*sin(phase*PI*4);
+    nib.rotation.z=.5+.12*sin(t*1.6)+act*.18;
+    bookmark.rotation.z=.025*sin(t*1.8)+act*.14*sin(phase*PI*3);
     sparkles.forEach((item,i)=>{
-      item.visible=act>.075;
-      const a=phase*PI*2+i*2*PI/3;
-      item.position.set(.81*cos(a),.07+.86*sin(a),.42);
-      item.rotation.z=2*a;
-      item.scale.setScalar(act*(1.1+.28*sin(phase*PI*8+i*PI)));
+      const a=t*.72+i*2*PI/3+act*1.3;
+      item.visible=true;
+      item.position.set([-.64,.65,-.62][i]+.035*cos(a),[.24,.25,-.36][i]+.035*sin(a),.16);
+      item.rotation.z=a*1.4;
+      item.scale.copy(sparkleSizes[i]).multiplyScalar(.78+.22*act*sin(phase*PI*6+i*PI));
     });
-    feet.forEach((foot,i)=>foot.rotation.x=act*.23*sin(phase*PI*6+i*PI));
+    body.position.y+=.008*sin(t*2.15)+act*.025*sin(phase*PI*2);
+    body.rotation.z+=act*.026*sin(phase*PI*4);
   }};
 }
 
-function clockMouse(body){
-  const brass='#c99450',gold='#f5d58e',dark='#493234',coat='#75504a',muzzle='#e2bb8f';
-  const head=group(body,0,.19,.018),ears=[],feet=[],gears=[];
-  // A little stocky jacketed body gives the clock face its own clear silhouette.
-  oval(body,'#1c3442',0,-.51,-.008,.379,.383,.34,'soft',.93,.21);
-  oval(body,'#1e5964',0,-.529,.056,.334,.303,.313,'soft',.93,.2);
-  // The winding key rises visibly from behind the crown.
-  const key=group(body,0,.667,-.18);
-  oval(key,brass,0,.038,.005,.084,.097,.066,'metal');
-  oval(key,gold,0,.043,.051,.046,.052,.021,'metal');
-  oval(key,brass,0,.156,.002,.039,.153,.036,'metal',.48);
-  const crossbar=group(key,0,.277,0);
-  for(const s of sides) hoop(crossbar,gold,s*.097,0,0,.088,.033,'metal');
-  oval(crossbar,brass,0,0,.01,.046,.052,.042,'metal');
-  const clock=group(body,0,-.529,.335);
-  // Warm porcelain dial with a raised brass bezel, carefully sized to the torso.
-  oval(clock,brass,0,0,0,.267,.267,.053,'metal');
-  oval(clock,'#f5e7c2',0,0,.042,.226,.226,.031,'satin');
-  hoop(clock,gold,0,0,.061,.214,.012,'metal');
+function orrery(body){
+  const brass='#a66c36',gold='#f2c56f',pale='#ffedaf';
+  const ocean='#126e93',teal='#08736f',emerald='#38ab78',mint='#80eed5';
+  const center=group(body,0,.1,0);
+
+  // A precise, tiered observatory pedestal grounds the floating mechanism.
+  oval(body,'#294352',0,-.739,0,.36,.075,.284,'metal',.86);
+  hoop(body,gold,0,-.738,0,.327,.019,'metal',true);
+  oval(body,'#ae7842',0,-.677,0,.275,.062,.225,'metal',.83);
+  oval(body,'#293e4b',0,-.642,0,.224,.045,.184,'satin',.82);
+  hoop(body,pale,0,-.634,0,.183,.012,'metal',true);
+  oval(body,brass,0,-.403,-.07,.038,.274,.045,'metal');
+  oval(body,gold,0,-.273,-.047,.075,.054,.078,'metal');
+  oval(body,'#43767b',0,-.253,-.045,.051,.031,.056,'satin');
+
+  // Interlinked tilted hoops encircle the suspended jewel-toned globe.
+  const outer=group(center),middle=group(outer),inner=group(middle);
+  const outerHoop=hoop(outer,gold,0,0,0,.726,.032,'metal');
+  outerHoop.rotation.set(.88,.12,.15);
+  const middleHoop=hoop(middle,'#66c4b4',0,0,0,.616,.027,'metal');
+  middleHoop.rotation.set(-.79,.22,.29);
+  const innerHoop=hoop(inner,pale,0,0,0,.512,.024,'metal');
+  innerHoop.rotation.set(.42,-.7,-.18);
+  // Four bright bearings catch the light where the armillary turns.
+  const bearings=[];
+  for(const [x,y,z] of [[0,.724,0],[0,-.724,0],[.724,0,0],[-.724,0,0]]){
+    const pin=group(outer,x,y,z);
+    oval(pin,brass,0,0,0,.065,.065,.055,'metal');
+    oval(pin,pale,0,0,.033,.035,.035,.022,'light');
+    bearings.push(pin);
+  }
+
+  // The blue-green planet has raised emerald land, polished ocean and fine
+  // orbital engravings, all kept small enough to read at avatar size.
+  const globe=group(inner);
+  oval(globe,ocean,0,0,0,.336,.336,.336,'metal',.96,.025);
+  oval(globe,teal,0,.006,.224,.261,.256,.122,'satin',.92,.035);
+  for(const [x,y,w,h,a] of [
+    [-.079,.092,.064,.083,-.47],[.051,.128,.076,.038,.18],
+    [.104,.023,.056,.094,.4],[-.033,-.057,.102,.044,-.34],[.075,-.12,.044,.035,.3]
+  ]){
+    const land=oval(globe,emerald,x*1.19,y*1.19,.305,w*1.19,h*1.19,.031,'soft',.88,.1);
+    land.rotation.z=a;
+  }
+  const latitude=hoop(globe,mint,0,0,.02,.335,.008,'light');
+  latitude.rotation.set(.72,.14,.22);
+  const longitude=hoop(globe,'#72d9bd',0,0,.02,.335,.007,'satin');
+  longitude.rotation.set(1.18,-.21,.61);
+  const equator=hoop(globe,pale,0,0,.015,.341,.012,'metal');
+  equator.rotation.set(.07,.2,.035);
+
+  // Two tiny moons revolve on independent carriers just outside the globe.
+  const orbit=group(center);
+  const moon=group(orbit,.427,.02,.028);
+  oval(moon,pale,0,0,0,.071,.071,.064,'metal');
+  oval(moon,'#b6f4df',0,.009,.048,.045,.045,.023,'light');
+  const pearl=group(orbit,-.35,.177,-.01);
+  oval(pearl,'#c5faf0',0,0,0,.046,.046,.042,'glass');
+  const satelliteHoop=hoop(orbit,'#d7ae6f',0,0,0,.427,.008,'metal');
+  satelliteHoop.rotation.set(.88,-.06,.22);
+
+  // A small number of clear star jewels keep the silhouette airy and legible.
+  const starA=star(center,0,0,0,.064,pale);
+  const starB=star(center,0,0,0,.047,mint);
+  const shimmer=oval(globe,'#ffffff',0,0,0,.026,.026,.014,'light');
+  const planets=[starA,starB];
+  const homes=[[.79,.24,.36],[-.73,-.17,.47]];
+  const gearTeeth=[];
   for(let i=0;i<12;i++){
     const a=2*PI*i/12;
-    const mark=oval(clock,i%3===0?dark:brass,.178*sin(a),.178*cos(a),.065,
-      i%3===0?.019:.012,i%3===0?.025:.019,.009,'metal');
-    mark.rotation.z=-a;
+    const tooth=oval(body,gold,.258*sin(a),-.71,.194*cos(a),.022,.044,.025,'metal');
+    tooth.rotation.z=-a;
+    gearTeeth.push(tooth);
   }
-  const hands=group(clock,0,0,.075);
-  oval(hands,dark,0,0,.01,.023,.023,.018,'metal');
-  const minute=group(hands),hour=group(hands);
-  oval(minute,dark,0,.073,.008,.012,.085,.009,'metal');
-  oval(hour,'#71503a',0,.049,.015,.016,.061,.01,'metal');
-  // A tiny pair of brass escapement gears peeks out beside the dial.
-  for(const [x,y,r] of [[-.357,-.539,.085],[.357,-.539,.085]]){
-    oval(body,coat,x,y,.084,.132,.176,.114,'soft');
-    const gear=group(body,x,y,.193);
-    hoop(gear,brass,0,0,.012,r,.018,'metal');
-    for(let i=0;i<8;i++){
-      const a=2*PI*i/8;
-      oval(gear,gold,(r+.009)*sin(a),(r+.009)*cos(a),.013,.017,.024,.016,'metal').rotation.z=-a;
-    }
-    oval(gear,brass,0,0,.027,.026,.026,.014,'metal');
-    gears.push(gear);
-  }
-  // Large circular ears read as ears first, with a layered mechanical inset.
-  for(const s of sides){
-    const ear=group(head,s*.468,.326,-.005);
-    oval(ear,dark,0,.07,0,.276,.28,.16,'soft',.96);
-    hoop(ear,brass,0,.07,.105,.201,.024,'metal');
-    oval(ear,'#b67866',0,.07,.097,.145,.15,.065,'satin',.92);
-    oval(ear,'#e0a27c',0,.071,.148,.071,.083,.029,'soft');
-    oval(ear,gold,s*.13,.071,.13,.031,.031,.021,'metal');
-    ears.push(ear);
-  }
-  oval(head,coat,0,0,0,.582,.482,.442,'soft',.94,.1);
-  // A broad cream cheek-and-snout mask gives the mouse a gentle expression.
-  oval(head,muzzle,0,-.154,.272,.427,.28,.19,'soft',.96,.14);
-  oval(head,'#f1d5aa',0,-.204,.364,.202,.147,.115,'soft',.94,.12);
-  const lashes=eyes(head,.211,.018,.48,.105,-.165,.419,'#30232b');
-  oval(head,'#593037',0,-.198,.477,.06,.043,.04,'satin',.93,-.21);
-  for(const s of sides){
-    cord(head,'#481e2d',[[0,-.229,.48],[s*.044,-.264,.475],[s*.087,-.242,.466]],.012);
-    for(const i of sides) cord(head,'#dbb17e',[
-      [s*.338,-.2+i*.019,.413],[s*.456,-.201+i*.036,.363],[s*.61,-.212+i*.071,.31]
-    ],.008,'satin');
-  }
-  // A single neat monocle rims the left eye and its fine chain stops at the cheek.
-  const monocle=group(head,-.211,.018,.489);
-  hoop(monocle,gold,0,0,.025,.138,.016,'metal');
-  oval(monocle,gold,-.101,.108,.027,.026,.026,.017,'light');
-  cord(head,brass,[[-.316,-.113,.462],[-.353,-.183,.435],[-.332,-.248,.389]],.008,'metal');
-  // A slim spring tail curls out from behind the right side.
-  const tail=group(body,.316,-.665,.03);
-  cord(tail,'#b98561',[[0,0,0],[.11,-.037,.024],[.2,-.013,.015],[.28,.066,.018],[.374,.057,.012],[.423,-.023,.008],[.366,-.09,.003],[.286,-.052,0]],.028,'metal');
-  oval(tail,gold,0,0,.035,.041,.041,.025,'metal');
-  // Short rounded boots with a polished brass toe.
-  for(const s of sides){
-    const foot=group(body,s*.166,-.758,.174);
-    oval(foot,dark,0,-.081,0,.12,.148,.14,'soft',.9);
-    oval(foot,brass,0,-.117,.118,.103,.052,.066,'metal');
-    feet.push(foot);
-  }
-  return {head,lashes,turn:-.1,move({t,phase,act}){
-    const wave=t*1.02+act*phase*PI*1.5;
-    body.position.y+=.021*sin(t*2.3)+act*.034*Math.abs(sin(phase*PI*3));
-    body.rotation.z+=.016*sin(t*1.8)+act*.043*sin(phase*PI*2);
-    head.rotation.z+=.028*sin(t*1.5)+act*.045*sin(phase*PI*2);
-    ears.forEach((e,i)=>e.rotation.z=sides[i]*(.025+.027*sin(t*1.3+i)+act*.1*sin(phase*PI*4)));
-    gears[0].rotation.z=wave;
-    gears[1].rotation.z=-wave*1.2;
-    clock.rotation.z=.022*sin(t*.52)+act*.08*sin(phase*PI*2);
-    minute.rotation.z=-1.047-t*.105-PI*2*phase;
-    hour.rotation.z=.96-t*.00875+act*.4;
-    key.rotation.z=.045*sin(t*2.1)+act*.28*sin(phase*PI*4);
-    crossbar.rotation.y=.39*sin(t*1.4)+2*PI*phase;
-    tail.rotation.z=.12*sin(t*1.8)+act*.16*sin(phase*PI*4);
-    feet.forEach((f,i)=>f.rotation.x=act*.21*sin(phase*PI*6+i*PI));
+  return {head:center,lashes:[],turn:0,move({t,phase,act}){
+    const spin=t*.8+act*phase*PI*2;
+    outer.rotation.set(.14+.045*sin(t*.7),t*.28,.06+.07*sin(t*.49));
+    middle.rotation.set(.76+.09*sin(t*.43),-.24-t*.35,.13+.06*cos(t*.38));
+    inner.rotation.set(-.6+.08*cos(t*.31),.2+t*.43,.48+.08*sin(t*.55));
+    globe.rotation.set(.12*sin(t*.36),t*.22,.07*sin(t*.46));
+    orbit.rotation.set(.17+.09*sin(t*.68),spin,.1*cos(t*.37));
+    moon.rotation.z=.23*sin(t*1.35);
+    pearl.rotation.z=-.3*sin(t*1.14);
+    center.rotation.z=.021*sin(t*.62)+act*.18*sin(phase*PI*2);
+    center.position.y=.1+.013*sin(t*.91)+act*.04*Math.abs(sin(phase*PI*2));
+    outerHoop.scale.setScalar(1+act*.024*sin(phase*PI*6));
+    shimmer.position.set(-.11+.045*sin(t*1.13),.16+.04*sin(t*1.57),.296);
+    shimmer.scale.setScalar(.018+act*.065);
+    shimmer.userData.glow=act*.68;
+    const sparkle=act*(.34+.3*sin(phase*PI*8));
+    planets.forEach((item,i)=>{
+      const a=t*(i?-.54:.41)+phase*PI*2*act+i*PI;
+      item.position.set(homes[i][0]*cos(a),homes[i][1]+.09*sin(a),homes[i][2]);
+      item.rotation.z=t*(i?-.83:.67)+act*phase*PI*3;
+      item.scale.setScalar(.86+sparkle*(i?.48:.6));
+    });
+    bearings.forEach((pin,i)=>pin.rotation.z=t*(i%2?-.24:.24)+act*.18*sin(phase*PI*4+i));
+    gearTeeth.forEach((tooth,i)=>tooth.rotation.y=.06*sin(t*1.7+i*PI/6));
   }};
 }
 
@@ -603,6 +618,15 @@ function macaron(body){
   }
   const sweets=['#ff476b','#7b60e5','#ffbd39','#34e5d0','#ff7fb9','#ffe577'].map((color,i)=>
     oval(body,color,0,0,0,.026,.062,.026,'satin',.74));
+  const cookies=sides.map(()=>{
+    const cookie=group(body);
+    oval(cookie,'#b95a23',0,0,-.018,.155,.155,.04,'soft',.88);
+    oval(cookie,'#ffba59',0,0,.008,.151,.151,.05,'soft',.89);
+    for(const [x,y] of [[-.067,.05],[.04,.089],[.075,-.038],[-.037,-.069],[.007,.008]]){
+      oval(cookie,'#50201b',x,y,.05,.027,.024,.018,'satin',.84);
+    }
+    return cookie;
+  });
   return {head,lashes,turn:-.083,move({t,phase,act}){
     const wave=sin(phase*PI*4),jump=act*(.5-.5*cos(phase*PI*6));
     const spin=Math.min(1,Math.max(0,(phase-.24)/.52));
@@ -620,6 +644,12 @@ function macaron(body){
       arms[i].rotation.z=s*(.5+.22*sin(t*2.6+i)+1.01*jump);
       feet[i].rotation.x=.17*sin(3*t+i*PI)+jump*.39;
     }
+    cookies.forEach((cookie,i)=>{
+      const s=sides[i], angle=phase*PI*2;
+      cookie.position.set(s*(.78+.12*cos(angle*2)),s*.54*sin(angle)+.11,.26);
+      cookie.rotation.set(.32*sin(angle*3),-body.rotation.y+.43*cos(angle*2),s*angle*2);
+      cookie.scale.setScalar(act);
+    });
     sweets.forEach((piece,i)=>{
       piece.visible=act>.04;
       const a=i*PI/3+t*2, r=.79+act*.16;
@@ -630,7 +660,7 @@ function macaron(body){
   }};
 }
 
-const actors={spring:rabbit,summer:penguin,autumn:fox,winter:bird,skeleton:jelly,cyberpunk:cat,quest:questOwl,clockwork:clockMouse,candy:macaron};
+const actors={spring:rabbit,summer:penguin,autumn:fox,winter:bird,skeleton:jelly,cyberpunk:cat,quest:spellbook,clockwork:orrery,candy:macaron};
 
 function createCompanion(key){
   const root=group(),body=group(root);

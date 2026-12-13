@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 21" preserveAspectRatio="none" width="200" height="21">
+  <defs>
+    <linearGradient id="ganache" x2="0" y2="1">
+      <stop stop-color="#793921"/><stop offset=".18" stop-color="#9f5838"/>
+      <stop offset=".35" stop-color="#6a2f22"/><stop offset=".72" stop-color="#50211c"/><stop offset="1" stop-color="#873d24"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#ganache)" stroke="#532118" d="M2 9Q1 1 12 2Q32 0 55 2T108 2T162 2T192 2Q200 3 198 11C196 16 192 7 188 10C183 12 187 19 182 19C176 19 183 9 172 10C164 11 170 16 163 16Q160 16 159 12C157 8 150 12 142 10S122 12 109 9Q90 7 78 10T45 10C33 9 39 17 33 17C28 17 32 11 23 10C15 9 21 19 14 20C8 20 15 8 7 10Q2 12 2 9Z"/>
+  <g stroke-linecap="round" fill="none">
+    <path d="M5 6Q7 3 16 4M22 4L29 3M164 4L176 3M187 4Q193 3 195 6" stroke="#ffdeaa" opacity=".54" stroke-width="1.5"/>
+    <path d="M18 8l3-2M35 5l3 2M176 5l3 2M188 5l-2 2" stroke="#ff87a3" stroke-width="2"/>
+    <path d="M10 6l2 1M27 5l-1 2M168 5l-1 2M194 8l-2-1" stroke="#ffe396" stroke-width="2"/>
+  </g>
+</svg>

@@ -86,9 +86,49 @@
   color: var(--ai-text); background: var(--ai-soft); box-shadow: inset 0 0 0 1px var(--line);
 }
 :root:is([data-theme="quest"], [data-theme="clockwork"], [data-theme="candy"]) .ai-button:hover { background: var(--ai-hover); }
-:root:is([data-theme="quest"], [data-theme="clockwork"], [data-theme="candy"]) .company-group-card:is(:hover,:focus-within,.is-pinned) {
-  border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent), var(--shadow);
+/* Leave the card itself in the ordinary grid. The illustrated skins also
+   follow the drag copy, while the vacant drop slot stays undecorated. */
+:root:is([data-theme="quest"], [data-theme="clockwork"], [data-theme="candy"]) .company-group-card:not(.is-vacant) {
+  position: relative; isolation: isolate;
+  border-color: transparent; background: transparent; box-shadow: none;
+  padding: 28px 18px 20px;
 }
+:root:is([data-theme="quest"], [data-theme="clockwork"], [data-theme="candy"]) .compact-view .company-group-card:not(.is-vacant) {
+  padding: 25px 14px 17px;
+}
+:root:is([data-theme="quest"], [data-theme="clockwork"], [data-theme="candy"]) :is(.company-group-card,.outfit-preview):not(.is-vacant)::before,
+:root:is([data-theme="quest"], [data-theme="clockwork"], [data-theme="candy"]) :is(.company-group-card,.outfit-preview):not(.is-vacant)::after {
+  content: ""; position: absolute; pointer-events: none; z-index: -1;
+}
+:root:is([data-theme="quest"], [data-theme="candy"]) :is(.company-group-card,.outfit-preview):not(.is-vacant)::before {
+  inset: -1px; border: 13px solid transparent; border-image: var(--card-skin);
+  filter: drop-shadow(0 3px 2px var(--card-shade));
+}
+:root:is([data-theme="quest"], [data-theme="clockwork"], [data-theme="candy"]) :is(.company-group-card,.outfit-preview):not(.is-vacant)::after {
+  top: -5px; left: 50%; transform: translateX(-50%);
+  filter: drop-shadow(0 2px 1px var(--card-shade));
+}
+:root:is([data-theme="quest"], [data-theme="clockwork"], [data-theme="candy"]) .company-group-card:is(.is-pinned,:focus-within,:hover):not(.is-vacant,:focus-visible) {
+  outline: 2px solid var(--accent); outline-offset: 1px;
+}
+/* Allow a second portal ID and the pin to share the last line on narrow cards. */
+:root:is([data-theme="quest"], [data-theme="clockwork"], [data-theme="candy"]) .compact-view .company-card-actions {
+  flex-wrap: wrap; column-gap: 3px;
+}
+:root:is([data-theme="quest"], [data-theme="clockwork"], [data-theme="candy"]) .compact-view .company-mypage-links:has(> :nth-child(3)) {
+  display: contents;
+}
+:root:is([data-theme="quest"], [data-theme="clockwork"], [data-theme="candy"]) .compact-view .company-copy-id {
+  padding-inline: 4px;
+}
+:root:is([data-theme="quest"], [data-theme="clockwork"], [data-theme="candy"]) .company-group-card.is-pinned .company-pin-button {
+  background: var(--fill); color: var(--on-fill); border-color: var(--accent);
+}
+
+:root:is([data-theme="candy"], [data-theme="quest"]) .company-add-branch .ui-icon { color: inherit; }
+:root[data-theme="quest"] .company-add-branch:hover:not(:disabled) { background: #0f3524; color: #fff7d2; }
+:root[data-theme="clockwork"] .company-add-branch:hover:not(:disabled) { background: var(--accent); color: var(--field); }
+:root[data-theme="clockwork"] .company-add-branch .ui-icon { color: inherit; }
 
 /* Carved timber behind the pinned vellum sheets. */
 :root[data-theme="quest"] .app-header {
@@ -110,21 +150,31 @@
 :root[data-theme="quest"] :is(.company-heading h2, .month-heading, #agendaTitle, .clockwork-title) {
   font-family: "Yu Mincho", "Hiragino Mincho ProN", serif; font-weight: 800;
 }
-:root[data-theme="quest"] .company-list:not(.trash-view):not(:empty) {
+:root[data-theme="quest"] #companyList:not(.trash-view):not(:empty) {
   padding: 8px; margin-inline: -8px; border-radius: 7px;
   background: var(--timber); box-shadow: inset 0 1px 6px #31140099, 0 1px #fff;
 }
-:root[data-theme="quest"] .company-group-card {
-  --stud: radial-gradient(circle at 50% 5px, #fff2bb 0 1px, #bd8132 2px, #77501c 3px, #5b32102e 4px, transparent 5px);
-  border-radius: 4px 4px 8px 4px; border-color: #e2b670;
-  background: var(--stud), linear-gradient(132deg,#f6db9c,transparent 18%) top left / 100% 100%,
-    linear-gradient(155deg,#fff8de 27%,#fff0cc 76%,#f4ddaa);
-  box-shadow: inset 0 0 0 3px #ffe9b9, inset 0 0 0 4px #cb9c535e, 0 3px 5px #24090070;
+:root[data-theme="quest"] :is(.company-group-card,.outfit-preview) {
+  --card-skin: url("./assets/guild-scroll.svg") 24 fill / 21px stretch;
+  --card-shade: #260b0096;
+  --muted: #654321; --line: #bf9256; --soft: #fff6de;
+  border-radius: 5px;
 }
-:root[data-theme="quest"] .company-group-card.is-pinned {
-  --stud: radial-gradient(circle at 50% 6px, #ffcab5 0 1px, #bc3730 2px, #882516 4px, #642c1845 5px, transparent 6px);
+:root[data-theme="quest"] :is(.company-group-card,.outfit-preview):not(.is-vacant)::after {
+  width: 27px; height: 30px; background: url("./assets/guild-seal.svg") center / contain no-repeat;
 }
-:root[data-theme="quest"] .company-branch { border-top-style: dashed; }
+:root[data-theme="quest"] .company-group-card.is-pinned::after {
+  background-image: url("./assets/guild-seal.svg"), linear-gradient(90deg,#21553a,#539567,#1b5335);
+  background-size: contain, 80% 100%;
+}
+:root[data-theme="quest"] .company-group-open strong {
+  font-family: "Yu Mincho","Hiragino Mincho ProN",serif; font-weight: 800;
+}
+:root[data-theme="quest"] .company-add-branch {
+  border: 1px solid #80501f; color: #fff7d2; background: linear-gradient(#387156,#1a472f);
+  box-shadow: inset 0 0 0 2px #e1bc74, 0 2px 1px #88341553;
+}
+:root[data-theme="quest"] :is(.company-branch,.company-card-actions) { border-top-style: dashed; }
 :root[data-theme="quest"] .scene {
   --weather-front: radial-gradient(circle at 7% 28%,#ffec8a 1px,#fff29e59 2px,transparent 5px),
     radial-gradient(circle at 70% 13%,#ffefd4 1px,transparent 2px),
@@ -149,19 +199,50 @@
 :root[data-theme="clockwork"] .company-panel {
   background: linear-gradient(135deg,#10212df7,#10202be8),var(--world) center top / 100% auto no-repeat, #162733;
 }
-:root[data-theme="clockwork"] .company-group-card {
-  --stud: radial-gradient(circle at 50% 50%,#fff3bf,#c38944 34%,#241a13 55%,#57717e 68%,transparent 72%);
-  background: var(--stud) right 3px bottom 3px / 7px 7px no-repeat,
-    var(--stud) left 3px top 3px / 7px 7px no-repeat,
-    linear-gradient(145deg,#253d4b,#172a39 60%,#172431);
-  border-color: #8c744f; border-radius: 8px;
-  box-shadow: inset 0 1px #fff4cf29,inset 0 0 0 3px #12202e,0 3px 4px #020c1677;
+:root[data-theme="clockwork"] :is(.company-group-card,.outfit-preview):not(.is-vacant) {
+  --card-shade: #070c15aa;
+  border-radius: 15px; border-width: 2px;
+  background: linear-gradient(145deg,#234552,#102633 60%,#0b1623) padding-box, var(--bronze) border-box;
+  box-shadow: inset 0 0 0 3px #0b1a23, inset 0 0 0 4px #bd9456, inset 0 0 16px #000b, 0 3px 3px #0007;
+}
+:root[data-theme="clockwork"] :is(.company-group-card,.outfit-preview):not(.is-vacant)::before {
+  inset: 4px; border-radius: 10px;
+  background: linear-gradient(90deg,#102430de,#11304155),
+    url("./assets/watch-dial.svg") right -44px bottom -52px / 193px 193px no-repeat;
+  opacity: .38;
+}
+:root[data-theme="clockwork"] :is(.company-group-card,.outfit-preview):not(.is-vacant)::after {
+  width: 30px; height: 30px; border-radius: 50%;
+  background: url("./assets/brass-gear.svg") center / contain no-repeat,
+    radial-gradient(circle, #0a1620 60%,#a27336 61%,#f9ce80 67%,transparent 69%);
+}
+:root[data-theme="clockwork"] .company-group-heading { position: relative; }
+:root[data-theme="clockwork"] .company-group-heading::before {
+  content: ""; position: absolute; z-index: -2; top: -20px; left: 50%; transform: translateX(-50%);
+  width: 80%; height: 5px; pointer-events: none;
+  background: var(--bronze); clip-path: polygon(0 40%,28% 40%,35% 0,65% 0,72% 40%,100% 40%,72% 70%,65% 100%,35% 100%,28% 70%);
+}
+:root[data-theme="clockwork"] .company-add-branch {
+  border-radius: 50%; border: 2px solid transparent; color: var(--accent);
+  background: linear-gradient(#3c4d52,#0f1b24) padding-box, var(--bronze) border-box;
+  box-shadow: 0 2px 2px #050d1a, inset 0 0 0 1px #080e14;
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root[data-theme="clockwork"][data-motion="on"] .company-group-card:is(:hover,:focus-within):not(.is-vacant)::after {
+    animation: turn-card-gear 6s linear infinite;
+  }
+  @keyframes turn-card-gear { to { transform: translateX(-50%) rotate(1turn); } }
 }
 :root[data-theme="clockwork"] .company-group-card .company-icon {
   color: color-mix(in srgb,var(--company-color) 27%, #fff7e3);
   background: color-mix(in srgb,var(--company-color) 15%,var(--field));
 }
+:root[data-theme="clockwork"] .company-group-card.is-pinned::after {
+  background-color: #0a817a; background-blend-mode: normal, screen;
+  box-shadow: 0 0 12px #73ffe3ab;
+}
 :root[data-theme="clockwork"] .scene { background-position: center, 28% 50%; }
+:root[data-theme="clockwork"] .theme-preview.scene > .weather { opacity: .32; }
 :root[data-theme="clockwork"] .scene > .weather { opacity: 1; }
 :root[data-theme="clockwork"] .scene > .weather::before,
 :root[data-theme="clockwork"] .scene > .weather::after {
@@ -198,14 +279,48 @@
 :root[data-theme="candy"] .company-panel {
   background: radial-gradient(#f9c6ce57 1.1px,transparent 1.5px) 0 0/14px 14px, linear-gradient(#fff9f6,#ffedf1);
 }
-:root[data-theme="candy"] .company-group-card {
-  background: var(--taffy) center top / 100% 4px no-repeat,linear-gradient(#fffefb 60%,#fff7f7);
-  border-color: #efb6c7; box-shadow: inset 0 -3px #ffe3eb,0 3px 5px #ba527024; border-radius: 15px;
+:root[data-theme="candy"] #companyList:not(.trash-view):not(:empty) {
+  padding: 9px 8px; margin-inline: -8px; border-radius: 12px;
+  background: repeating-linear-gradient(0deg,#fa8ca32a 0 13px,transparent 13px 26px),
+    repeating-linear-gradient(90deg,#fa8ca32a 0 13px,transparent 13px 26px), #fffcf7;
+}
+:root[data-theme="candy"] :is(.company-group-card,.outfit-preview) {
+  --card-skin: url("./assets/butter-cookie.svg") 20 / 15px round;
+  --card-shade: #9a421d69;
+  --text: #502617; --muted: #733a2c; --accent-text: #87103a;
+  --yellow: #703a09; --red: #951828; --green: #064f40;
+  --line: #d59656; --soft: #fff5e1;
+  border-radius: 14px;
+}
+:root[data-theme="candy"] :is(.company-group-card,.outfit-preview):not(.is-vacant)::after {
+  width: 100px; height: 24px;
+  background: url("./assets/jam-heart.svg") center / contain no-repeat;
+}
+:root[data-theme="candy"] :is(.company-group-card,.outfit-preview):not(.is-vacant)::before {
+  /* A continuous crumb field keeps the repeat seams off the reading surface. */
+  background: radial-gradient(circle at 7px 12px,#b34f1829 .7px,transparent 1px) 0 0 / 31px 27px,
+    radial-gradient(circle at 4px 7px,#fff9cf88 .7px,transparent 1.35px) 0 0 / 23px 37px,
+    #ffdd99;
+  background-clip: padding-box;
+}
+:root[data-theme="candy"] .company-group-card.is-pinned::after {
+  width: calc(100% - 10px); height: 26px;
+  background: url("./assets/jam-heart.svg") center top / 100px 24px no-repeat,
+    url("./assets/chocolate.svg") center top 6px / 100% 19px no-repeat;
+}
+:root[data-theme="candy"] .company-group-card .company-icon {
+  box-shadow: inset 0 0 0 2px #fff9ec, 0 2px 1px #ab512946;
+}
+:root[data-theme="candy"] :is(.company-branch,.company-card-actions) {
+  border-top: 2px dotted #c88946;
 }
 :root[data-theme="candy"] .company-add-branch {
-  background: #d9f8ec; border-color: #82ceb6; border-radius: 50%;
+  border-radius: 50%; color: white; border: 2px solid #fff9ea;
+  background: radial-gradient(circle at 33% 16%,#ff9a9e,#de3055 30%,#b6113d 77%,#ff6372);
+  box-shadow: 0 2px 1px #b4642a, 0 3px 4px #a9442945;
 }
-:root[data-theme="candy"] .company-add-branch .ui-icon { color: #136250; }
+:root[data-theme="candy"] .company-add-branch:hover:not(:disabled) { background: #94123b; color: white; }
+:root[data-theme="candy"] .company-copy-id { color: #64341c; background: #fff6dd; border-color: #c88a4b; }
 :root[data-theme="candy"] .agenda-heading { border-radius: 18px 18px 0 0; }
 :root[data-theme="candy"] :is(.primary-button,.filter-button,.edit-button,.view-button,.detail-tab) { border-radius: 14px; }
 :root[data-theme="candy"] .primary-button { box-shadow: inset 0 2px 1px #ffffff42,0 3px #92184138; }
@@ -214,6 +329,30 @@
   --weather-front: radial-gradient(ellipse 2px 4px at 12% 14%, #ec477a 88%,transparent),
     radial-gradient(ellipse 4px 2px at 81% 42%, #19ac99 88%,transparent),
     radial-gradient(ellipse 2px 4px at 52% 77%, #ffc339 88%,transparent);
+}
+
+/* The picker holds the name and gesture in the same frame used by the list. */
+:root:is([data-theme="quest"],[data-theme="clockwork"],[data-theme="candy"]) .theme-preview .outfit-preview {
+  isolation: isolate; color: var(--text); text-shadow: none; text-align: center;
+  width: min(48%,198px); padding: 26px 12px 18px; justify-items: center;
+}
+:root:is([data-theme="quest"],[data-theme="clockwork"],[data-theme="candy"]) #tryGesture {
+  margin-top: 2px; padding-inline: 6px;
+}
+@media (max-width: 380px), (max-height: 720px) {
+  :root:is([data-theme="quest"],[data-theme="clockwork"],[data-theme="candy"]) .theme-preview .outfit-preview {
+    width: 50%; gap: 1px; line-height: 1.25;
+  }
+  .theme-preview .outfit-preview strong { font-size: 13px; }
+  .theme-preview .outfit-preview #tryGesture { font-size: 12px; }
+}
+@media (max-height: 720px) {
+  :root:is([data-theme="quest"],[data-theme="clockwork"],[data-theme="candy"]) .theme-preview .outfit-preview {
+    padding-block: 14px 11px; --card-skin-size: 10px;
+  }
+  :root[data-theme] .theme-preview .outfit-preview::before { border-width: 9px; border-image-width: var(--card-skin-size); }
+  :root[data-theme] .theme-preview .outfit-preview::after { width: 18px; height: 18px; top: -4px; }
+  :root[data-theme="candy"] .theme-preview .outfit-preview::after { width: 76px; }
 }
 
 /* Keep all six illustrated choices within reach on a phone. */
@@ -233,12 +372,19 @@
 }
 .theme-sample:is([data-sample="quest"],[data-sample="clockwork"],[data-sample="candy"])::before,
 .theme-sample:is([data-sample="quest"],[data-sample="clockwork"],[data-sample="candy"])::after { content: none; }
-.theme-sample[data-sample="quest"] { background-position: center 19%; }
+.theme-sample[data-sample="quest"] {
+  background: url("./assets/guild-seal.svg") 74% 49% / auto 96% no-repeat, var(--world) center 19% / cover no-repeat;
+}
 .theme-sample[data-sample="clockwork"] {
   background: url("./assets/brass-gear.svg") 76% 42% / 54px 54px no-repeat,
     var(--world) center 12% / cover no-repeat;
 }
 .theme-sample[data-sample="candy"] { background-position: center 88%; }
+.theme-option .theme-sample[data-sample="candy"]::before {
+  content: ""; position: absolute; inset: 2px 8% 2px auto; width: 45%;
+  border: 6px solid transparent; border-image: url("./assets/butter-cookie.svg") 20 fill / 6px round;
+  transform: rotate(-7deg); border-radius: 0; box-shadow: none; background: none; height: auto;
+}
 .theme-option .theme-sample:is([data-sample="quest"], [data-sample="clockwork"], [data-sample="candy"])::after {
   content: ""; position: absolute; inset: auto auto 6px 8px;
   width: 13px; height: 13px; border: 0; border-radius: 50%; background: var(--panel);
@@ -266,4 +412,8 @@
 @media (forced-colors: active) {
   :root[data-theme] body::before, .scene > .weather { display: none; }
   .theme-option:has(input:checked) { outline: 2px solid Highlight; }
+  :root[data-theme] .company-group-card:not(.is-vacant) { border: 1px solid CanvasText; }
+  :root[data-theme] :is(.company-group-card,.outfit-preview)::before,
+  :root[data-theme] :is(.company-group-card,.outfit-preview)::after,
+  :root[data-theme] .company-group-heading::before { display: none; }
 }

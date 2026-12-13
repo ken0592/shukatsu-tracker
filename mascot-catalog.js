@@ -9,7 +9,7 @@ export const companions = {
   winter: {name:'シマエナガ', verb:'羽ばたく'},
   skeleton: {name:'クリスタルクラゲ', verb:'光を放つ'},
   cyberpunk: {name:'ロボ猫', verb:'スキャンする'},
-  quest: {name:'冒険フクロウ', verb:'魔法で応援する'},
-  clockwork: {name:'ゼンマイねずみ', verb:'歯車を回す'},
-  candy: {name:'いちごマカロン', verb:'くるりと舞う'}
+  quest: {name:'魔法の書', verb:'ページをめくる'},
+  clockwork: {name:'星の天球儀', verb:'星を巡らせる'},
+  candy: {name:'いちごマカロン', verb:'クッキーの舞'}
 };

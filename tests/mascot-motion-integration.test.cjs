@@ -259,6 +259,12 @@ test("service-worker install precaches every new mascot module, renderer depende
     "./assets/clock-interior.svg",
     "./assets/brass-gear.svg",
     "./assets/candy-land.svg",
+    "./assets/guild-scroll.svg",
+    "./assets/guild-seal.svg",
+    "./assets/watch-dial.svg",
+    "./assets/butter-cookie.svg",
+    "./assets/jam-heart.svg",
+    "./assets/chocolate.svg",
     "./clockwork.css",
     "./atmosphere.css"
   ]) {
@@ -300,7 +306,7 @@ test("each new scenery asset is linked from the app's themed stylesheet", () => 
   const html = fs.readFileSync(path.join(root, "index.html"), "utf8");
   assert.match(html, /href="\.\/storybook\.css"/u);
   const css = fs.readFileSync(path.join(root, "storybook.css"), "utf8");
-  for (const name of ["quest-hall", "clock-interior", "brass-gear", "candy-land"]) {
+  for (const name of ["quest-hall", "clock-interior", "brass-gear", "candy-land", "guild-scroll", "guild-seal", "watch-dial", "butter-cookie", "jam-heart", "chocolate"]) {
     assert.ok(css.includes(`./assets/${name}.svg`), `${name} is referenced in storybook.css`);
   }
 });

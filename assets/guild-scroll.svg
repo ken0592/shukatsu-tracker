@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 200 180" width="200" height="180">
+  <!-- 24-unit caps allow both rollers to follow the width of the notice. -->
+  <defs>
+    <linearGradient id="vellum">
+      <stop stop-color="#ae652b"/><stop offset=".022" stop-color="#e7b564"/><stop offset=".05" stop-color="#f9da95"/>
+      <stop offset=".17" stop-color="#fff0c0"/><stop offset=".58" stop-color="#fff3cf"/>
+      <stop offset=".9" stop-color="#ffedb4"/><stop offset=".97" stop-color="#e9b563"/><stop offset="1" stop-color="#a96b34"/>
+    </linearGradient>
+    <linearGradient id="fold" x2="0" y2="1">
+      <stop stop-color="#743713"/><stop offset=".07" stop-color="#8d450f" stop-opacity=".3"/>
+      <stop offset=".15" stop-color="#ebb665" stop-opacity="0"/>
+      <stop offset=".87" stop-color="#ebb665" stop-opacity="0"/><stop offset="1" stop-color="#68361e" stop-opacity=".65"/>
+    </linearGradient>
+    <linearGradient id="roll" x2="0" y2="1">
+      <stop stop-color="#e8b366"/><stop offset=".21" stop-color="#fff6bd"/><stop offset=".38" stop-color="#ffe7a4"/>
+      <stop offset=".64" stop-color="#e6b15c"/><stop offset=".9" stop-color="#aa6023"/><stop offset="1" stop-color="#773814"/>
+    </linearGradient>
+    <pattern id="fibres" width="26" height="30" patternUnits="userSpaceOnUse">
+      <path d="M0 8h5m3 1h10m-12 11h4m4-2h8m-9 7h2m6-20h3" stroke="#8d4517" opacity=".09" stroke-width=".6"/>
+      <path d="M16 13h9M2 26l6-1M7 5h3" stroke="#fff" opacity=".38"/>
+      <circle cx="5" cy="14" r=".95" fill="#a55e22" opacity=".16"/>
+      <circle cx="17" cy="21" r=".63" fill="#914c10" opacity=".19"/>
+    </pattern>
+    <g id="bar">
+      <rect x="6" y="3" width="188" height="14" rx="4" fill="#311201" opacity=".29"/>
+      <rect x="4" y="1" width="192" height="14" rx="4" fill="url(#roll)" stroke="#794014"/>
+      <path d="M11 2v12m3-12v12m172-12v12m3-12v12" stroke="#82421b" stroke-width="1.2"/>
+      <ellipse cx="4.5" cy="8" rx="4" ry="7" fill="#ffc96e" stroke="#713c17"/>
+      <path d="M5 15C-2 9 5-2 7 7C8 15 3 13 4 7" fill="none" stroke="#82411c" stroke-width="1.4"/>
+      <ellipse cx="195.5" cy="8" rx="4" ry="7" fill="#fbd28c" stroke="#82411c"/>
+      <ellipse cx="196" cy="8" rx="1.9" ry="4" fill="#713715"/>
+    </g>
+  </defs>
+  <g stroke="#774818">
+    <rect x="6" y="10" width="188" height="160" fill="url(#vellum)"/>
+    <rect x="6" y="10" width="188" height="160" fill="url(#fold)"/>
+    <rect x="6" y="10" width="188" height="160" fill="url(#fibres)"/>
+    <path d="M11 14v152m178-152v152" opacity=".55"/>
+    <path d="M13 14v152m174-152v152" opacity=".3"/>
+  </g>
+  <use xlink:href="#bar"/>
+  <use xlink:href="#bar" transform="translate(0 164)"/>
+</svg>
