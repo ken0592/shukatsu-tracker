@@ -107,7 +107,7 @@ test("選択済みテーマをheadの初期ロード時に反映し、季節デ�
 });
 
 test("未設定・不正な保存値・localStorage読込不可はseasonalに戻す", () => {
-  for (const options of [{}, { storedTheme: "neon" }, { storedTheme: "teal" }, { storedTheme: "lavender" }, { storedTheme: "terracotta" }, { storedTheme: "midnight" }, { storedTheme: "", getThrows: true }]) {
+  for (const options of [{}, { storedTheme: "neon" }, { storedTheme: "teal" }, { storedTheme: "lavender" }, { storedTheme: "terracotta" }, { storedTheme: "midnight" }, { storedTheme: "quest-board-invalid" }, { storedTheme: "", getThrows: true }]) {
     const h = createHarness(options);
     assert.equal(h.document.documentElement.dataset.theme, "seasonal");
     assert.equal(h.document.documentElement.dataset.season, "winter");
@@ -317,6 +317,7 @@ for (const { id, color } of [
 test("HTMLの配色選択肢とCSSのカラー見本がJS定義のテーマと一致する", () => {
   const html = fs.readFileSync(require.resolve("../index.html"), "utf8");
   const css = fs.readFileSync(require.resolve("../styles.css"), "utf8");
+  const additionalCss = fs.readFileSync(require.resolve("../storybook.css"), "utf8");
   const themeBlock = source.match(/const themes = \{([\s\S]*?)\n  \};/u)?.[1];
   assert.ok(themeBlock, "theme map should be declared in season-theme.js");
   const themeIds = Array.from(themeBlock.matchAll(/^\s{4}([a-z]+): \{/gmu), match => match[1]);
@@ -325,6 +326,38 @@ test("HTMLの配色選択肢とCSSのカラー見本がJS定義のテーマと�
   assert.deepEqual(inputIds.sort(), [...themeIds].sort());
   assert.deepEqual(sampleIds.sort(), [...themeIds].sort());
   for (const id of themeIds.filter(id => id !== "seasonal")) {
-    assert.match(css, new RegExp(`:root\\[data-theme="${id}"\\], \\[data-sample="${id}"\\]`, "u"));
+    const themeRule = new RegExp(`:root\\[data-theme="${id}"\\], \\[data-sample="${id}"\\]`, "u");
+    assert.ok(themeRule.test(css) || themeRule.test(additionalCss), `${id} has its theme colors`);
+  }
+});
+
+test("新しいテーマもプレビュー・取消・保存・再読み込みで配色を保つ", () => {
+  const themeBlock = source.match(/const themes = \{([\s\S]*?)\n  \};/u)?.[1];
+  assert.ok(themeBlock, "theme map should be declared in season-theme.js");
+  const ids = ["quest", "clockwork", "candy"];
+  for (const id of ids) {
+    const entry = themeBlock.match(new RegExp(`^    ${id}: \\{ name: "[^"]+", color: "([^"]+)" \\},?$`, "mu"));
+    assert.ok(entry, `${id} declares a color and a visible name`);
+    const color = entry[1];
+    const h = createHarness({ storedTheme: id });
+    assert.equal(h.document.documentElement.dataset.theme, id);
+    assert.equal(h.document.documentElement.dataset.outfit, id);
+    assert.equal(h.meta.content, color);
+    h.finishDomLoading();
+    h.openButton.dispatch("click");
+    assert.equal(h.form.elements.theme.value, id);
+    h.form.dispatch("change", { target: { name: "theme", value: "seasonal" } });
+    h.form.dispatch("change", { target: { name: "theme", value: id } });
+    assert.equal(h.meta.content, color);
+    h.cancelButton.dispatch("click");
+    assert.equal(h.document.documentElement.dataset.theme, id);
+
+    h.openButton.dispatch("click");
+    h.form.elements.theme.value = id;
+    h.form.dispatch("submit", { preventDefault() {} });
+    const restored = createHarness({ storedTheme: h.savedTheme() });
+    assert.equal(restored.document.documentElement.dataset.theme, id);
+    assert.equal(restored.document.documentElement.dataset.outfit, id);
+    assert.equal(restored.meta.content, color);
   }
 });

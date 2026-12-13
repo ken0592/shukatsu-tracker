@@ -1,0 +1,269 @@
+/* Worlds in the palette picker share the dashboard's status and layout rules.
+   Keep the controls on opaque surfaces even where the scenery shines through. */
+:root[data-theme="quest"], [data-sample="quest"] {
+  --bg: #f9eccf; --panel: #fff5d9; --field: #fffdf1; --soft: #f4e6c4;
+  --text: #392613; --muted: #6e5237; --line: #cfb583;
+  --accent: #246044; --accent-text: #154e37; --accent-line: #98ad79;
+  --fill: #235b40; --fill-hover: #13432e; --on-fill: #fffce3;
+  --header: #fff1cd; --glow: #edc27c; --shadow: 0 5px 19px #27130938;
+  --info: #2c4f78; --info-soft: #e3ebed;
+  --green: #165938; --success-soft: #e0edcf; --success-line: #a5bd86;
+  --red: #983328; --danger-soft: #ffdfc8; --danger-line: #dca48b;
+  --yellow: #7f4c07; --warn-soft: #ffe6a4; --warn-line: #cb9845;
+  --ai-text: #774222; --ai-soft: #ffead0; --ai-hover: #f7d9b3;
+  --clockwork-brass: #a96c27; --clockwork-brass-light: #ffdf7f;
+  --clockwork-edge: #5e3e1b; --clockwork-case: #ffe6a7; --clockwork-ink: #244732;
+  --world: url("./assets/quest-hall.svg");
+  --scene-ink: #fff8d6; --scene-secondary: #ffdf94; --scene-border: #ad8146;
+  --shade: #113b2d; --scene-light: #214538;
+  --mascot-shadow: drop-shadow(0 5px 5px #160b0459);
+  --timber: repeating-linear-gradient(2deg, #33180812 0 1px, transparent 2px 5px, #feda8812 6px 7px, transparent 8px 12px),
+    repeating-linear-gradient(0deg, #462311 0 2px, #774421 4px, #99623a 32px, #77401e 61px);
+}
+
+:root[data-theme="clockwork"], [data-sample="clockwork"] {
+  color-scheme: dark;
+  --bg: #101c27; --panel: #172836; --field: #0d1b25; --soft: #233c4b;
+  --text: #fff2da; --muted: #bcccd2; --line: #48606d;
+  --accent: #f7c880; --accent-text: #ffda9e; --accent-line: #a88756;
+  --fill: #f7c880; --fill-hover: #ffe3af; --on-fill: #302013;
+  --header: #122330; --glow: #64431d; --shadow: 0 9px 20px #03091255, inset 0 1px #fce0aa24;
+  --info: #97d7ff; --info-soft: #162e48;
+  --green: #77e9cb; --success-soft: #0b3a36; --success-line: #347c6b;
+  --red: #ffa095; --danger-soft: #46252b; --danger-line: #995044;
+  --yellow: #ffde8c; --warn-soft: #423219; --warn-line: #987036;
+  --ai-text: #ffd2b3; --ai-soft: #402d2a; --ai-hover: #594038;
+  --clockwork-brass: #b4713a; --clockwork-brass-light: #ffe7a2;
+  --clockwork-edge: #f3b966; --clockwork-case: #273745; --clockwork-ink: #ffdd93;
+  --world: url("./assets/clock-interior.svg");
+  --scene-ink: #fff1ce; --scene-secondary: #ffda9e; --scene-border: #9d8056;
+  --shade: #0e1d28; --scene-light: #172836;
+  --mascot-shadow: drop-shadow(0 4px 4px #0009) drop-shadow(0 0 6px #efa94744);
+  --bronze: linear-gradient(97deg,#90592c, #f8dc94 18%, #a86a33 37%, #ffc981 64%, #764621 88%, #e4ab67);
+}
+
+:root[data-theme="candy"], [data-sample="candy"] {
+  --bg: #ffe2ec; --panel: #fff9f5; --field: #fffefd; --soft: #ffedf2;
+  --text: #51293b; --muted: #835264; --line: #efbdcc;
+  --accent: #b92f5f; --accent-text: #a41d4f; --accent-line: #ea92ae;
+  --fill: #ba2758; --fill-hover: #961647; --on-fill: #fff;
+  --header: #fff7f3; --glow: #ffd1de; --shadow: 0 4px #da829e35, 0 10px 22px #aa4b6b18;
+  --info: #4b5198; --info-soft: #efebff;
+  --green: #086652; --success-soft: #d6f6e9; --success-line: #88d3bd;
+  --red: #ac2029; --danger-soft: #ffe3df; --danger-line: #f5a5a4;
+  --yellow: #854509; --warn-soft: #ffedc9; --warn-line: #f4bf73;
+  --ai-text: #72438c; --ai-soft: #f1e9ff; --ai-hover: #e1d4f7;
+  --clockwork-brass: #d05176; --clockwork-brass-light: #fff7ad;
+  --clockwork-edge: #b32859; --clockwork-case: #ffd1e1; --clockwork-ink: #8c1947;
+  --world: url("./assets/candy-land.svg");
+  --scene-ink: #64233c; --scene-secondary: #96224f; --scene-border: #eba9c4;
+  --shade: #fff4e8; --scene-light: #ffe4e8;
+  --mascot-shadow: drop-shadow(0 6px 4px #9e406747);
+  --taffy: repeating-linear-gradient(116deg, #f383a6 0 9px,#fffbec 9px 17px,#70cbb9 17px 23px,#fffbec 23px 32px);
+}
+
+/* Scenery is fixed on a separate layer, with no scroll handler or blur over text. */
+:root:is([data-theme="quest"], [data-theme="clockwork"], [data-theme="candy"]) {
+  --scene-image: linear-gradient(90deg, var(--shade) 1%, color-mix(in srgb, var(--shade) 91%, transparent) 34%, transparent 82%), var(--world);
+}
+:root:is([data-theme="quest"], [data-theme="clockwork"], [data-theme="candy"]) body {
+  background: var(--bg); isolation: isolate;
+}
+:root:is([data-theme="quest"], [data-theme="clockwork"], [data-theme="candy"]) body::before {
+  content: ""; position: fixed; inset: 0; pointer-events: none; z-index: -1;
+  background: var(--world) center / cover no-repeat;
+}
+:root:is([data-theme="quest"], [data-theme="clockwork"], [data-theme="candy"]) .login-intro {
+  background-image: linear-gradient(90deg, var(--shade) 1%, color-mix(in srgb, var(--shade) 94%, transparent) 54%, transparent 89%), var(--world);
+}
+:root:is([data-theme="quest"], [data-theme="clockwork"], [data-theme="candy"]) .agenda-jump {
+  background: var(--shade);
+}
+:root:is([data-theme="quest"], [data-theme="clockwork"], [data-theme="candy"]) .app-header {
+  box-shadow: 0 3px 12px #25122b1c;
+}
+:root:is([data-theme="quest"], [data-theme="clockwork"], [data-theme="candy"]) .ai-button {
+  color: var(--ai-text); background: var(--ai-soft); box-shadow: inset 0 0 0 1px var(--line);
+}
+:root:is([data-theme="quest"], [data-theme="clockwork"], [data-theme="candy"]) .ai-button:hover { background: var(--ai-hover); }
+:root:is([data-theme="quest"], [data-theme="clockwork"], [data-theme="candy"]) .company-group-card:is(:hover,:focus-within,.is-pinned) {
+  border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent), var(--shadow);
+}
+
+/* Carved timber behind the pinned vellum sheets. */
+:root[data-theme="quest"] .app-header {
+  background: linear-gradient(#2f624a,#183d30) padding-box;
+  border-bottom: 2px solid #e6bb72;
+}
+:root[data-theme="quest"] .app-header .primary-button {
+  background: linear-gradient(#ffe7a7,#dfac5a); color: #432513;
+  box-shadow: inset 0 0 0 1px #f3d292, 0 2px 0 #835020;
+}
+:root[data-theme="quest"] .app-header .primary-button:hover { background: #ffe7a7; }
+:root[data-theme="quest"] :is(.panel,.auth-panel,.daily-quote,.theme-dialog) {
+  border-color: #bf9053; border-radius: 9px;
+  box-shadow: inset 0 0 0 3px #fff1ce, inset 0 0 0 4px #dec092, 0 3px 0 #59331e, var(--shadow);
+}
+:root[data-theme="quest"] :is(.company-panel, .template-panel) {
+  background: radial-gradient(ellipse at top left,#fff9e9,#ffefcfd9) padding-box, #f4daac;
+}
+:root[data-theme="quest"] :is(.company-heading h2, .month-heading, #agendaTitle, .clockwork-title) {
+  font-family: "Yu Mincho", "Hiragino Mincho ProN", serif; font-weight: 800;
+}
+:root[data-theme="quest"] .company-list:not(.trash-view):not(:empty) {
+  padding: 8px; margin-inline: -8px; border-radius: 7px;
+  background: var(--timber); box-shadow: inset 0 1px 6px #31140099, 0 1px #fff;
+}
+:root[data-theme="quest"] .company-group-card {
+  --stud: radial-gradient(circle at 50% 5px, #fff2bb 0 1px, #bd8132 2px, #77501c 3px, #5b32102e 4px, transparent 5px);
+  border-radius: 4px 4px 8px 4px; border-color: #e2b670;
+  background: var(--stud), linear-gradient(132deg,#f6db9c,transparent 18%) top left / 100% 100%,
+    linear-gradient(155deg,#fff8de 27%,#fff0cc 76%,#f4ddaa);
+  box-shadow: inset 0 0 0 3px #ffe9b9, inset 0 0 0 4px #cb9c535e, 0 3px 5px #24090070;
+}
+:root[data-theme="quest"] .company-group-card.is-pinned {
+  --stud: radial-gradient(circle at 50% 6px, #ffcab5 0 1px, #bc3730 2px, #882516 4px, #642c1845 5px, transparent 6px);
+}
+:root[data-theme="quest"] .company-branch { border-top-style: dashed; }
+:root[data-theme="quest"] .scene {
+  --weather-front: radial-gradient(circle at 7% 28%,#ffec8a 1px,#fff29e59 2px,transparent 5px),
+    radial-gradient(circle at 70% 13%,#ffefd4 1px,transparent 2px),
+    radial-gradient(circle at 47% 86%,#ffd964 1px,#ffd34e40 2px,transparent 4px);
+  --weather-tile-front: 157px var(--drift-front);
+}
+:root[data-theme="quest"] .scene > .weather::after { opacity: .74; animation-direction: reverse; }
+:root[data-theme="quest"] .agenda-heading { border-radius: 8px 8px 0 0; }
+
+/* Polished edges, screws, and a pair of meshed brass wheels in the scene. */
+:root[data-theme="clockwork"] .app-header {
+  border-bottom-color: transparent; background: var(--bronze) bottom / 100% 2px no-repeat, var(--header);
+}
+:root[data-theme="clockwork"] .clockwork-title span {
+  font-family: "Yu Mincho",Georgia,serif; text-shadow: 0 1px #3c1a0d;
+  background: linear-gradient(#394856,#13202b 48%,#b78446 49%,#131921 51%,#253b48);
+  box-shadow: inset 0 0 0 1px #0b141b,0 1px #f0c887;
+}
+:root[data-theme="clockwork"] :is(.panel,.auth-panel,.theme-dialog,.daily-quote) {
+  border-color: #ae844a; box-shadow: inset 0 0 0 3px #0d1921,inset 0 0 0 4px #af8b545e,var(--shadow);
+}
+:root[data-theme="clockwork"] .company-panel {
+  background: linear-gradient(135deg,#10212df7,#10202be8),var(--world) center top / 100% auto no-repeat, #162733;
+}
+:root[data-theme="clockwork"] .company-group-card {
+  --stud: radial-gradient(circle at 50% 50%,#fff3bf,#c38944 34%,#241a13 55%,#57717e 68%,transparent 72%);
+  background: var(--stud) right 3px bottom 3px / 7px 7px no-repeat,
+    var(--stud) left 3px top 3px / 7px 7px no-repeat,
+    linear-gradient(145deg,#253d4b,#172a39 60%,#172431);
+  border-color: #8c744f; border-radius: 8px;
+  box-shadow: inset 0 1px #fff4cf29,inset 0 0 0 3px #12202e,0 3px 4px #020c1677;
+}
+:root[data-theme="clockwork"] .company-group-card .company-icon {
+  color: color-mix(in srgb,var(--company-color) 27%, #fff7e3);
+  background: color-mix(in srgb,var(--company-color) 15%,var(--field));
+}
+:root[data-theme="clockwork"] .scene { background-position: center, 28% 50%; }
+:root[data-theme="clockwork"] .scene > .weather { opacity: 1; }
+:root[data-theme="clockwork"] .scene > .weather::before,
+:root[data-theme="clockwork"] .scene > .weather::after {
+  inset: auto auto -58px calc(55% - 55px); width: 140px; height: 140px;
+  background: url("./assets/brass-gear.svg") center / contain no-repeat;
+  animation: none; opacity: .82;
+}
+:root[data-theme="clockwork"] .scene > .weather::after {
+  inset: auto auto 29px calc(55% + 39px); rotate: 11.25deg;
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root[data-theme="clockwork"][data-motion="on"] .scene > .weather::before { animation: clockwork-turn 38s linear infinite; }
+  :root[data-theme="clockwork"][data-motion="on"] .scene > .weather::after { animation: clockwork-turn 38s linear infinite reverse; }
+}
+:root[data-theme="clockwork"] .toast { background: var(--soft); border: 1px solid var(--accent-line); }
+:root[data-theme="clockwork"] .celebration-card { background: var(--panel); }
+:root[data-theme="clockwork"] .celebration-card h2 { color: var(--accent); text-shadow: none; }
+:root[data-theme="clockwork"] .celebration-card p:not(.eyebrow) { color: var(--text); }
+
+/* Strawberry icing, piped cream and spearmint details. */
+:root[data-theme="candy"] .app-header {
+  border-color: transparent; background: var(--taffy) bottom / 100% 4px no-repeat, var(--header);
+}
+:root[data-theme="candy"] .clockwork-title span {
+  border-radius: 10px; background: linear-gradient(#fff,#ffdfeb); border-color: #ed91b5;
+  box-shadow: 0 3px #e9a1be,inset 0 2px 2px #fff;
+}
+:root[data-theme="candy"] .clockwork-title span:nth-child(even) {
+  color: #135c56; background: linear-gradient(#f8fffa,#caffee); border-color: #8adbc4; box-shadow: 0 3px #83ccbd;
+}
+:root[data-theme="candy"] :is(.panel,.auth-panel,.daily-quote,.theme-dialog) {
+  border-radius: 19px; border-color: #f1a8be; box-shadow: inset 0 0 0 3px #fff, var(--shadow);
+}
+:root[data-theme="candy"] .company-panel {
+  background: radial-gradient(#f9c6ce57 1.1px,transparent 1.5px) 0 0/14px 14px, linear-gradient(#fff9f6,#ffedf1);
+}
+:root[data-theme="candy"] .company-group-card {
+  background: var(--taffy) center top / 100% 4px no-repeat,linear-gradient(#fffefb 60%,#fff7f7);
+  border-color: #efb6c7; box-shadow: inset 0 -3px #ffe3eb,0 3px 5px #ba527024; border-radius: 15px;
+}
+:root[data-theme="candy"] .company-add-branch {
+  background: #d9f8ec; border-color: #82ceb6; border-radius: 50%;
+}
+:root[data-theme="candy"] .company-add-branch .ui-icon { color: #136250; }
+:root[data-theme="candy"] .agenda-heading { border-radius: 18px 18px 0 0; }
+:root[data-theme="candy"] :is(.primary-button,.filter-button,.edit-button,.view-button,.detail-tab) { border-radius: 14px; }
+:root[data-theme="candy"] .primary-button { box-shadow: inset 0 2px 1px #ffffff42,0 3px #92184138; }
+:root[data-theme="candy"] .scene {
+  --weather-tile-front: 137px var(--drift-front);
+  --weather-front: radial-gradient(ellipse 2px 4px at 12% 14%, #ec477a 88%,transparent),
+    radial-gradient(ellipse 4px 2px at 81% 42%, #19ac99 88%,transparent),
+    radial-gradient(ellipse 2px 4px at 52% 77%, #ffc339 88%,transparent);
+}
+
+/* Keep all six illustrated choices within reach on a phone. */
+.theme-dialog { width: min(496px, calc(100% - 24px)); }
+.theme-options { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
+.theme-option {
+  grid-template-columns: minmax(0,1fr) 18px; grid-template-rows: auto 1fr;
+  align-items: center; gap: 6px 5px; padding: 6px 9px 8px;
+  font-weight: 700; line-height: 1.4; min-height: 0;
+}
+.theme-option .theme-sample {
+  grid-column: 1/-1; height: 39px; border-radius: 7px;
+}
+.theme-option small { line-height: 1.35; margin: 2px 0 0; }
+.theme-sample:is([data-sample="quest"],[data-sample="clockwork"],[data-sample="candy"]) {
+  background: var(--world) center 35% / cover no-repeat; box-shadow: none;
+}
+.theme-sample:is([data-sample="quest"],[data-sample="clockwork"],[data-sample="candy"])::before,
+.theme-sample:is([data-sample="quest"],[data-sample="clockwork"],[data-sample="candy"])::after { content: none; }
+.theme-sample[data-sample="quest"] { background-position: center 19%; }
+.theme-sample[data-sample="clockwork"] {
+  background: url("./assets/brass-gear.svg") 76% 42% / 54px 54px no-repeat,
+    var(--world) center 12% / cover no-repeat;
+}
+.theme-sample[data-sample="candy"] { background-position: center 88%; }
+.theme-option .theme-sample:is([data-sample="quest"], [data-sample="clockwork"], [data-sample="candy"])::after {
+  content: ""; position: absolute; inset: auto auto 6px 8px;
+  width: 13px; height: 13px; border: 0; border-radius: 50%; background: var(--panel);
+  box-shadow: 0 0 0 1px #0003, 11px 0 var(--accent), 12px 0 0 1px #0002, 22px 0 var(--text);
+}
+@media (max-width: 486px), (max-height: 740px) {
+  .theme-option small { display: none; }
+  .theme-option { padding: 6px 7px; font-size: 13px; }
+  #themeForm { padding: 13px; }
+  .theme-option .theme-sample { height: 36px; }
+  #themeHint { line-height: 1.4; font-size: 12px; }
+}
+@media (max-width: 370px) {
+  .theme-option { font-size: 12px; padding: 5px; grid-template-columns: 1fr 16px; gap: 4px; }
+  .theme-option input { width: 16px; height: 16px; }
+  #themeForm { padding: 10px; }
+}
+@media (max-height: 640px) {
+  .theme-option .theme-sample { height: 22px; }
+  .theme-option { gap: 3px; padding-block: 4px; }
+  #themeHint { display: none; }
+  #themeTitle { margin-bottom: 6px; }
+  .theme-preview { height: 106px; }
+}
+@media (forced-colors: active) {
+  :root[data-theme] body::before, .scene > .weather { display: none; }
+  .theme-option:has(input:checked) { outline: 2px solid Highlight; }
+}

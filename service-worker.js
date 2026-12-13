@@ -1,4 +1,4 @@
-const cacheName = "shukatsu-tracker-v87";
+const cacheName = "shukatsu-tracker-v88";
 const assets = [
   "./",
   "./index.html",
@@ -6,6 +6,11 @@ const assets = [
   "./scenes.css",
   "./clockwork.css",
   "./atmosphere.css",
+  "./storybook.css",
+  "./assets/quest-hall.svg",
+  "./assets/clock-interior.svg",
+  "./assets/brass-gear.svg",
+  "./assets/candy-land.svg",
   "./season-theme.js",
   "./assets/district-night.webp",
   "./assets/prism-glass.webp",
@@ -43,7 +48,10 @@ const assets = [
   "./assets/buddy-autumn.png",
   "./assets/buddy-winter.png",
   "./assets/buddy-skeleton.png",
-  "./assets/buddy-cyberpunk.png"
+  "./assets/buddy-cyberpunk.png",
+  "./assets/buddy-quest.png",
+  "./assets/buddy-clockwork.png",
+  "./assets/buddy-candy.png"
 ];
 
 self.addEventListener("install", (event) => {

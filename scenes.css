@@ -109,7 +109,7 @@
   background-size: 17px 17px, 12px 12px, cover, cover, cover;
   background-position: 41% 10%, 68% 42%, center, center, center;
 }
-:root:not([data-theme="cyberpunk"], [data-theme="skeleton"]) .scene::before {
+:root[data-theme="seasonal"] .scene::before {
   content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
   background: linear-gradient(90deg, transparent 19%, color-mix(in srgb, var(--accent) 68%, transparent) 57%, var(--accent));
   -webkit-mask: url("./assets/lakeside.svg") center bottom / 100% 100% no-repeat;
@@ -202,7 +202,7 @@
 :root[data-theme="skeleton"] .login-intro {
   background-image: linear-gradient(90deg, #effbfff5, #e4f6fed6 54%, transparent 81%), url("./assets/prism-glass.webp");
 }
-:root:not([data-theme="skeleton"], [data-theme="cyberpunk"]) .login-intro::before {
+:root[data-theme="seasonal"] .login-intro::before {
   background: linear-gradient(90deg, transparent 30%, color-mix(in srgb, var(--accent) 20%, transparent) 50%, var(--accent) 90%);
 }
 

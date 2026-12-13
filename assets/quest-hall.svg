@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900" fill="none">
+  <defs>
+    <linearGradient id="forest" x2="0.08" y2="1"><stop stop-color="#19372f"/><stop offset=".52" stop-color="#29443a"/><stop offset="1" stop-color="#172f2b"/></linearGradient>
+    <linearGradient id="wood" x1="0" y1="0" x2="1" y2=".4"><stop stop-color="#402b20"/><stop offset=".48" stop-color="#754a2e"/><stop offset=".82" stop-color="#543624"/><stop offset="1" stop-color="#2d281f"/></linearGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2=".8" y2="1"><stop stop-color="#f5dc94"/><stop offset=".42" stop-color="#bc8c4e"/><stop offset=".7" stop-color="#f1cf83"/><stop offset="1" stop-color="#775735"/></linearGradient>
+    <linearGradient id="vellum" x2="0.9" y2="1"><stop stop-color="#f3dfb1"/><stop offset=".54" stop-color="#d8bb83"/><stop offset="1" stop-color="#bb9560"/></linearGradient>
+    <radialGradient id="moss"><stop stop-color="#85a172" stop-opacity=".44"/><stop offset="1" stop-color="#769177" stop-opacity="0"/></radialGradient>
+    <radialGradient id="lantern"><stop stop-color="#ffdfa0" stop-opacity=".76"/><stop offset=".25" stop-color="#f2bb6d" stop-opacity=".19"/><stop offset="1" stop-color="#f1b569" stop-opacity="0"/></radialGradient>
+    <pattern id="grain" width="94" height="81" patternUnits="userSpaceOnUse"><path d="M0 13c25-7 50 8 90 0M4 39c24-8 47 7 87-3M1 65c22-6 52 10 91 0" stroke="#ddaf78" stroke-opacity=".16" stroke-width="1"/><path d="m13 3 3 5m41 20 6 4m19 26 7 4m-68 9 7 3" stroke="#180f0a" stroke-opacity=".17"/></pattern>
+    <pattern id="cloth" width="12" height="12" patternUnits="userSpaceOnUse"><path d="M0 0h12v12H0z" stroke="#f2dcaa" stroke-opacity=".08"/><path d="m0 0 12 12m0-12L0 12" stroke="#f1debb" stroke-opacity=".045"/></pattern>
+    <filter id="soft" x="-.3" y="-.3" width="1.6" height="1.6"><feGaussianBlur stdDeviation="34"/></filter>
+    <filter id="shade" x="-.2" y="-.2" width="1.4" height="1.5"><feGaussianBlur stdDeviation="11"/></filter>
+    <g id="leaf"><path d="M0 34C-4 13 5 2 22 0c2 17-5 29-22 34Z" fill="#68875f"/><path d="M0 34 16 8m-10 18 8 0m-5-8 8 0" stroke="#c5cd93" stroke-opacity=".5" stroke-width="1.5"/></g>
+    <g id="fir"><path d="m0 142 49-65h-25l41-52 41 52H81l49 65Z" fill="#18332e" stroke="#93a37d" stroke-opacity=".3" stroke-width="2"/><path d="M62 104v38h12v-38" fill="#806047"/></g>
+    <g id="star"><path d="m0-12 4.1 7.9L12 0l-7.9 4.1L0 12-4.1 4.1-12 0l7.9-4.1Z" fill="#f1d189"/></g>
+  </defs>
+  <path fill="url(#forest)" d="M0 0h1600v900H0z"/>
+  <ellipse cx="802" cy="444" rx="590" ry="490" fill="url(#moss)"/>
+  <ellipse cx="206" cy="227" rx="260" ry="250" fill="url(#lantern)" filter="url(#soft)"/>
+  <ellipse cx="1456" cy="222" rx="280" ry="300" fill="url(#lantern)" filter="url(#soft)"/>
+  <g opacity=".82"><use href="#fir" x="8" y="134"/><use href="#fir" x="138" y="75" transform="translate(138 75) scale(.88) translate(-138 -75)"/><use href="#fir" x="1488" y="130"/><use href="#fir" x="1372" y="57" transform="translate(1372 57) scale(.92) translate(-1372 -57)"/></g>
+  <g fill="#d9ce9a" opacity=".55"><circle cx="227" cy="290" r="2"/><circle cx="328" cy="176" r="2"/><circle cx="1372" cy="268" r="2"/><circle cx="1307" cy="191" r="1.5"/><use href="#star" x="274" y="351" transform="translate(274 351) scale(.45) translate(-274 -351)"/><use href="#star" x="1326" y="381" transform="translate(1326 381) scale(.34) translate(-1326 -381)"/></g>
+  <!-- Guild bulletin board, hand-carved and gilt at the edges -->
+  <path d="M102 75q0-28 28-28h1340q28 0 28 28v735q0 30-29 30H131q-29 0-29-30Z" fill="#151d1a" opacity=".52" filter="url(#shade)"/>
+  <rect x="57" y="35" width="1486" height="826" rx="23" fill="url(#wood)" stroke="url(#gold)" stroke-width="7"/>
+  <rect x="74" y="52" width="1452" height="792" rx="14" stroke="#f5daa0" stroke-opacity=".66" stroke-width="1.4"/>
+  <rect x="85" y="62" width="1430" height="774" rx="9" fill="url(#grain)" opacity=".72"/>
+  <path d="M89 155h1422M88 741h1424" stroke="#d1a66b" stroke-opacity=".5" stroke-width="2"/>
+  <path d="M103 168h1394M103 728h1394" stroke="#160f0a" stroke-opacity=".5" stroke-width="9"/>
+  <!-- Distant softly lit forest vistas inside the frame -->
+  <path d="M88 715q165-168 320-33 110-162 259-49 154-174 300-30 137-160 284-20 143-158 260-11v167H88Z" fill="#233b31" opacity=".48"/>
+  <g opacity=".5"><use href="#fir" x="105" y="609" transform="translate(105 609) scale(.54) translate(-105 -609)"/><use href="#fir" x="255" y="640" transform="translate(255 640) scale(.39) translate(-255 -640)"/><use href="#fir" x="1386" y="621" transform="translate(1386 621) scale(.47) translate(-1386 -621)"/><use href="#fir" x="1490" y="596" transform="translate(1490 596) scale(.57) translate(-1490 -596)"/></g>
+  <!-- Fine corner carving -->
+  <g stroke="url(#gold)" stroke-width="2" opacity=".83">
+    <path d="M90 116V81q0-27 27-27h54M1510 116V81q0-27-27-27h-54M90 777v27q0 27 27 27h54m1339-54v27q0 27-27 27h-54"/>
+    <path d="m83 151 18-18m1398 18-18-18m-1398 581 18 18m1398-18-18 18"/>
+  </g>
+  <g fill="url(#gold)"><circle cx="112" cy="89" r="5"/><circle cx="1488" cy="89" r="5"/><circle cx="112" cy="807" r="5"/><circle cx="1488" cy="807" r="5"/></g>
+  <!-- Old parchment notices at the margins -->
+  <g opacity=".89">
+    <path d="m148 200 158-13 17 156-160 19-14-162Z" fill="url(#vellum)"/><path d="m148 200 158-13 17 156-160 19-14-162Z" stroke="#ffe6b4" stroke-opacity=".45" stroke-width="3"/>
+    <path d="m166 230 102-9m-99 18 119-10m-116 20 106-9m-103 20 111-10m-108 20 83-7" stroke="#735634" stroke-opacity=".46" stroke-width="3" stroke-linecap="round"/>
+    <circle cx="165" cy="213" r="7" fill="#c38b50" stroke="#68482c" stroke-width="2"/>
+    <path d="m1288 224 161 10-12 158-160-15 11-153Z" fill="url(#vellum)"/><path d="m1288 224 161 10-12 158-160-15 11-153Z" stroke="#ffe6b4" stroke-opacity=".4" stroke-width="3"/>
+    <path d="m1310 268 109 7m-111 12 119 7m-120 13 103 7m-105 11 109 7" stroke="#735634" stroke-opacity=".42" stroke-width="3" stroke-linecap="round"/>
+    <circle cx="1429" cy="250" r="7" fill="#bd8550" stroke="#68482c" stroke-width="2"/>
+  </g>
+  <!-- Compass roses, carved coins and enchanted lights -->
+  <g transform="translate(150 780)"><circle r="35" fill="#372b20" stroke="url(#gold)" stroke-width="5"/><circle r="27" stroke="#efd393" stroke-opacity=".8" stroke-width="1.5"/><path d="m0-22 6 21L0 14-6-2Z" fill="#e9c778"/><path d="m22 0-21 6L-14 0 2-5Z" fill="#b78950"/><circle r="4" fill="#f8edcb"/></g>
+  <g transform="translate(1446 776)"><circle r="38" fill="url(#gold)" stroke="#5c432b" stroke-width="5"/><circle r="29" stroke="#f7e8bb" stroke-width="2"/><circle r="19" fill="#947043"/><path d="m0-15 8 15-8 15-8-15Z" fill="#f5dc94"/><circle r="5" fill="#f9ecc6"/></g>
+  <g opacity=".74"><use href="#leaf" x="100" y="280"/><use href="#leaf" x="130" y="323" transform="translate(130 323) rotate(49)"/><use href="#leaf" x="1510" y="310" transform="translate(1510 310) scale(-1 1)"/><use href="#leaf" x="1460" y="350" transform="translate(1460 350) rotate(-48)"/></g>
+  <g fill="#e6c575" opacity=".76"><circle cx="122" cy="484" r="4"/><circle cx="1476" cy="505" r="4"/><circle cx="361" cy="122" r="3"/><circle cx="1240" cy="119" r="3"/><circle cx="363" cy="770" r="2"/><circle cx="1267" cy="774" r="2"/></g>
+  <rect width="1600" height="900" fill="#07130d" opacity=".12"/>
+</svg>

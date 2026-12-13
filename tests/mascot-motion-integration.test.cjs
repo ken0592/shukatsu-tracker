@@ -72,9 +72,10 @@ test("all celebration moods keep the active theme-specific character artwork", (
       body: { classList: { add() {}, remove() {} } }
     }
   });
-  for (const outfit of ["spring", "summer", "autumn", "winter", "skeleton", "cyberpunk", "unsafe", undefined]) {
+  const themes = ["spring", "summer", "autumn", "winter", "skeleton", "cyberpunk", "quest", "clockwork", "candy"];
+  for (const outfit of [...themes, "unsafe", undefined]) {
     context.document.documentElement.dataset.outfit = outfit;
-    const expected = outfit && ["spring", "summer", "autumn", "winter", "skeleton", "cyberpunk"].includes(outfit)
+    const expected = outfit && themes.includes(outfit)
       ? `./assets/buddy-${outfit}.png`
       : extractMascotDefault().source;
     for (const mood of ["normal", "angry", "celebrate", "encourage", "unknown"]) {
@@ -252,7 +253,12 @@ test("service-worker install precaches every new mascot module, renderer depende
     "./mascot-wardrobe.js",
     "./mascot-blink.js",
     "./vendor/three.module.min.js",
-    ...["spring", "summer", "autumn", "winter", "skeleton", "cyberpunk"].map(key => `./assets/buddy-${key}.png`),
+    ...["spring", "summer", "autumn", "winter", "skeleton", "cyberpunk", "quest", "clockwork", "candy"].map(key => `./assets/buddy-${key}.png`),
+    "./storybook.css",
+    "./assets/quest-hall.svg",
+    "./assets/clock-interior.svg",
+    "./assets/brass-gear.svg",
+    "./assets/candy-land.svg",
     "./clockwork.css",
     "./atmosphere.css"
   ]) {
@@ -261,7 +267,7 @@ test("service-worker install precaches every new mascot module, renderer depende
   }
 });
 
-test("all six gestures move the model, stay in frame and settle back into the same pose", async () => {
+test("each companion moves, stays in frame and settles back into its original pose", async () => {
   const { createStudio } = await import("../mascot-studio.js");
   const { companions, actionDuration } = await import("../mascot-catalog.js");
   const size = 100;
@@ -287,5 +293,14 @@ test("all six gestures move the model, stay in frame and settle back into the sa
       }
     }
     assert.deepEqual(studio.render({ still: true }), rest, `${key} has no residual rotation or displacement`);
+  }
+});
+
+test("each new scenery asset is linked from the app's themed stylesheet", () => {
+  const html = fs.readFileSync(path.join(root, "index.html"), "utf8");
+  assert.match(html, /href="\.\/storybook\.css"/u);
+  const css = fs.readFileSync(path.join(root, "storybook.css"), "utf8");
+  for (const name of ["quest-hall", "clock-interior", "brass-gear", "candy-land"]) {
+    assert.ok(css.includes(`./assets/${name}.svg`), `${name} is referenced in storybook.css`);
   }
 });

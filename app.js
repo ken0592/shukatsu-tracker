@@ -6027,7 +6027,7 @@ function setMascotImage() {
 
 function getMascotImageSrc(_mood = "normal") {
   const key = document.documentElement.dataset.outfit;
-  return ["spring", "summer", "autumn", "winter", "skeleton", "cyberpunk"].includes(key)
+  return ["spring", "summer", "autumn", "winter", "skeleton", "cyberpunk", "quest", "clockwork", "candy"].includes(key)
     ? `./assets/buddy-${key}.png`
     : defaultMascotImage;
 }

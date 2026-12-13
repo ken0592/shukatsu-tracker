@@ -24,7 +24,10 @@
   const themes = {
     seasonal: { name: "季節に合わせる" },
     skeleton: { name: "スケルトン", color: "#c8edfa" },
-    cyberpunk: { name: "サイバーパンク", color: "#090d1d" }
+    cyberpunk: { name: "サイバーパンク", color: "#090d1d" },
+    quest: { name: "クエストボード", color: "#244936" },
+    clockwork: { name: "時計の中", color: "#101c27" },
+    candy: { name: "おかしの国", color: "#ffe2ec" }
   };
   function dressMascot(theme, season) {
     doc.documentElement.dataset.outfit = theme === "seasonal" ? season : theme;

@@ -7,7 +7,7 @@ const test = require("node:test");
 const vm = require("node:vm");
 
 const root = path.join(__dirname, "..");
-const keys = ["spring", "summer", "autumn", "winter", "skeleton", "cyberpunk"];
+const keys = ["spring", "summer", "autumn", "winter", "skeleton", "cyberpunk", "quest", "clockwork", "candy"];
 const catalogModule = import("../mascot-catalog.js");
 const studioModule = import("../mascot-studio.js");
 

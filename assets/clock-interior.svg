@@ -1,0 +1,160 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900" fill="none">
+ <defs>
+  <linearGradient id="copper" x1=".12" y1=".08" x2=".85" y2=".96">
+   <stop stop-color="#fff0be"/><stop offset=".12" stop-color="#b37b42"/><stop offset=".25" stop-color="#f5d086"/><stop offset=".43" stop-color="#815530"/><stop offset=".61" stop-color="#d7ac68"/><stop offset=".78" stop-color="#79502f"/><stop offset="1" stop-color="#efcd84"/>
+  </linearGradient>
+  <linearGradient id="steel" x1=".02" y1=".02" x2=".94" y2=".98">
+   <stop stop-color="#82949a"/><stop offset=".15" stop-color="#263c4a"/><stop offset=".32" stop-color="#a9a38d"/><stop offset=".46" stop-color="#263943"/><stop offset=".64" stop-color="#75858a"/><stop offset=".8" stop-color="#1a303a"/><stop offset="1" stop-color="#b99158"/>
+  </linearGradient>
+  <radialGradient id="clockBackdrop" cx=".48" cy=".42" r=".76"><stop stop-color="#294653"/><stop offset=".48" stop-color="#1b3341"/><stop offset="1" stop-color="#0b1926"/></radialGradient>
+  <radialGradient id="face-enamel" cx=".38" cy=".29"><stop stop-color="#e8ddbf"/><stop offset=".35" stop-color="#bcaf8d"/><stop offset=".75" stop-color="#64747a"/><stop offset="1" stop-color="#243845"/></radialGradient>
+  <radialGradient id="glint"><stop stop-color="#eab76a" stop-opacity=".24"/><stop offset="1" stop-color="#eab76a" stop-opacity="0"/></radialGradient>
+  <linearGradient id="dialShadow" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#0e1c27" stop-opacity=".25"/><stop offset=".8" stop-color="#0b1b25" stop-opacity=".85"/></linearGradient>
+  <pattern id="lathe-lines" width="12" height="12" patternUnits="userSpaceOnUse"><path d="M0 2h12M0 8h12" stroke="#fff0cb" stroke-opacity=".055"/><circle cx="6" cy="5" r=".7" fill="#fff1d1" fill-opacity=".17"/></pattern>
+  <pattern id="mesh" width="13" height="13" patternUnits="userSpaceOnUse"><path d="M0 0h13v13H0z" stroke="#d5b278" stroke-opacity=".15"/><circle cx="6.5" cy="6.5" r="2" stroke="#d5b278" stroke-opacity=".16"/></pattern>
+  <filter id="deep-shadow" x="-.25" y="-.25" width="1.5" height="1.6"><feGaussianBlur stdDeviation="24"/></filter>
+  <filter id="metal-glow" x="-.18" y="-.18" width="1.36" height="1.36"><feGaussianBlur stdDeviation="7"/></filter>
+  <g id="cog-wheel">
+   <!-- Sixteen square-cut radial teeth; light-catching shoulders make each tooth legible. -->
+   <g fill="url(#copper)" stroke="#f4daa0" stroke-opacity=".48" stroke-width="1">
+    <rect x="-9" y="-112" width="18" height="31" rx="2"/>
+    <rect x="-9" y="-112" width="18" height="31" rx="2" transform="rotate(22.5)"/>
+    <rect x="-9" y="-112" width="18" height="31" rx="2" transform="rotate(45)"/>
+    <rect x="-9" y="-112" width="18" height="31" rx="2" transform="rotate(67.5)"/>
+    <rect x="-9" y="-112" width="18" height="31" rx="2" transform="rotate(90)"/>
+    <rect x="-9" y="-112" width="18" height="31" rx="2" transform="rotate(112.5)"/>
+    <rect x="-9" y="-112" width="18" height="31" rx="2" transform="rotate(135)"/>
+    <rect x="-9" y="-112" width="18" height="31" rx="2" transform="rotate(157.5)"/>
+    <rect x="-9" y="-112" width="18" height="31" rx="2" transform="rotate(180)"/>
+    <rect x="-9" y="-112" width="18" height="31" rx="2" transform="rotate(202.5)"/>
+    <rect x="-9" y="-112" width="18" height="31" rx="2" transform="rotate(225)"/>
+    <rect x="-9" y="-112" width="18" height="31" rx="2" transform="rotate(247.5)"/>
+    <rect x="-9" y="-112" width="18" height="31" rx="2" transform="rotate(270)"/>
+    <rect x="-9" y="-112" width="18" height="31" rx="2" transform="rotate(292.5)"/>
+    <rect x="-9" y="-112" width="18" height="31" rx="2" transform="rotate(315)"/>
+    <rect x="-9" y="-112" width="18" height="31" rx="2" transform="rotate(337.5)"/>
+   </g>
+   <circle r="88" fill="url(#copper)" stroke="#ffedbd" stroke-opacity=".75" stroke-width="2"/>
+   <circle r="78" fill="url(#steel)" stroke="#172c37" stroke-width="4"/>
+   <circle r="72" stroke="#f1cf8d" stroke-opacity=".88" stroke-width="1.5"/>
+   <circle r="59" fill="url(#clockBackdrop)" stroke="url(#copper)" stroke-width="3"/>
+   <!-- Openwork spokes and cutaway recesses. -->
+   <g stroke="url(#copper)" stroke-linecap="round">
+    <path d="M0-59V-25M0 25v34M-59 0h-25M25 0h34" stroke-width="12"/>
+    <path d="m-42-42 20 20m44 44 20 20m0-84L22-22m-44 44-20 20" stroke-width="9"/>
+   </g>
+   <circle r="32" fill="url(#steel)" stroke="#d9b474" stroke-width="3"/>
+   <circle r="23" fill="#122532" stroke="#f0d492" stroke-opacity=".72" stroke-width="2"/>
+   <circle r="12" fill="url(#copper)" stroke="#ffe8b2" stroke-width="1"/>
+   <circle r="5" fill="#172b36"/>
+   <g fill="#f6d797"><circle cy="-44" r="2.7"/><circle cy="44" r="2.7"/><circle cx="-44" r="2.7"/><circle cx="44" r="2.7"/></g>
+  </g>
+  <g id="watch-face">
+   <circle r="178" fill="#07141e" opacity=".9"/>
+   <circle r="172" fill="url(#steel)" stroke="#b48146" stroke-width="5"/>
+   <circle r="160" fill="url(#face-enamel)" stroke="#f0d28c" stroke-width="2"/>
+   <circle r="153" stroke="#1c303d" stroke-width="5"/>
+   <circle r="147" stroke="#e0c37f" stroke-opacity=".58" stroke-width="1"/>
+   <!-- All sixty minute divisions. Five-minute markers are elongated. -->
+   <g stroke="#203746" stroke-linecap="round">
+    <path d="M0-149v8" stroke-width="1.5"/>
+    <path d="M0-149v13" stroke-width="2.6" transform="rotate(6)"/>
+    <path d="M0-149v8" stroke-width="1.5" transform="rotate(12)"/>
+    <path d="M0-149v8" stroke-width="1.5" transform="rotate(18)"/>
+    <path d="M0-149v8" stroke-width="1.5" transform="rotate(24)"/>
+    <path d="M0-149v17" stroke-width="3.3" transform="rotate(30)"/>
+    <path d="M0-149v8" stroke-width="1.5" transform="rotate(36)"/>
+    <path d="M0-149v8" stroke-width="1.5" transform="rotate(42)"/>
+    <path d="M0-149v13" stroke-width="2.6" transform="rotate(48)"/>
+    <path d="M0-149v8" stroke-width="1.5" transform="rotate(54)"/>
+    <path d="M0-149v8" stroke-width="1.5" transform="rotate(60)"/>
+    <path d="M0-149v8" stroke-width="1.5" transform="rotate(66)"/>
+    <path d="M0-149v17" stroke-width="3.3" transform="rotate(72)"/>
+    <path d="M0-149v8" stroke-width="1.5" transform="rotate(78)"/>
+    <path d="M0-149v8" stroke-width="1.5" transform="rotate(84)"/>
+    <path d="M0-149v13" stroke-width="2.6" transform="rotate(90)"/>
+    <path d="M0-149v8" stroke-width="1.5" transform="rotate(96)"/>
+    <path d="M0-149v8" stroke-width="1.5" transform="rotate(102)"/>
+    <path d="M0-149v8" stroke-width="1.5" transform="rotate(108)"/>
+    <path d="M0-149v17" stroke-width="3.3" transform="rotate(114)"/>
+    <path d="M0-149v8" stroke-width="1.5" transform="rotate(120)"/>
+    <path d="M0-149v8" stroke-width="1.5" transform="rotate(126)"/>
+    <path d="M0-149v13" stroke-width="2.6" transform="rotate(132)"/>
+    <path d="M0-149v8" stroke-width="1.5" transform="rotate(138)"/>
+    <path d="M0-149v8" stroke-width="1.5" transform="rotate(144)"/>
+    <path d="M0-149v17" stroke-width="3.3" transform="rotate(150)"/>
+    <path d="M0-149v8" stroke-width="1.5" transform="rotate(156)"/>
+    <path d="M0-149v8" stroke-width="1.5" transform="rotate(162)"/>
+    <path d="M0-149v13" stroke-width="2.6" transform="rotate(168)"/>
+    <path d="M0-149v8" stroke-width="1.5" transform="rotate(174)"/>
+    <path d="M0-149v17" stroke-width="3.3" transform="rotate(180)"/>
+    <path d="M0-149v8" stroke-width="1.5" transform="rotate(186)"/>
+    <path d="M0-149v8" stroke-width="1.5" transform="rotate(192)"/>
+    <path d="M0-149v13" stroke-width="2.6" transform="rotate(198)"/>
+    <path d="M0-149v8" stroke-width="1.5" transform="rotate(204)"/>
+    <path d="M0-149v8" stroke-width="1.5" transform="rotate(210)"/>
+    <path d="M0-149v17" stroke-width="3.3" transform="rotate(216)"/>
+    <path d="M0-149v8" stroke-width="1.5" transform="rotate(222)"/>
+    <path d="M0-149v8" stroke-width="1.5" transform="rotate(228)"/>
+    <path d="M0-149v13" stroke-width="2.6" transform="rotate(234)"/>
+    <path d="M0-149v8" stroke-width="1.5" transform="rotate(240)"/>
+    <path d="M0-149v8" stroke-width="1.5" transform="rotate(246)"/>
+    <path d="M0-149v17" stroke-width="3.3" transform="rotate(252)"/>
+    <path d="M0-149v8" stroke-width="1.5" transform="rotate(258)"/>
+    <path d="M0-149v8" stroke-width="1.5" transform="rotate(264)"/>
+    <path d="M0-149v13" stroke-width="2.6" transform="rotate(270)"/>
+    <path d="M0-149v8" stroke-width="1.5" transform="rotate(276)"/>
+    <path d="M0-149v8" stroke-width="1.5" transform="rotate(282)"/>
+    <path d="M0-149v8" stroke-width="1.5" transform="rotate(288)"/>
+    <path d="M0-149v17" stroke-width="3.3" transform="rotate(294)"/>
+    <path d="M0-149v8" stroke-width="1.5" transform="rotate(300)"/>
+    <path d="M0-149v8" stroke-width="1.5" transform="rotate(306)"/>
+    <path d="M0-149v13" stroke-width="2.6" transform="rotate(312)"/>
+    <path d="M0-149v8" stroke-width="1.5" transform="rotate(318)"/>
+    <path d="M0-149v8" stroke-width="1.5" transform="rotate(324)"/>
+    <path d="M0-149v17" stroke-width="3.3" transform="rotate(330)"/>
+    <path d="M0-149v8" stroke-width="1.5" transform="rotate(336)"/>
+    <path d="M0-149v8" stroke-width="1.5" transform="rotate(342)"/>
+    <path d="M0-149v13" stroke-width="2.6" transform="rotate(348)"/>
+    <path d="M0-149v8" stroke-width="1.5" transform="rotate(354)"/>
+   </g>
+   <g fill="#192e3a" font-family="Georgia,'Times New Roman',serif" font-weight="700" text-anchor="middle" font-size="19">
+    <text x="0" y="-115">XII</text><text x="115" y="7">III</text><text x="0" y="133">VI</text><text x="-115" y="7">IX</text>
+   </g>
+   <!-- True 10:10 display, both hands meeting at the pin. -->
+   <path d="M0 9v-55q0-7 5-2l4 7v51Z" fill="#1e3340" opacity=".64" transform="translate(2 2) rotate(-55)"/>
+   <path d="M0 0v-57q0-8 5-2l4 8v51Z" fill="url(#copper)" stroke="#fff0be" stroke-width="1.5" transform="rotate(-55)"/>
+   <path d="M0 0 7-93q1-8 5 0l4 9L5 1Z" fill="url(#copper)" stroke="#fff0be" stroke-width="1.5" transform="rotate(60)"/>
+   <path d="M0-19v-38M18-18l51-54" stroke="#fff5d7" stroke-opacity=".7" stroke-width="1.5" transform="rotate(-55)"/>
+   <circle r="9" fill="url(#copper)" stroke="#fff0be" stroke-width="2"/><circle r="3" fill="#293d48"/>
+  </g>
+ </defs>
+ <path fill="url(#clockBackdrop)" d="M0 0h1600v900H0z"/>
+ <path fill="url(#lathe-lines)" d="M0 0h1600v900H0z" opacity=".7"/>
+ <ellipse cx="800" cy="440" rx="510" ry="425" fill="#030d16" opacity=".63" filter="url(#deep-shadow)"/>
+ <ellipse cx="800" cy="420" rx="800" ry="640" fill="url(#glint)"/>
+ <!-- Open face at the edge of the app: its Roman dial is still visible at laptop widths. -->
+ <g opacity=".98"><g transform="translate(137 223) scale(1.09)"><use href="#watch-face"/></g><g transform="translate(1463 224) scale(1.04)"><use href="#watch-face"/></g></g>
+ <!-- Interlocking openwork drive wheels, arranged symmetrically at both frame edges. -->
+ <g opacity=".97">
+  <g transform="translate(-16 5) scale(1.54)"><use href="#cog-wheel"/></g>
+  <g transform="translate(1612 6) scale(1.54)"><use href="#cog-wheel"/></g>
+  <g transform="translate(38 570) scale(1.12)"><use href="#cog-wheel"/></g>
+  <g transform="translate(1562 568) scale(1.12)"><use href="#cog-wheel"/></g>
+  <g transform="translate(379 24) scale(.79)"><use href="#cog-wheel"/></g>
+  <g transform="translate(1220 24) scale(.79)"><use href="#cog-wheel"/></g>
+  <g transform="translate(370 873) scale(.78)"><use href="#cog-wheel"/></g>
+  <g transform="translate(1232 873) scale(.78)"><use href="#cog-wheel"/></g>
+ </g>
+ <!-- Engraved polished frame, scalloped bezel and evenly spaced screw heads. -->
+ <rect x="19" y="22" width="1562" height="856" rx="88" stroke="url(#copper)" stroke-width="7" opacity=".87"/>
+ <rect x="31" y="34" width="1538" height="832" rx="78" stroke="url(#steel)" stroke-width="5"/>
+ <rect x="42" y="45" width="1516" height="810" rx="68" stroke="#f2d293" stroke-opacity=".5" stroke-width="1.6"/>
+ <path d="M84 79q48-32 98 0m1236 0q50-32 98 0M84 821q48 32 98 0m1236 0q50 32 98 0" stroke="url(#copper)" stroke-width="4" stroke-linecap="round"/>
+ <g fill="url(#copper)" stroke="#fff0c6" stroke-opacity=".64" stroke-width="1.4">
+  <circle cx="70" cy="70" r="7"/><circle cx="1530" cy="70" r="7"/><circle cx="70" cy="830" r="7"/><circle cx="1530" cy="830" r="7"/>
+  <circle cx="478" cy="47" r="4"/><circle cx="1122" cy="47" r="4"/><circle cx="478" cy="853" r="4"/><circle cx="1122" cy="853" r="4"/>
+ </g>
+ <g stroke="#edcf91" stroke-opacity=".28"><path d="M228 38v14m14-14v14m14-14v14m14-14v14m14-14v14m1050-14v14m14-14v14m14-14v14m14-14v14m14-14v14M228 848v14m14-14v14m14-14v14m14-14v14m14-14v14m1050-14v14m14-14v14m14-14v14m14-14v14m14-14v14" stroke-width="2"/></g>
+ <path d="M0 0h1600v900H0z" fill="url(#dialShadow)" opacity=".24"/>
+</svg>
