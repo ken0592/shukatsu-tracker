@@ -9,6 +9,7 @@
     <script src="./season-theme.js"></script>
     <link rel="stylesheet" href="./styles.css" />
     <link rel="stylesheet" href="./scenes.css" />
+    <link rel="stylesheet" href="./company-arrange.css" />
     <link rel="stylesheet" href="./clockwork.css" />
     <link rel="stylesheet" href="./atmosphere.css" />
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.110.8/dist/umd/supabase.min.js" crossorigin="anonymous"></script>
@@ -206,7 +207,11 @@
                 <option value="deadline">締切が近い順</option>
                 <option value="priority">志望度順</option>
                 <option value="updated">更新が新しい順</option>
+                <option value="manual">手動順</option>
               </select>
+              <button type="button" id="arrangeCompanies" class="secondary-button" aria-controls="companyList" aria-pressed="false" aria-label="企業カードの配置変更" title="配置変更（カードの長押しでも開始）" hidden>
+                <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v20M2 12h20M9 5l3-3 3 3M9 19l3 3 3-3M5 9l-3 3 3 3M19 9l3 3-3 3"/></svg><span>配置変更</span>
+              </button>
               <button type="button" id="toggleFilters" class="secondary-button" aria-controls="companyFilters" aria-expanded="false">
                 <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h4m4 0h10M3 17h10m4 0h4"/><circle cx="9" cy="7" r="2.3"/><circle cx="15" cy="17" r="2.3"/></svg><span>絞り込み</span>
               </button>
@@ -712,6 +717,13 @@
       <button class="secondary-button" id="mergeScratchpadButton" type="button" hidden>両方を残す</button>
     </section>
 
+    <div id="arrangeBar" role="group" aria-label="企業カードの配置変更" hidden>
+      <div role="status" aria-atomic="true"><strong></strong><span></span></div>
+      <button type="button" class="secondary-button" data-undo-order disabled>
+        <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4L3 10l6 6M3 10h11a6 6 0 0 1 6 6v3"/></svg>元に戻す
+      </button>
+      <button type="button" class="primary-button" data-finish-order>完了</button>
+    </div>
     <div class="toast" id="toast" role="status" hidden></div>
     <button class="mascot" id="mascot" type="button" data-mascot-motion aria-label="AIに相談する" aria-controls="mascotHelpPanel" aria-expanded="false">
       <span class="mascot-fallback" aria-hidden="true">祝</span>
@@ -741,6 +753,8 @@
     <script src="./company-icons.js"></script>
     <script src="./company-groups.js"></script>
     <script src="./company-pins.js"></script>
+    <script src="./company-order.js"></script>
+    <script src="./company-arrange.js"></script>
     <script src="./csv-import.js"></script>
     <script src="./scratchpad.js"></script>
     <script src="./app.js"></script>

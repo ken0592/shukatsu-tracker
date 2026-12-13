@@ -578,16 +578,10 @@ h2 {
   background: var(--soft);
 }
 
-.company-card.is-reorder-pending,
-.company-medium-card.is-reorder-pending,
-.company-compact-card.is-reorder-pending,
 .template-card.is-reorder-pending {
   border-color: var(--accent-line);
 }
 
-.company-card.is-reordering,
-.company-medium-card.is-reordering,
-.company-compact-card.is-reordering,
 .template-card.is-reordering {
   position: relative;
   z-index: 2;
@@ -596,12 +590,10 @@ h2 {
   transform: scale(1.01);
 }
 
-.company-list.is-reordering-list [data-company-card]:not(.is-reordering),
 .template-list.is-reordering-list [data-template-card]:not(.is-reordering) {
   opacity: 1;
 }
 
-.company-list.is-reordering-list,
 .es-editor-list.is-reordering-list,
 .template-list.is-reordering-list {
   touch-action: none;
@@ -618,14 +610,6 @@ h2 {
   border-radius: 8px;
   background: transparent;
   box-shadow: none;
-}
-
-.company-list.medium-view .reorder-placeholder {
-  min-height: 142px;
-}
-
-.company-list.compact-view .reorder-placeholder {
-  min-height: 58px;
 }
 
 .es-editor-list .reorder-placeholder,

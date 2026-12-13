@@ -88,6 +88,8 @@ const state = {
   searchQuery: "",
   statusFilter: "all",
   companySort: "name",
+  companyOrderOwner: null,
+  companyOrderIds: [],
   deadlineFilter: "all",
   priorityFilter: "all",
   companyViewMode: companyViewModes.includes(localStorage.getItem(companyViewModeStorageKey))
@@ -316,18 +318,12 @@ const esDragState = {
   isDragging: false
 };
 
-const companyDragState = {
-  card: null,
-  placeholder: null,
-  pointerId: null,
-  startX: 0,
-  startY: 0,
-  dragOffsetX: 0,
-  dragOffsetY: 0,
-  longPressTimer: null,
-  isDragging: false,
-  suppressClick: false
-};
+const arrangeCompanies = window.SHUKATSU_ARRANGE.mount({
+  list: els.companyList,
+  start: document.querySelector("#arrangeCompanies"),
+  bar: document.querySelector("#arrangeBar"),
+  save: saveCompanyPlacement
+});
 
 const templateDragState = {
   card: null,
@@ -376,6 +372,10 @@ function bindEvents() {
     }
   });
   window.addEventListener("storage", event => {
+    if (event.key === null || event.key === window.SHUKATSU_ORDER.storageKey(companyOrderOwner())) {
+      loadCompanyOrder();
+      renderCompanyList();
+    }
     if (event.key === null || event.key.startsWith(companyPinStoragePrefix)) {
       if (state.mode === "cloud") void refreshCompanyPins();
       else renderCompanyList();
@@ -601,10 +601,6 @@ function bindEvents() {
   els.detailEsList.addEventListener("pointerup", finishEsReorder);
   els.detailEsList.addEventListener("pointercancel", cancelEsReorder);
   els.detailEsSearchInput.addEventListener("input", filterDetailEsCards);
-  els.companyList.addEventListener("pointerdown", handleCompanyReorderPointerDown);
-  els.companyList.addEventListener("pointermove", handleCompanyReorderPointerMove);
-  els.companyList.addEventListener("pointerup", finishCompanyReorder);
-  els.companyList.addEventListener("pointercancel", cancelCompanyReorder);
   els.companyList.addEventListener("change", (event) => {
     if (event.target.matches("[data-company-status]")) void handleCompanyStatusChange(event.target);
   });
@@ -648,7 +644,7 @@ function bindEvents() {
     renderCompanyList();
   });
   els.companySortInput.addEventListener("change", () => {
-    state.companySort = els.companySortInput.value;
+    setCompanyOrder(els.companySortInput.value, state.companyOrderIds);
     renderCompanyList();
   });
   els.listNotice.addEventListener("click", (event) => {
@@ -687,13 +683,6 @@ function bindEvents() {
   });
 
   document.addEventListener("click", (event) => {
-    if (companyDragState.suppressClick) {
-      companyDragState.suppressClick = false;
-      event.preventDefault();
-      event.stopPropagation();
-      return;
-    }
-
     const pinButton = event.target.closest("[data-pin-company]");
     if (pinButton) { toggleCompanyPin(pinButton.dataset.pinCompany); return; }
     const copyIdButton = event.target.closest("[data-copy-mypage-id]");
@@ -880,7 +869,7 @@ function clearUserScopedUiState(options = {}) {
   state.detailSavePending = false;
   state.trashDeletePending = false;
   resetCompanyFilters();
-  state.companySort = els.companySortInput.value = "name";
+  loadCompanyOrder();
   state.actionScope = "";
   state.agendaExpanded = false;
   state.selectedDay = "";
@@ -2980,7 +2969,7 @@ function handleEsReorderPointerMove(event) {
   if (!esDragState.isDragging) return;
 
   updateFloatingReorder(esDragState, event);
-  const nextCard = findCardAfterPointer(els.detailEsList, ".es-editor-card:not(.is-reordering)", esDragState.card, event.clientX, event.clientY, "vertical");
+  const nextCard = findCardAfterPointer(els.detailEsList, ".es-editor-card:not(.is-reordering)", esDragState.card, event.clientY);
   moveReorderCard(els.detailEsList, ".es-editor-card", esDragState.card, nextCard, esDragState.placeholder);
   event.preventDefault();
 }
@@ -3049,85 +3038,6 @@ function resetEsReorderState(pointerId = null, commit = false) {
   esDragState.isDragging = false;
 }
 
-function handleCompanyReorderPointerDown(event) {
-  const handle = event.target.closest("[data-company-reorder-handle]");
-  if (!handle) return;
-
-  const card = handle.closest("[data-company-card]");
-  if (!card) return;
-
-  cancelCompanyReorder();
-  companyDragState.card = card;
-  companyDragState.pointerId = event.pointerId;
-  companyDragState.startX = event.clientX;
-  companyDragState.startY = event.clientY;
-  companyDragState.longPressTimer = window.setTimeout(startCompanyReorder, event.pointerType === "mouse" ? 140 : 300);
-  card.classList.add("is-reorder-pending");
-  capturePointer(els.companyList, event.pointerId);
-}
-
-function handleCompanyReorderPointerMove(event) {
-  if (!companyDragState.card || companyDragState.pointerId !== event.pointerId) return;
-
-  const moved = Math.hypot(event.clientX - companyDragState.startX, event.clientY - companyDragState.startY);
-  if (!companyDragState.isDragging && moved > 24) {
-    cancelCompanyReorder(event);
-    return;
-  }
-
-  if (!companyDragState.isDragging) return;
-
-  updateFloatingReorder(companyDragState, event);
-  const layout = state.companyViewMode === "normal" ? "vertical" : "grid";
-  const nextCard = findCardAfterPointer(els.companyList, "[data-company-card]:not(.is-reordering)", companyDragState.card, event.clientX, event.clientY, layout);
-  moveReorderCard(els.companyList, "[data-company-card]", companyDragState.card, nextCard, companyDragState.placeholder);
-  event.preventDefault();
-}
-
-function startCompanyReorder() {
-  if (!companyDragState.card) return;
-
-  companyDragState.isDragging = true;
-  companyDragState.suppressClick = true;
-  companyDragState.card.classList.remove("is-reorder-pending");
-  companyDragState.card.classList.add("is-reordering");
-  els.companyList.classList.add("is-reordering-list");
-  beginFloatingReorder(companyDragState, els.companyList);
-}
-
-async function finishCompanyReorder(event) {
-  if (!companyDragState.card || companyDragState.pointerId !== event.pointerId) return;
-
-  const wasDragging = companyDragState.isDragging;
-  resetCompanyReorderState(event.pointerId, wasDragging);
-  if (wasDragging) {
-    await persistCompanyOrderFromDom();
-    showToast("企業の順番を入れ替えました。");
-  }
-}
-
-function cancelCompanyReorder(event = null) {
-  if (!companyDragState.card) return;
-  resetCompanyReorderState(event?.pointerId);
-}
-
-function resetCompanyReorderState(pointerId = null, commit = false) {
-  window.clearTimeout(companyDragState.longPressTimer);
-  finishFloatingReorder(companyDragState, els.companyList, commit);
-  companyDragState.card?.classList.remove("is-reorder-pending", "is-reordering");
-  els.companyList.classList.remove("is-reordering-list");
-  releasePointer(els.companyList, pointerId);
-  companyDragState.card = null;
-  companyDragState.placeholder = null;
-  companyDragState.pointerId = null;
-  companyDragState.startX = 0;
-  companyDragState.startY = 0;
-  companyDragState.dragOffsetX = 0;
-  companyDragState.dragOffsetY = 0;
-  companyDragState.longPressTimer = null;
-  companyDragState.isDragging = false;
-}
-
 function handleTemplateReorderPointerDown(event) {
   const handle = event.target.closest("[data-template-reorder-handle]");
   if (!handle) return;
@@ -3158,7 +3068,7 @@ function handleTemplateReorderPointerMove(event) {
   if (!templateDragState.isDragging) return;
 
   updateFloatingReorder(templateDragState, event);
-  const nextCard = findCardAfterPointer(els.templateList, "[data-template-card]:not(.is-reordering)", templateDragState.card, event.clientX, event.clientY, "vertical");
+  const nextCard = findCardAfterPointer(els.templateList, "[data-template-card]:not(.is-reordering)", templateDragState.card, event.clientY);
   moveReorderCard(els.templateList, "[data-template-card]", templateDragState.card, nextCard, templateDragState.placeholder);
   event.preventDefault();
 }
@@ -3206,15 +3116,11 @@ function resetTemplateReorderState(pointerId = null, commit = false) {
   templateDragState.isDragging = false;
 }
 
-function findCardAfterPointer(container, selector, activeCard, pointerX, pointerY, layout = "vertical") {
+function findCardAfterPointer(container, selector, activeCard, pointerY) {
   const cards = Array.from(container.querySelectorAll(selector))
     .filter((card) => card !== activeCard && !card.hidden)
     .map((card) => ({ card, rect: card.getBoundingClientRect() }))
     .sort((a, b) => a.rect.top - b.rect.top || a.rect.left - b.rect.left);
-
-  if (layout === "grid") {
-    return findGridCardAfterPointer(cards, pointerX, pointerY);
-  }
 
   return cards.reduce(
     (closest, item) => {
@@ -3223,44 +3129,6 @@ function findCardAfterPointer(container, selector, activeCard, pointerX, pointer
     },
     { offset: Number.NEGATIVE_INFINITY, card: null }
   ).card;
-}
-
-function findGridCardAfterPointer(cards, pointerX, pointerY) {
-  const rows = groupGridRows(cards);
-  if (rows.length === 0) return null;
-
-  const targetRowIndex = rows.findIndex((row) => pointerY < row.centerY);
-  const rowIndex = targetRowIndex === -1 ? rows.length - 1 : targetRowIndex;
-  const row = rows[rowIndex];
-  const nextInRow = row.items.find((item) => pointerX < item.rect.left + item.rect.width / 2);
-
-  if (nextInRow) return nextInRow.card;
-  return rows[rowIndex + 1]?.items[0]?.card || null;
-}
-
-function groupGridRows(cards) {
-  const shortestHeight = cards.reduce((height, item) => Math.min(height, item.rect.height), Number.POSITIVE_INFINITY);
-  const rowTolerance = Math.max(12, Number.isFinite(shortestHeight) ? shortestHeight * 0.35 : 12);
-  const rows = [];
-
-  cards.forEach((item) => {
-    let row = rows.find((candidate) => Math.abs(candidate.top - item.rect.top) <= rowTolerance);
-    if (!row) {
-      row = { top: item.rect.top, bottom: item.rect.bottom, items: [] };
-      rows.push(row);
-    }
-    row.top = Math.min(row.top, item.rect.top);
-    row.bottom = Math.max(row.bottom, item.rect.bottom);
-    row.items.push(item);
-  });
-
-  return rows
-    .map((row) => ({
-      ...row,
-      centerY: row.top + (row.bottom - row.top) / 2,
-      items: row.items.sort((a, b) => a.rect.left - b.rect.left)
-    }))
-    .sort((a, b) => a.centerY - b.centerY);
 }
 
 function beginFloatingReorder(dragState, container) {
@@ -3337,45 +3205,49 @@ function releasePointer(element, pointerId) {
   }
 }
 
-async function persistCompanyOrderFromDom() {
-  const visibleIds = Array.from(els.companyList.querySelectorAll("[data-company-card]")).map((card) => card.dataset.companyId);
-  if (visibleIds.length === 0) return;
-
-  const visibleSet = new Set(visibleIds);
-  const currentOrder = [...state.entries].sort(sortCompanyEntries).map((entry) => entry.id);
-  let visibleIndex = 0;
-  const nextOrder = currentOrder.map((id) => (visibleSet.has(id) ? visibleIds[visibleIndex++] : id));
-  const rank = new Map(nextOrder.map((id, index) => [id, index]));
-
-  const nextEntries = state.entries.map((entry) => ({
-    ...entry,
-    sortOrder: rank.has(entry.id) ? rank.get(entry.id) : entry.sortOrder
-  }));
-
-  if (state.mode === "local") {
-    if (!saveLocalEntries(nextEntries)) return;
-    state.entries = nextEntries;
-    return;
-  }
-
-  state.entries = nextEntries;
-
-  if (state.mode === "cloud" && state.session && state.cloudSortOrderAvailable) {
-    await saveCloudCompanyOrder();
-  }
+function companyOrderOwner() {
+  if (state.mode === "local") return "local";
+  return state.session?.user?.id ? `cloud:${state.session.user.id}` : "";
 }
 
-async function saveCloudCompanyOrder() {
-  const scope = captureUserScope();
-  const results = await Promise.all(
-    state.entries.map((entry) => supabaseClient.from("entries").update({ sort_order: entry.sortOrder }).eq("id", entry.id))
-  );
-  if (!isCurrentUserScope(scope)) return;
-  const error = results.find((result) => result.error)?.error;
-  if (!error) return;
+function loadCompanyOrder() {
+  const owner = companyOrderOwner();
+  const { sort, ids } = window.SHUKATSU_ORDER.read(localStorage, owner);
+  state.companyOrderOwner = owner;
+  state.companySort = els.companySortInput.value = sort;
+  state.companyOrderIds = ids;
+}
 
-  state.cloudSortOrderAvailable = false;
-  showToast("SupabaseのSQLを更新すると、企業の並び順も端末間で保存できます。");
+function setCompanyOrder(sort, ids) {
+  const owner = companyOrderOwner();
+  if (!owner || owner !== state.companyOrderOwner) return false;
+  state.companySort = els.companySortInput.value = sort;
+  state.companyOrderIds = ids;
+  if (!window.SHUKATSU_ORDER.write(localStorage, owner, { sort, ids })) {
+    showToast("並び順を保存できませんでした。再読み込みすると元に戻ります。");
+  }
+  return true;
+}
+
+// Use all siblings for the rank even if a filter matches just one selection.
+function orderedCompanyGroups() {
+  const groups = window.SHUKATSU_GROUPS.group(activeEntries().sort(sortCompanyEntries));
+  return state.companySort === "manual" ? window.SHUKATSU_ORDER.orderGroups(groups, state.companyOrderIds) : groups;
+}
+
+function saveCompanyPlacement(visibleIds) {
+  const owner = companyOrderOwner();
+  const previous = { sort: state.companySort, ids: state.companyOrderIds };
+  const groups = orderedCompanyGroups();
+  const byId = new Map();
+  for (const group of groups) {
+    for (const entry of group.entries) byId.set(entry.id, group.key);
+  }
+  const keys = visibleIds.map(id => byId.get(id));
+  if (keys.includes(undefined) || new Set(keys).size !== keys.length) return null;
+  const ids = window.SHUKATSU_ORDER.mergeOrder(groups, keys);
+  if (!setCompanyOrder("manual", ids)) return null;
+  return () => owner === companyOrderOwner() && setCompanyOrder(previous.sort, previous.ids);
 }
 
 async function persistTemplateOrderFromDom() {
@@ -4709,6 +4581,8 @@ async function handleBulkIcons() {
 }
 
 function renderCompanyList() {
+  arrangeCompanies.end();
+  if (state.companyOrderOwner !== companyOrderOwner()) loadCompanyOrder();
   renderBulkIcons();
   renderSummerMigration();
   const isTrashView = state.filter === trashFilterValue;
@@ -4722,7 +4596,9 @@ function renderCompanyList() {
   const entries = candidates.filter(matchesListFilter).sort(isTrashView ? sortTrashedEntries : sortCompanyEntries);
   updateCompanyViewButtons();
   updateCompanyFilterButtons(candidates);
-  renderFilterSummary(isTrashView, isTrashView ? entries.length : window.SHUKATSU_GROUPS.group(entries).length);
+  const count = isTrashView ? entries.length : window.SHUKATSU_GROUPS.group(entries).length;
+  renderFilterSummary(isTrashView, count);
+  arrangeCompanies.start.hidden = isTrashView || count < 2;
   els.companyList.classList.toggle("compact-view", isCompact);
   els.companyList.classList.toggle("medium-view", isMedium);
   els.companyList.classList.toggle("trash-view", isTrashView);
@@ -4809,8 +4685,13 @@ function branchDatesMarkup(entry) {
 function renderCompanyGroups(visibleEntries) {
   const model = window.SHUKATSU_GROUPS;
   const byCompany = new Map(model.group(state.entries).map(group => [group.key, group.entries]));
-  const groups = model.group(visibleEntries).map(group => ({ ...group, pinned: isCompanyPinned(group.entries[0]) }))
-    .sort((a, b) => Number(b.pinned) - Number(a.pinned));
+  let groups = model.group(visibleEntries);
+  if (state.companySort === "manual") {
+    const visible = new Map(groups.map(group => [group.key, group]));
+    groups = orderedCompanyGroups().map(group => visible.get(group.key)).filter(Boolean);
+  }
+  for (const group of groups) group.pinned = isCompanyPinned(group.entries[0]);
+  groups.sort((a, b) => Number(b.pinned) - Number(a.pinned));
   const visibleIds = new Set(visibleEntries.map((entry) => entry.id));
   els.companyList.innerHTML = groups.map((group) => {
     const source = group.entries[0];
