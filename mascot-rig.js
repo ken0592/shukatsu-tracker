@@ -1,115 +1,354 @@
-import { wardrobe } from './mascot-wardrobe.js';
+import { group, sides, oval, hoop, lifeRing, cord, eyes, blossom, maple, star, paws, smile } from './mascot-wardrobe.js';
+import { actionDuration } from './mascot-catalog.js';
 
-// Use the source portrait at its original coordinates. Only the face and
-// eyes are sampled. Hair, clothes, props and footwear have separate pivots.
-const portrait = './assets/mascot-2-5d.png';
-const asleep = './assets/mascot-blink-closed.png';
-const face = `
-  <g transform="translate(-4.9 -10.2) scale(.238)">
-    <g clip-path="url(#@face)">
-      <image href="${portrait}" width="1174" height="1339"/>
-      <g clip-path="url(#@eyes)">
-        <image href="${asleep}" width="1174" height="1339"/>
-        <g data-joint="eyes">
-          <image href="${portrait}" width="1174" height="1339" clip-path="url(#@eyes)"/>
-        </g>
-      </g>
-    </g>
-  </g>`;
-const locks=`<path d="M61 89Q54 57 85 43Q126 17 172 42Q208 64 198 103Q178 131 141 66Q134 61 121 68Q63 136 61 89Z" fill="url(#@hair)"/>
-  <path d="M69 94Q91 78 105 57M195 96Q167 88 161 66" stroke="#efae7c" stroke-opacity=".35" stroke-width="4" fill="none" stroke-linecap="round"/>`;
-const longHair=`<path fill="url(#@hair)" stroke="#35141a" stroke-width="3" d="M59 90Q40 51 130 30Q217 44 202 99Q200 139 231 188Q241 232 171 241L164 231Q146 251 81 236Q34 232 31 194Q65 139 59 90Z"/>
-  <path d="M55 175Q30 226 78 224M206 157Q240 215 196 220" stroke="#bc7654" stroke-width="5" fill="none" stroke-opacity=".45"/>`;
-const base=`<path d="M29 260Q28 244 48 242Q58 230 75 239Q120 225 178 237Q208 230 216 244Q241 243 233 264Q226 278 194 273Q170 284 150 276Q122 289 106 276Q77 283 66 273Q37 282 29 260Z" fill="url(#@pearl)" stroke="#e4aa6a" stroke-width="2"/>
-  <path d="M44 264Q40 249 56 251Q66 253 58 260M204 266Q223 253 209 251Q199 249 201 257" stroke="#dfb184" stroke-width="4" fill="none"/>`;
-const cyberBase=`<ellipse cx="130" cy="260" rx="88" ry="16" fill="#171432" stroke="#00f3f9" stroke-width="5"/>
-  <ellipse cx="130" cy="264" rx="76" ry="11" fill="none" stroke="#fe3bcd" stroke-width="4" stroke-dasharray="33 8"/>`;
+const {sin,cos,PI}=Math;
+const ivory='#fff5de';
+const gold='#ffb635';
+const ink='#201627';
 
-export function buildPortrait(outfit, prefix) {
-  const art = wardrobe(outfit);
-  const jewels = outfit==='cyberpunk' ? '' : [86,174].map(x=>`<g data-joint="jewel" data-x="${x}">
-    <path d="M${x} 125v12" stroke="#f2a40a" stroke-width="3"/>
-    <circle cx="${x}" cy="139" r="5" fill="url(#@gold)"/></g>`).join('');
-  const svg=`<svg class="mascot-puppet" viewBox="0 0 260 286" aria-hidden="true" focusable="false" stroke-linejoin="round">
-    <defs>
-      ${art.defs}
-      <clipPath id="@face"><path d="M326 497L394 467Q444 400 525 344L580 350L616 328L752 482L807 488L795 556L743 589Q701 636 566 645Q423 640 392 587L340 558Z"/></clipPath>
-      <clipPath id="@eyes"><ellipse cx="461" cy="512" rx="73" ry="55"/><ellipse cx="668" cy="512" rx="73" ry="55"/></clipPath>
-    </defs>
-    <g data-joint="float">
-      <g data-joint="stand">${outfit==='cyberpunk'?cyberBase:base}</g>
-      <g data-joint="figure">
-        <g data-joint="hair">${longHair}</g>
-        ${art.back || ''}
-        ${art.shoes}
-        <g data-joint="skirt">${art.hem}</g>
-        <g data-joint="torso">${art.body}${art.belt}</g>
-        <g data-joint="head">
-          <ellipse cx="130" cy="88" rx="73" ry="61" fill="url(#@hair)"/>
-          ${face}${locks}${jewels}
-          <g data-joint="hat">${art.hat}</g>
-        </g>
-        <g data-joint="left">${art.left}</g>
-        <g data-joint="right">${art.right}</g>
-      </g>
-    </g>
-  </svg>`;
-  // Unique IDs prevent duplicate SVG paints and clipping across dialogs.
-  return {name:art.name, svg:svg.replaceAll('@',prefix+'-')};
+function rabbit(body){
+  const coat='#ffecdf';
+  const head=group(body,0,.054,.05);
+  oval(body,'#ffdbd1',0,-.54,-.02,.401,.411,.344,'soft',.94,.12);
+  oval(body,coat,.382,-.642,-.131,.168);
+  oval(body,ivory,0,-.58,.191,.285,.306,.157);
+  const ears=[],arms=[];
+  for(const s of sides){
+    const ear=group(head,s*.242,.33,-.105);
+    oval(ear,coat,0,.275,0,.156,.341,.143,'soft',.9,-.15);
+    oval(ear,'#ff8a9b',0,.302,.097,.097,.25,.05,'soft',.9,-.15);
+    ears.push(ear);
+    const arm=group(body,s*.322,-.411,.111);
+    oval(arm,coat,0,-.122,.056,.114,.202,.118,'soft',1,-.11);
+    arms.push(arm);
+  }
+  oval(head,coat,0,0,0,.617,.498,.504,'soft',.9,.076);
+  const lashes=eyes(head,.241,-.035,.466,.081,-.157,.417);
+  smile(head,-.135,.494);
+  const crown=group(head,.377,.35,.23);
+  crown.rotation.set(-.4,.48,-.22);
+  oval(crown,'#247957',.137,.118,-.028,.068,.162,.056,'soft',1,.59).rotation.z=-.78;
+  blossom(crown,0,0,.01,1.05);
+  blossom(crown,.165,-.122,.026,.63);
+  blossom(crown,-.157,.097,-.035,.6);
+  // Grosgrain ribbon at the neck.
+  for(const s of sides){
+    oval(body,'#d82e64',s*.128,-.432,.36,.144,.088,.055,'satin',.77).rotation.z=s*.15;
+    oval(body,'#eb4268',s*.071,-.552,.339,.052,.138,.023,'soft',.9).rotation.z=s*.36;
+  }
+  oval(body,gold,0,-.444,.412,.077,.077,.045,'metal');
+  const feet=paws(body,coat,.211,-.838,.18,.162);
+  const petals=Array.from({length:5},()=>{
+    return oval(body,'#ff88b6',0,0,0,.048,.079,.027,'satin',.94,.26);
+  });
+  return {head,lashes,turn:-.12,move(p){
+    const {t,act,phase}=p;
+    const jump=act*Math.abs(sin(phase*PI*3));
+    const squash=(1-Math.abs(sin(phase*PI*3)))*act;
+    body.position.y+=jump*.119;
+    body.scale.y*=1-.105*squash;
+    body.rotation.y+=act*.31*sin(phase*PI*2);
+    for(let i=0;i<2;i++){
+      const s=sides[i];
+      ears[i].rotation.z=-s*(.23+.13*sin(t*3.4+i)+squash*.26)+.16*act*sin(phase*PI*6);
+      ears[i].rotation.x=.24*sin(t*2.2+i)+jump*.18;
+      arms[i].rotation.z=s*(.36+.11*sin(t*2.8)+jump*1.16);
+      arms[i].rotation.x=-.16-jump*.56;
+      feet[i].rotation.x=-jump*.4;
+    }
+    petals.forEach((petal,i)=>{
+      const a=t*1.05+2*PI*i/5;
+      petal.position.set((i%2?1:-1)*(.705+.108*sin(a)),.55*sin(a*.85+i),.18*cos(a));
+      petal.rotation.set(a,a*2,a*1.8);
+      petal.scale.setScalar(.8+act*.65);
+      petal.scale.multiply({x:.048,y:.079,z:.027});
+    });
+  }};
 }
 
-export function gestureAt(kind, age) {
-  const duration = { greet:2.5, celebrate:3.2, encourage:2.8, dress:1.3 }[kind] || 0;
-  const p = duration ? Math.min(1, Math.max(0,age/duration)) : 1;
-  const pulse = Math.sin(Math.PI*p)**2;
-  const wave = Math.sin(p*Math.PI*6);
-  return {
-    finished: p>=1,
-    wave: kind==='greet' ? pulse*(16+wave*19) : kind==='dress' ? pulse*(14+wave*10) : 0,
-    nod: kind==='encourage' ? pulse*(1-Math.cos(p*Math.PI*6)) : pulse*.4,
-    leap: kind==='celebrate' ? (1-Math.cos(p*6*Math.PI))*.5 : kind==='dress' ? pulse*.53 : 0,
-    cheer: kind==='celebrate' ? pulse*(14+wave*6) : 0,
-    tilt: kind==='encourage' ? pulse*6 : kind==='dress' ? wave*pulse*7 : 0
-  };
+function penguin(body){
+  const navy='#123554';
+  const head=group(body,0,.199,0);
+  oval(body,navy,0,-.4,0,.485,.546,.42);
+  oval(body,'#fffae4',0,-.445,.2,.387,.415,.26);
+  oval(head,navy,0,0,0,.614,.614,.512,'soft',.94,.085);
+  oval(head,'#fff6e8',0,-.171,.255,.54,.402,.294,'soft',.89);
+  const flippers=[];
+  for(const s of sides){
+    oval(head,'#fff6e8',s*.21,-.082,.294,.284,.316,.245,'soft',1,.062);
+    const fin=group(body,s*.38,-.224,.1);
+    oval(fin,navy,0,-.282,0,.134,.369,.134,'satin',.95,.32);
+    flippers.push(fin);
+  }
+  const lashes=eyes(head,.246,-.063,.529,.078,-.179,.507,ink);
+  oval(head,'#ff8815',0,-.21,.545,.167,.083,.167,'satin',.8);
+  oval(head,'#ffae24',0,-.176,.558,.174,.065,.173,'satin',.98);
+  // Diving goggles and breathing tube, resting above the eyes.
+  const goggles=group(head,0,.309,.407);
+  goggles.rotation.x=-.47;
+  for(const s of sides){
+    const lens=group(goggles,s*.224,0,0);
+    lens.rotation.y=s*.3;
+    oval(lens,'#ff9824',0,.003,-.025,.236,.184,.08,'satin',.74);
+    oval(lens,'#015565',0,0,.008,.2,.152,.079,'satin',.78);
+    oval(lens,'#20d2d9',0,0,.045,.177,.13,.063,'glass',.8);
+    oval(lens,'#efffff',-.065,.042,.103,.024,.054,.012,'light').rotation.z=-.6;
+    oval(head,'#ff9811',s*.499,.191,.066,.108,.087,.31,'satin',.78);
+  }
+  oval(goggles,'#fa5f13',0,0,0,.075,.047,.039);
+  cord(head,'#1ebca8',[[.48,.02,.09],[.64,.11,.09],[.66,.44,.09],[.707,.618,.09]],.055,'satin');
+  oval(head,'#ff8227',.7,.603,.09,.076,.116,.077,'satin',.59).rotation.z=-.31;
+  const ring=lifeRing(body);
+  const feet=paws(body,'#ff9019',.237,-.838,.119,.183);
+  const bubbles=[...Array(4)].map((_,i)=>oval(body,'#28cce7',0,0,0,i%2?.076:.044,undefined,undefined,'glass'));
+  return {head,lashes,turn:-.17,move({t,act,phase}){
+    const stroke=phase*PI*5;
+    body.rotation.x+=act*.58;
+    head.rotation.x-=act*.47;
+    body.rotation.z+=.09*sin(t*2.6)+act*.25*sin(stroke*.5);
+    body.position.y+=.072*sin(t*3.2)+act*.09;
+    ring.rotation.z=.023*cos(t*2.7);
+    for(const i of [0,1]){
+      flippers[i].rotation.set(-.6*act*sin(stroke+i*PI),0,sides[i]*(1.19+.21*sin(t*3)+act*.56*cos(stroke)));
+      feet[i].rotation.x=.23*sin(t*3.1+i*PI)+act*.56*sin(stroke*2+i*PI);
+    }
+    bubbles.forEach((b,i)=>{
+      const u=(t*.39+i*.24)%1;
+      b.position.set((i%2?1:-1)*(.81+.08*sin(t*5+i)),u*1.54-.64,.114);
+      b.visible=u>.05&&u<.95;
+    });
+  }};
 }
 
-const round = n => Math.round(n*100)/100;
-const rotate = (angle,x,y) => `rotate(${round(angle)} ${x} ${y})`;
-const move = (x,y) => `translate(${round(x)} ${round(y)})`;
-export function bindJoints(svg) {
-  const joints = {};
-  const jewels = svg.querySelectorAll('[data-joint="jewel"]');
-  const wings = svg.querySelectorAll('[data-joint="wing"]');
-  const lights = svg.querySelectorAll('[data-joint="led"]');
-  for (const node of svg.querySelectorAll('[data-joint]')) joints[node.dataset.joint]=node;
-  const set = (joint,transform) => joints[joint]?.setAttribute('transform',transform);
-
-  return (t,pose,blink,lookX,lookY,still=false) => {
-    const {sin,cos} = Math;
-    const bob = still?0:sin(t*2.1);
-    const sway = still?0:sin(t*1.34);
-    const flap = still?0:sin(t*3.1);
-    // A brief independent wave every few seconds, with a rest between.
-    const wave = still?0:Math.max(0,cos(t*.94-1.6))**6*(13+sin(t*10)*16);
-    const lift = 13*pose.leap;
-    set('float',move(1.9*sway,-3.4*bob));
-    set('figure',move(0,-lift)+rotate(sway*1.45,130,249));
-    set('hair',move(-3.6*sway,-2*bob)+rotate(3*sway+pose.tilt*.4,130,70));
-    set('torso',move(0,-bob*2));
-    set('skirt',rotate(-3.2*sway+pose.tilt*.6,130,179));
-    const arm = 4*flap + Math.max(wave,pose.wave + pose.cheer);
-    set('left',rotate(arm,99,153));
-    // Counter-rotate the wrist to keep the open fan clear of the eyes.
-    set('wrist',rotate(-.89*arm,53,155));
-    set('right',rotate(-5*sway-pose.cheer-.22*pose.wave,161,153));
-    set('head',move(lookX*3.7,-bob*2+lookY*2.6+pose.nod*4)+rotate(sway*3+lookX*5.6+pose.tilt,130,138));
-    set('hat',move(0,-pose.leap*4)+rotate(-1.8*flap,130,66));
-    set('eyes',move(lookX*5,524+lookY*3)+`scale(1 ${Math.max(.001,1-blink)}) translate(0 -524)`);
-    set('fringe',rotate(10*flap,205,65));
-    set('wand',rotate(11*flap,38,103));
-    set('scarf',rotate(flap*8,130,147));
-    for (const wing of wings) wing.setAttribute('transform',move(92,174)+`scale(${round(.93+.18*flap)} 1) translate(-92 -174)`);
-    for (const jewel of jewels) jewel.setAttribute('transform',rotate(12*flap,Number(jewel.dataset.x),125));
-    for (const led of lights) led.setAttribute('opacity',String(round(.84+flap*.16)));
-  };
+function fox(body){
+  const orange='#ff7722',cream='#fff2cd';
+  const head=group(body,-.06,.076,.005);
+  oval(body,orange,0,-.519,0,.393,.45,.347,'soft',1,.21);
+  oval(body,cream,0,-.458,.24,.267,.312,.159,'soft',.96,-.38);
+  const ears=[];
+  for(const s of sides){
+    const ear=group(head,s*.39,.29,-.109);
+    oval(ear,'#ad350d',0,.232,0,.169,.305,.121,'soft',.88,.64);
+    oval(ear,orange,0,.147,.013,.22,.31,.138,'soft',.87,.62);
+    oval(ear,'#733321',0,.172,.086,.138,.215,.077,'soft',.88,.63);
+    oval(ear,'#fff1b7',0,.105,.15,.099,.139,.047,'soft',.86,.69);
+    ears.push(ear);
+  }
+  oval(head,orange,0,0,0,.627,.512,.482,'soft',.935,.16);
+  for(const s of sides){
+    oval(head,cream,s*.279,-.249,.246,.361,.19,.182,'soft',1,.21).rotation.z=s*.31;
+    oval(head,cream,s*.568,-.14,.156,.079,.154,.073,'soft',1,.72).rotation.z=-s*1.05;
+    oval(head,'#803523',s*.26,.124,.428,.067,.022,.021).rotation.z=s*.32;
+    oval(body,'#d34e11',s*.314,-.569,.139,.104,.197,.121).rotation.z=s*.2;
+    oval(body,'#78311b',s*.345,-.673,.179,.098,.108,.104);
+  }
+  const lashes=eyes(head,.277,-.039,.433,.074,-.161,.414);
+  oval(head,cream,0,-.178,.425,.18,.123,.099);
+  smile(head,-.176,.525);
+  const ornament=maple(head,.34,.29,.34,1.06);
+  ornament.rotation.set(-.39,.42,-.53);
+  hoop(body,'#ae1d23',0,-.346,0,.372,.047,'satin',true);
+  const bell=group(body,0,-.415,.426);
+  oval(bell,gold,0,0,0,.101,.103,.091,'metal');
+  oval(bell,'#662c13',0,-.029,.086,.023,.033,.011);
+  paws(body,'#6d2c19',.182,-.869,.186,.133);
+  // The base and tip pivot independently so the tail follows the bow.
+  const tail=group(body,.188,-.72,-.29);
+  oval(tail,orange,.295,.155,0,.248,.439,.231,'soft',1,-.34).rotation.z=-.83;
+  const tip=group(tail,.49,.38,0);
+  oval(tip,'#ff9131',.016,.062,.023,.231,.313,.231,'soft',1,.16);
+  oval(tip,cream,.027,.28,0,.172,.32,.188,'soft',.98,.66).rotation.z=.31;
+  return {head,lashes,turn:-.19,move({t,phase,act}){
+    const bow=act*(.7-.3*cos(phase*PI*2));
+    bell.position.set(0,-.415-bow*.149,.426-bow*.239);
+    head.rotation.x+=bow*.637;
+    head.position.y=.076-bow*.116;
+    head.position.z=.005+bow*.243;
+    tail.rotation.z=.16*sin(t*2.3)+act*.32*sin(phase*PI*7);
+    tip.rotation.z=.17*cos(t*2.3)+act*.24*cos(phase*PI*7);
+    ears.forEach((e,i)=>e.rotation.z=-sides[i]*(.29+.065*sin(t*3.2+i)+bow*.19));
+    body.rotation.y+=.19*act*sin(phase*PI*2);
+  }};
 }
+
+function bird(body){
+  const head=group(body,0,-.095,0);
+  const wool='#326cc9', snow='#fffdf3', plum='#352035';
+  oval(head,snow,0,0,0,.687,.713,.595,'soft',.94,.093);
+  const lashes=eyes(head,.247,.145,.551,.068,.034,.515,ink);
+  oval(head,'#311e2d',0,.072,.593,.084,.05,.086,'satin',.93,-.28);
+  const wings=[];
+  for(const s of sides){
+    const wing=group(head,s*.527,-.129,.01);
+    oval(wing,plum,0,-.229,0,.155,.376,.196,'soft',.98,-.48);
+    oval(wing,'#965238',s*.067,-.137,.073,.094,.244,.119,'soft',1,-.45);
+    oval(wing,ivory,s*.037,-.163,.184,.029,.135,.034,'soft',.99,-.53);
+    wings.push(wing);
+    oval(body,plum,s*.139,-.774,.111,.107,.071,.143,'satin',.84).rotation.y=s*.22;
+  }
+  oval(body,plum,.385,-.528,-.52,.111,.542,.092,'soft',.89).rotation.z=1.22;
+  const wrap=group(head,0,-.19,.006);
+  wrap.rotation.z=.08;
+  oval(wrap,wool,0,0,0,.714,.145,.625,'soft',.75);
+  oval(wrap,'#729de2',0,.069,0,.712,.076,.622,'soft',.86);
+  const scarf=group(wrap,.426,0,.42);
+  oval(scarf,wool,0,-.234,0,.114,.285,.086,'soft',.58);
+  oval(scarf,'#fffcdd',0,-.398,0,.116,.027,.086,'soft',.7);
+  for(let i=-1;i<=1;i++) oval(scarf,wool,i*.069,-.536,0,.031,.055,.045);
+  star(wrap,.379,0,.563,.135).rotation.y=.38;
+  const cap=group(head,-.125,.516,-.039);
+  oval(cap,wool,0,.095,0,.508,.354,.495,'soft',.93,.18);
+  oval(cap,'#779fed',0,.045,0,.557,.122,.538,'soft',.78);
+  for(let j=-8;j<=8;j++){
+    const a=j*.173;
+    oval(cap,'#95baff',.552*sin(a),.05,.534*cos(a),.022,.078,.019,'soft',.82).rotation.y=a;
+  }
+  const pom=group(cap,.045,.38,.083);
+  oval(pom,snow,0,.075,0,.149);
+  return {head,lashes,turn:-.14,move({t,phase,act}){
+    const beat=sin(phase*PI*12);
+    body.position.y+=.044*sin(3.76*t)+act*(.091-.04*beat);
+    body.rotation.z+=act*.15*sin(phase*PI*4);
+    for(const i of [0,1]) wings[i].rotation.z=sides[i]*(.47+.22*cos(t*4.4)+act*(1.04+.74*beat));
+    scarf.rotation.z=.41+.139*sin(t*3.76)+act*(.52+.18*sin(phase*PI*8));
+    cap.rotation.z=.228+.04*sin(t*3.76-.7);
+    pom.rotation.z=.11*sin(t*3.76-.92)+act*.46*sin(phase*PI*8);
+  }};
+}
+
+function jelly(body){
+  const head=group(body,0,.21,0);
+  const tendrils=[];
+  for(let i=-2;i<=2;i++){
+    const strand=group(head,i*.228,-.232,.04+.21*cos(i*1.3));
+    const len=.84-Math.abs(i)*.121;
+    const color=i%2===0?'#25bee2':'#9581ef';
+    const points=Array.from({length:8},(_,j)=>{
+      const a=i*.85+j*.82;
+      return [.063*sin(a),-len*j/7,.09*cos(a)];
+    });
+    cord(strand,color,points,.054,'glass');
+    oval(strand,'#65dde9',...points[7],.082,.093,.082,'glass');
+    tendrils.push(strand);
+  }
+  const dome=oval(head,'#53bbe7',0,.136,0,.748,.56,.67,'glass',.87,.245);
+  oval(head,'#6c67cc',0,-.194,0,.738,.16,.649,'glass',.82);
+  const frill=group(head,0,-.222,0);
+  for(let i=0;i<14;i++){
+    const a=PI*i/7;
+    oval(frill,i%2===0?'#77e8f3':'#8fd8fd',.61*sin(a),0,.54*cos(a),.176,.127,.144,'glass').rotation.y=a;
+  }
+  const lashes=eyes(head,.266,.045,.656,.084,-.053,.608,'#172854');
+  cord(head,'#30305a',[[-.067,-.017,.683],[0,-.053,.687],[.067,-.017,.683]],.017);
+  star(head,.471,.374,.382,.149,'#fff1ae').rotation.set(-.48,.59,.34);
+  for(const [x,y,z,r] of [[-.29,.491,.458,.067],[-.408,.409,.445,.032],[-.185,.532,.45,.033]]){
+    oval(head,'#f3ffff',x,y,z,r,r*1.22,r*.59,'light').rotation.z=-.9;
+  }
+  const sparks=Array.from({length:8},(_,i)=>oval(body,i%2?'#7cfaff':'#a185ff',0,0,0,.04,.04,.04,'glass'));
+  return {head,lashes,turn:-.08,move({t,phase,act}){
+    const a=t*2.58+act*sin(phase*PI*6);
+    const pulse=sin(a);
+    dome.userData.glow=act*(.53+.47*sin(phase*PI*6));
+    body.position.y+=.105*pulse;
+    body.rotation.z+=.091*sin(t*1.64);
+    head.scale.set(1+.049*cos(a),1-.064*cos(a),1);
+    frill.rotation.y=t*.41;
+    tendrils.forEach((strand,i)=>{
+      strand.rotation.set(.25*cos(a+i),.71*sin(a+i*.69),.175*sin(a+.62*i)+act*.12*(i-2));
+    });
+    sparks.forEach((s,i)=>{
+      const u=(t*.32+i*.386)%1, theta=i*2.4+t*.34;
+      const r=.76+.246*u;
+      s.position.set(cos(theta)*r,sin(theta)*r,.17*sin(theta*3));
+      s.scale.setScalar((.035+.078*act)*sin(PI*u));
+    });
+  }};
+}
+
+function cat(body){
+  const shell='#312858', steel='#6662a6', led='#06f9f9', pink='#ff248f';
+  const head=group(body,0,.128,.024), ears=[], lashes=[], feet=[];
+  const tail=group(body,.143,-.701,-.12);
+  cord(tail,steel,[[0,0,0],[.496,.011,0],[.648,.177,0],[.644,.439,0],[.755,.54,0]],.062,'metal');
+  oval(tail,pink,.747,.561,0,.1,.094,.094,'light');
+  oval(body,steel,0,-.526,0,.377,.371,.333,'metal',.79);
+  oval(body,shell,0,-.565,.18,.317,.269,.221,'satin',.7);
+  hoop(body,pink,0,-.371,0,.343,.039,'light',true);
+  oval(body,led,0,-.514,.408,.069,.069,.034,'light',.51).rotation.z=.79;
+  for(const s of sides){
+    const ear=group(head,.422*s,.35,-.157);
+    oval(ear,shell,0,.185,0,.226,.314,.152,'satin',.66,.644);
+    oval(ear,led,0,.183,.061,.191,.278,.135,'light',.71,.677);
+    oval(ear,pink,0,.19,.11,.138,.219,.112,'satin',.68,.667);
+    ears.push(ear);
+    const phone=group(head,.65*s,.024,.012);
+    oval(phone,steel,0,0,0,.154,.27,.265,'metal',.69);
+    oval(phone,pink,.068*s,0,0,.106,.245,.232,'light',.68);
+    oval(phone,shell,.119*s,0,0,.091,.192,.191,'satin',.74);
+    const leg=group(body,s*.205,-.617,.15);
+    oval(leg,steel,0,-.115,0,.141,.208,.155,'metal',.72);
+    oval(leg,led,0,-.18,0,.14,.064,.163,'light',.61);
+    oval(leg,shell,0,-.253,.057,.171,.126,.211,'satin',.68);
+    feet.push(leg);
+  }
+  oval(head,shell,0,0,0,.701,.509,.494,'satin',.73);
+  oval(head,'#8c80cb',0,-.019,.212,.64,.422,.37,'metal',.78);
+  oval(head,'#0d1030',0,-.026,.266,.586,.367,.367,'satin',.77);
+  for(const s of sides){
+    const eye=group(head,s*.246,.008,.621);
+    eye.rotation.y=s*.24;
+    oval(eye,'#157daa',0,0,0,.088,.146,.038,'satin',.64);
+    oval(eye,led,0,0,.018,.066,.127,.031,'light',.71);
+    lashes.push(eye);
+    for(let i=0;i<2;i++){
+      oval(head,pink,s*(.35+i*.068),-.132,.573-i*.029,.015,.044,.014,'light',.8).rotation.z=-.49;
+    }
+    cord(head,led,[[0,-.083,.642],[s*.062,-.125,.634],[s*.117,-.088,.636]],.013,'light');
+  }
+  const scan=group(head,0,0,.646);
+  const beam=oval(scan,led,0,0,0,.506,.014,.012,'light',.68);
+  return {head,lashes,turn:-.146,move({t,phase,act}){
+    const turn=act*sin(phase*PI*3);
+    head.rotation.y+=turn*.554;
+    head.rotation.z+=.089*sin(t*2.09);
+    tail.rotation.z=.149*sin(t*3.35)+.103*turn;
+    tail.rotation.x=.515*sin(t*3.35+.6);
+    scan.position.y=.274*sin(phase*PI*6);
+    beam.visible=act>.24;
+    beam.scale.x=.426*act;
+    for(const i of [0,1]){
+      ears[i].rotation.z=-sides[i]*(.29+.074*sin(t*2.6+i)+.186*turn);
+      feet[i].rotation.x=-Math.max(0,sides[i]*sin(phase*PI*4))*.76*act;
+    }
+  }};
+}
+
+const actors={spring:rabbit,summer:penguin,autumn:fox,winter:bird,skeleton:jelly,cyberpunk:cat};
+
+function createCompanion(key){
+  const root=group(),body=group(root);
+  const {head,lashes,turn,move}=actors[key](body);
+  const home=head.position.clone();
+  return {root,pose({time=0,age=0,action='idle',still=false,blink=0,lookX=0,lookY=0}){
+    const t=still?0:time;
+    const duration=actionDuration[action];
+    const phase=still||!duration?0:Math.min(1,age/duration);
+    const act=sin(PI*phase)**2;
+    const cheer=action==='celebrate'?act:0;
+    root.scale.setScalar(1-.066*cheer);
+    const nod=action==='encourage'?act:0;
+    body.position.y=-.036+.012*sin(t*3.2)+cheer*.038;
+    body.rotation.set(0,turn+.078*sin(t*1.93),.026*sin(t*2.3)+cheer*.19*sin(phase*PI*4));
+    body.scale.y=1+.018*sin(t*3.2);
+    head.position.copy(home);
+    head.rotation.set(.031*sin(t*2.3)+nod*.23*(.6-.4*cos(phase*PI*6)),.047*sin(t*1.6),.047*cos(t*1.91));
+    if(!still){
+      head.rotation.y+=lookX*.19;
+      head.rotation.x+=lookY*.132;
+    }
+    for(const lid of lashes) lid.scale.y=still?1:Math.max(.09,1-blink);
+    move({t,phase,act});
+  }};
+}
+
+export { createCompanion };

@@ -28,7 +28,17 @@ function mascotMotionHarness(extra = {}) {
   const hosts = [0, 1].map(() => ({
     dispatchEvent(event) { events.push({ host: this, event }); return true; }
   }));
-  const functions = ["getMascotImageSrc", "playMascotMotion", "showCelebration", "closeCelebration", "openMascotHelp"]
+  const images = [0, 1].map(() => {
+    const parent = { classList: { remove() {} } };
+    return {
+      _src: "./assets/buddy-winter.png", hidden: true, reloads: 0,
+      getAttribute(name) { return name === "src" ? this._src : null; },
+      set src(value) { this._src = value; this.reloads++; },
+      get src() { return this._src; },
+      closest() { return parent; }
+    };
+  });
+  const functions = ["getMascotImageSrc", "setMascotImage", "playMascotMotion", "showCelebration", "closeCelebration", "openMascotHelp"]
     .filter(name => appSource.includes(`function ${name}(`))
     .map(name => extractFunction(appSource, name));
   const context = {
@@ -37,9 +47,11 @@ function mascotMotionHarness(extra = {}) {
     events,
     CustomEvent: class CustomEvent { constructor(type, options) { this.type = type; this.bubbles = false; Object.assign(this, options); } },
     document: {
+      documentElement: { dataset: { outfit: "winter" } },
       querySelectorAll(selector) {
-        assert.equal(selector, "[data-mascot-motion]");
-        return hosts;
+        if (selector === "[data-mascot-motion]") return hosts;
+        if (selector === ".mascot img, .celebration-character") return images;
+        assert.fail(`Unexpected mascot selector: ${selector}`);
       },
       body: { classList: { add() {}, remove() {} } }
     },
@@ -49,19 +61,44 @@ function mascotMotionHarness(extra = {}) {
   };
   vm.createContext(context);
   vm.runInContext(`${extractMascotDefault().declaration}\n${functions.join("\n")}`, context);
-  return { context, hosts, events };
+  return { context, hosts, events, images };
 }
 
-test("all seasons and celebration moods retain the approved 2.5D artwork", () => {
-  const { context } = mascotMotionHarness();
-  const expected = extractMascotDefault().source;
-  for (const mood of ["normal", "angry", "celebrate", "encourage", "unknown"]) {
-    assert.equal(context.getMascotImageSrc(mood), expected);
+test("all celebration moods keep the active theme-specific character artwork", () => {
+  const { context } = mascotMotionHarness({
+    document: {
+      documentElement: { dataset: { outfit: "winter" } },
+      querySelectorAll() { return []; },
+      body: { classList: { add() {}, remove() {} } }
+    }
+  });
+  for (const outfit of ["spring", "summer", "autumn", "winter", "skeleton", "cyberpunk", "unsafe", undefined]) {
+    context.document.documentElement.dataset.outfit = outfit;
+    const expected = outfit && ["spring", "summer", "autumn", "winter", "skeleton", "cyberpunk"].includes(outfit)
+      ? `./assets/buddy-${outfit}.png`
+      : extractMascotDefault().source;
+    for (const mood of ["normal", "angry", "celebrate", "encourage", "unknown"]) {
+      assert.equal(context.getMascotImageSrc(mood), expected, `mood ${mood} keeps ${expected}`);
+    }
   }
-  const artwork = path.resolve(root, expected);
-  const image = fs.readFileSync(artwork);
-  assert.deepEqual([...image.subarray(0, 8)], [137, 80, 78, 71, 13, 10, 26, 10], "the default art must be a PNG");
-  assert.ok(image.readUInt32BE(16) > 0 && image.readUInt32BE(20) > 0, "the default PNG must have valid dimensions");
+});
+
+test("theme changes update both portraits and repeated gestures do not reload artwork", () => {
+  const { context, images } = mascotMotionHarness();
+  context.setMascotImage("angry");
+  for (const image of images) {
+    assert.equal(image.src, "./assets/buddy-winter.png");
+    assert.equal(image.reloads, 0);
+    assert.equal(image.hidden, false);
+  }
+  context.document.documentElement.dataset.outfit = "cyberpunk";
+  context.setMascotImage("celebrate");
+  for (const image of images) {
+    assert.equal(image.src, "./assets/buddy-cyberpunk.png");
+    assert.equal(image.reloads, 1);
+  }
+  context.setMascotImage("encourage");
+  for (const image of images) assert.equal(image.reloads, 1);
 });
 
 test("mascot motion dispatch reaches both app hosts for each supported gesture", () => {
@@ -207,16 +244,48 @@ test("service-worker install precaches every new mascot module, renderer depende
   await install;
 
   for (const asset of [
-    "./assets/mascot-2-5d.png",
     "./mascot-motion.js",
+    "./mascot-studio.js",
+    "./mascot-worker.js",
+    "./mascot-catalog.js",
     "./mascot-rig.js",
-    "./mascot-blink.js",
-    "./assets/mascot-blink-closed.png",
     "./mascot-wardrobe.js",
+    "./mascot-blink.js",
+    "./vendor/three.module.min.js",
+    ...["spring", "summer", "autumn", "winter", "skeleton", "cyberpunk"].map(key => `./assets/buddy-${key}.png`),
     "./clockwork.css",
     "./atmosphere.css"
   ]) {
     assert.ok(precached.includes(asset), `${asset} must be available offline`);
     assert.ok(fs.existsSync(path.join(root, asset.slice(2))), `${asset} must exist at deploy time`);
+  }
+});
+
+test("all six gestures move the model, stay in frame and settle back into the same pose", async () => {
+  const { createStudio } = await import("../mascot-studio.js");
+  const { companions, actionDuration } = await import("../mascot-catalog.js");
+  const size = 100;
+  for (const key of Object.keys(companions)) {
+    const studio = createStudio(key, size);
+    const rest = studio.render({ still: true });
+    const idle = studio.render({ time: 1.26 });
+    const signature = studio.render({ time: 1.26, age: 1.26, action: "signature" });
+    let changed = 0;
+    for (let i = 0; i < idle.length; i += 4) {
+      if (Math.abs(idle[i] - signature[i]) > 10 || idle[i + 3] !== signature[i + 3]) changed++;
+    }
+    assert.ok(changed > 100, `${key} has an active gesture at the same point in its idle cycle`);
+    for (const [action, duration] of Object.entries(actionDuration)) {
+      for (const step of [0.25, 0.5, 0.75]) {
+        const t = duration * step;
+        const frame = studio.render({ action, age: t, time: t, lookX: step < 0.5 ? 1 : -1, lookY: 1 });
+        for (let i = 0; i < size; i++) {
+          const top = frame[i * 4 + 3], bottom = frame[frame.length - i * 4 - 1];
+          const left = frame[i * size * 4 + 3], right = frame[(i + 1) * size * 4 - 1];
+          assert.equal(top | bottom | left | right, 0, `${key} ${action} stays in frame`);
+        }
+      }
+    }
+    assert.deepEqual(studio.render({ still: true }), rest, `${key} has no residual rotation or displacement`);
   }
 });

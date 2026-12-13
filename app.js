@@ -66,7 +66,7 @@ const entryMergeFields = [
 const quoteMonthDays = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 const quoteEntries = window.SHUKATSU_DAILY_QUOTES || [];
 const dailyQuotes = buildDailyQuotes();
-const defaultMascotImage = "./assets/mascot-2-5d.png";
+const defaultMascotImage = "./assets/buddy-winter.png";
 
 ensureMascotDom();
 
@@ -6054,17 +6054,20 @@ function handleMascotPointerUp(event) {
   if (mascotState.didDrag) saveMascotPosition();
 }
 
-function setMascotImage(mood = "normal") {
-  const src = getMascotImageSrc(mood);
+function setMascotImage() {
+  const src = getMascotImageSrc();
   document.querySelectorAll(".mascot img, .celebration-character").forEach((image) => {
     image.hidden = false;
-    image.src = src;
+    if (image.getAttribute("src") !== src) image.src = src;
     image.closest(".mascot, .celebration-card")?.classList.remove("image-missing");
   });
 }
 
-function getMascotImageSrc() {
-  return defaultMascotImage;
+function getMascotImageSrc(_mood = "normal") {
+  const key = document.documentElement.dataset.outfit;
+  return ["spring", "summer", "autumn", "winter", "skeleton", "cyberpunk"].includes(key)
+    ? `./assets/buddy-${key}.png`
+    : defaultMascotImage;
 }
 
 function playMascotMotion(action) {

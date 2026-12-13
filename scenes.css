@@ -154,7 +154,14 @@
 .mascot-puppet, .scene-character > img {
   width: 100%; height: 100%; display: block; object-fit: contain; pointer-events: none;
 }
-.mascot-puppet { overflow: visible; filter: var(--mascot-shadow); }
+.mascot-puppet, [data-mascot-motion] > img { position: relative; filter: var(--mascot-shadow); }
+.theme-preview .scene-character::before {
+  content: ""; position: absolute; inset: 86% 18% 0;
+  background: radial-gradient(ellipse closest-side, #1a224942, transparent);
+}
+:root[data-theme="cyberpunk"] .theme-preview .scene-character::before {
+  background: radial-gradient(ellipse closest-side, #52f4ff88, #8348ff42 60%, transparent);
+}
 [data-mascot-motion].has-mascot-motion > img { display: none; }
 .scene-character { display: block; flex: none; pointer-events: none; }
 .mascot { filter: none; }
@@ -206,7 +213,7 @@
   overflow: hidden;
 }
 .theme-preview strong { font-size: 18px; letter-spacing: .025em; }
-.theme-preview .scene-character { position: absolute; right: 0; height: 92%; width: 53%; }
+.theme-preview .scene-character { position: absolute; right: 0; height: 100%; width: 53%; }
 .outfit-preview { display: grid; justify-items: start; gap: 4px; max-width: 50%; }
 #costumeName { font-size: 13px; font-weight: 650; }
 #tryGesture {

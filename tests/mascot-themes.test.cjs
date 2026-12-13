@@ -7,286 +7,228 @@ const test = require("node:test");
 const vm = require("node:vm");
 
 const root = path.join(__dirname, "..");
-const read = name => fs.readFileSync(path.join(root, name), "utf8");
+const keys = ["spring", "summer", "autumn", "winter", "skeleton", "cyberpunk"];
+const catalogModule = import("../mascot-catalog.js");
+const studioModule = import("../mascot-studio.js");
 
-async function importText(source) {
-  return import(`data:text/javascript;base64,${Buffer.from(source).toString("base64")}`);
+async function render(key, options = {}) {
+  const { createStudio } = await studioModule;
+  const size = 96;
+  const studio = createStudio(key, size);
+  const pixels = studio.render({ time: 0, age: 0, action: "idle", blink: 0, lookX: 0, lookY: 0, still: true, ...options });
+  assert.ok(pixels instanceof Uint8ClampedArray, `${key} returns an RGBA pixel buffer`);
+  assert.equal(pixels.length, size * size * 4, `${key} renders a complete ${size}px image`);
+  return pixels;
 }
 
-async function loadWardrobe() {
-  return importText(read("mascot-wardrobe.js"));
+function changedPixels(left, right, threshold = 5) {
+  let changed = 0;
+  for (let i = 0; i < left.length; i += 4) {
+    const largest = Math.max(
+      Math.abs(left[i] - right[i]),
+      Math.abs(left[i + 1] - right[i + 1]),
+      Math.abs(left[i + 2] - right[i + 2]),
+      Math.abs(left[i + 3] - right[i + 3])
+    );
+    if (largest > threshold) changed++;
+  }
+  return changed;
 }
 
-async function loadRig() {
-  const wardrobeModule = `data:text/javascript;base64,${Buffer.from(read("mascot-wardrobe.js")).toString("base64")}`;
-  return importText(read("mascot-rig.js").replace(
-    "'./mascot-wardrobe.js'",
-    JSON.stringify(wardrobeModule)
-  ));
+function visiblePixels(rgba) {
+  let count = 0;
+  for (let i = 3; i < rgba.length; i += 4) if (rgba[i] > 12) count++;
+  return count;
 }
 
-async function loadBlink() {
-  return importText(read("mascot-blink.js"));
-}
+test("季節とテーマに固有の立体キャラクターを描画し、テーマ名と個性を持つ", async () => {
+  const { companions } = await catalogModule;
+  const portraits = new Map();
+  for (const key of keys) {
+    assert.ok(companions[key]?.name, `${key} has a display name`);
+    assert.ok(companions[key]?.verb, `${key} has an identity phrase`);
+    const pixels = await render(key);
+    assert.ok(visiblePixels(pixels) > 300, `${key} renders a visible character with clothing detail`);
+    portraits.set(key, pixels);
+  }
+  for (let a = 0; a < keys.length; a++) {
+    for (let b = a + 1; b < keys.length; b++) {
+      assert.ok(changedPixels(portraits.get(keys[a]), portraits.get(keys[b]), 10) > 100,
+        `${keys[a]} and ${keys[b]} have visibly different characters`);
+    }
+  }
+});
 
-function uniqueId(prefix, svg) {
-  const ids = [...svg.matchAll(/\bid="([^"]+)"/gu)].map(match => match[1]);
-  assert.ok(ids.length > 4, "each portrait includes its own gradients and face clips");
-  assert.equal(new Set(ids).size, ids.length, "IDs inside each SVG are unique");
-  assert.ok(ids.every(id => id.startsWith(prefix + "-")), "all IDs are scoped to this portrait");
-  const idSet = new Set(ids);
-  const uses = [
-    ...[...svg.matchAll(/url\(#([^)]+)\)/gu)].map(match => match[1]),
-    ...[...svg.matchAll(/\bhref="#([^"]+)"/gu)].map(match => match[1])
-  ];
-  assert.ok(uses.length > 5, "the portrait references its gradients, clips, and original artwork");
-  for (const id of uses) assert.ok(idSet.has(id), `SVG reference #${id} resolves inside its portrait`);
-}
+test("通常の静止ポーズは時刻に依存せず同じ画素を返す", async () => {
+  const { createStudio } = await studioModule;
+  for (const key of keys) {
+    const studio = createStudio(key, 96);
+    const first = studio.render({ time: 0, age: 0, action: "idle", blink: 0, lookX: 0, lookY: 0, still: true });
+    const second = studio.render({ time: 3.1, age: 3.1, action: "idle", blink: 0, lookX: 0, lookY: 0, still: true });
+    assert.equal(changedPixels(first, second, 0), 0, `${key} stays still when still=true`);
+  }
+});
 
-function geometrySignature(svg) {
-  return [...svg.matchAll(/<(?:path|circle|ellipse|rect|polygon|polyline)\b[^>]*>/gu)]
-    .map(match => match[0]
-      .replace(/\b(?:fill|stroke|stroke-width|fill-opacity|opacity)="[^"]*"/gu, "")
-      .replace(/\s+/gu, " ").trim())
-    .join("|");
-}
+test("桜うさぎの待機中の動き、まばたき、ジャンプを画素で確認する", async () => {
+  const { createStudio } = await studioModule;
+  const key = "spring";
+  const studio = createStudio(key, 96);
+  const frame = settings => studio.render({ time: 0, age: 2, action: "idle", blink: 0, lookX: 0, lookY: 0, still: false, ...settings });
+  const atRest = frame({ time: 0 });
+  const idleLater = frame({ time: 1.7, age: 3.7 });
+  const blink = frame({ time: 0, blink: 1 });
+  const jump = frame({ time: 0.8, action: "signature" });
+  assert.ok(changedPixels(atRest, idleLater) > 20, "the idle character breathes or shifts over time");
+  assert.ok(changedPixels(atRest, blink) > 0, "blink changes the rendered eyes");
+  assert.ok(changedPixels(atRest, jump) > 30, "the signature greeting moves the character");
+});
 
-function makeJointSvg(markup) {
-  const nodes = [...markup.matchAll(/<[^>]+\bdata-joint="([^"]+)"[^>]*>/gu)].map(match => {
-    const attrs = match[0];
-    const node = {
-      dataset: {
-        joint: match[1],
-        ...(attrs.match(/\bdata-x="([^"]+)"/u) && { x: attrs.match(/\bdata-x="([^"]+)"/u)[1] })
-      },
-      attributes: {},
-      setAttribute(name, value) { this.attributes[name] = String(value); }
+test("4画面でテーマ別ポスターを保ち、モーションの停止・再開と古いフレームを処理する", async () => {
+  const { actionDuration, companions } = await catalogModule;
+  const source = fs.readFileSync(path.join(root, "mascot-motion.js"), "utf8")
+    .replace(/^import .*;\r?\n/gmu, "")
+    .replace("new URL('./mascot-worker.js', import.meta.url)", "{ href: './mascot-worker.js' }");
+  const hosts = ["mascot", "preview", "assistant", "celebration"].map(id => {
+    const image = {
+      src: "./assets/buddy-winter.png",
+      getAttribute(name) { return name === "src" ? this.src : null; },
+      setAttribute(name, value) { if (name === "src") this.src = value; }
     };
-    return node;
+    const canvas = { hidden: true, setAttribute() {}, getContext: () => ({ putImageData() {} }) };
+    const classes = new Set();
+    return {
+      id, image, canvas, dataset: {}, listeners: {},
+      classList: {
+        add(name) { classes.add(name); },
+        remove(name) { classes.delete(name); },
+        contains(name) { return classes.has(name); }
+      },
+      querySelector(selector) { return selector === "img" ? image : null; },
+      prepend(node) { this.canvas = node; },
+      addEventListener(name, handler) { this.listeners[name] = handler; },
+      closest(selector) { return selector === ".celebration-overlay" ? (id === "celebration" ? {} : null) : null; }
+    };
   });
-  return {
-    markup,
-    parentHost: null,
-    nodes,
-    replaceWith(next) {
-      const host = this.parentHost;
-      if (!host) return;
-      const index = host.children.indexOf(this);
-      if (index !== -1) host.children[index] = next;
-      next.parentHost = host;
-      this.parentHost = null;
-    },
-    querySelectorAll(selector) {
-      const joint = selector.match(/data-joint="([^"]+)"/u)?.[1];
-      return joint ? nodes.filter(node => node.dataset.joint === joint) : nodes;
-    }
-  };
-}
-
-const outfitNames = ["spring", "summer", "autumn", "winter", "skeleton", "cyberpunk"];
-const costumeHosts = ["mascot", "themePreview", "assistant", "celebration"];
-
-test("新しい着ぐるみ、動き、背景がオフライン起動前にキャッシュされる", () => {
-  const worker = read("service-worker.js");
-  const assets = [
-    "district-night.webp", "prism-glass.webp", "lakeside.svg",
-    "mascot-2-5d.png", "mascot-blink-closed.png"
-  ];
-  const modules = ["mascot-motion.js", "mascot-rig.js", "mascot-wardrobe.js", "mascot-blink.js"];
-  for (const asset of assets) {
-    assert.ok(fs.existsSync(path.join(root, "assets", asset)), `assets/${asset} exists`);
-    assert.ok(worker.includes(`./assets/${asset}`), `service worker caches assets/${asset}`);
-  }
-  for (const module of modules) {
-    assert.ok(fs.existsSync(path.join(root, module)), `${module} exists`);
-    assert.ok(worker.includes(`./${module}`), `service worker caches ${module}`);
-  }
-});
-
-test("季節4種とテーマ2種は専用名と異なる衣装ジオメトリを持つ", async () => {
-  const wardrobe = await loadWardrobe();
-  const rig = await loadRig();
-  const names = new Set();
-  const geometries = new Set();
-  for (const [index, outfit] of outfitNames.entries()) {
-    const portrait = rig.buildPortrait(outfit, `wardrobe${index}`);
-    assert.equal(wardrobe.wardrobe(outfit).name, portrait.name);
-    assert.ok(portrait.name, `${outfit} has a display name for its design`);
-    names.add(portrait.name);
-    geometries.add(geometrySignature(portrait.svg));
-    if (outfit === "skeleton") assert.match(portrait.svg, /data-joint="wing"/u);
-    if (outfit === "cyberpunk") assert.match(portrait.svg, /data-joint="led"/u);
-  }
-  assert.equal(names.size, outfitNames.length, "every design has its own name");
-  assert.equal(geometries.size, outfitNames.length, "each design changes actual garment outlines");
-});
-
-test("4つの同時表示でもSVGの定義、参照、クリップがインスタンスごとに独立する", async () => {
-  const rig = await loadRig();
-  const html = read("index.html");
-  const dynamicallyCreatedMascot = read("app.js");
-  assert.equal((html.match(/data-mascot-motion\b/gu) || []).length, costumeHosts.length);
-  assert.match(html, /data-mascot-motion[^>]*aria-hidden="true"/u);
-  assert.match(html, /id="costumeName"[^>]*aria-live="polite"/u);
-  assert.match(html, /id="tryGesture"[^>]*>手を振る/u);
-  assert.match(dynamicallyCreatedMascot, /mascot\.setAttribute\("data-mascot-motion", ""\)/u);
-
-  for (const outfit of outfitNames) {
-    const svgs = costumeHosts.map((_, index) => rig.buildPortrait(outfit, `paper${index}`).svg);
-    for (const [index, svg] of svgs.entries()) uniqueId(`paper${index}`, svg);
-    const sharedIds = svgs.map(svg => new Set([...svg.matchAll(/\bid="([^"]+)"/gu)].map(match => match[1])));
-    for (let a = 0; a < sharedIds.length; a += 1) {
-      for (let b = a + 1; b < sharedIds.length; b += 1) {
-        assert.equal([...sharedIds[a]].filter(id => sharedIds[b].has(id)).length, 0,
-          `host ${a} cannot override host ${b}'s SVG paints or clips`);
-      }
-    }
-  }
-});
-
-test("本物のポーズと関節を使い、独立した手振り、まばたき、静止ポーズを確かめる", async () => {
-  const { buildPortrait, gestureAt, bindJoints } = await loadRig();
-  const { blinkAmountAt } = await loadBlink();
-  const svg = makeJointSvg(buildPortrait("skeleton", "rig").svg);
-  const pose = bindJoints(svg);
-  const idle = gestureAt("idle", 0);
-
-  const greeting = gestureAt("greet", 1.25);
-  assert.equal(greeting.finished, false);
-  assert.ok(Math.abs(greeting.wave) > 1);
-  assert.equal(gestureAt("greet", 2.6).finished, true);
-  assert.ok(gestureAt("celebrate", 1.6).leap > .8);
-  assert.ok(gestureAt("encourage", 1.2).tilt > 0);
-  assert.ok(gestureAt("dress", .65).leap > 0);
-
-  const animatedTime = 2.534;
-  pose(animatedTime, idle, 0, 0, 0, false);
-  const livelyLeft = svg.nodes.find(node => node.dataset.joint === "left").attributes.transform;
-  const livelyRight = svg.nodes.find(node => node.dataset.joint === "right").attributes.transform;
-  assert.notEqual(livelyLeft, livelyRight, "the two arm joints move independently");
-  assert.notEqual(livelyLeft, "rotate(0 99 153)", "the idle character occasionally waves by itself");
-  const livelyWing = svg.nodes.filter(node => node.dataset.joint === "wing")
-    .map(node => node.attributes.transform);
-  assert.ok(livelyWing.some(transform => /scale\(1\.11 1\)/u.test(transform)),
-    "prism wings breathe independently of the silhouette");
-
-  pose(animatedTime, idle, .5, 0, 0, false);
-  assert.match(svg.nodes.find(node => node.dataset.joint === "eyes").attributes.transform, /scale\(1 0\.5\)/u);
-  assert.equal(blinkAmountAt(.065), 1, "the closed-eye patch reaches its real blink hold");
-  assert.equal(blinkAmountAt(.205), 0, "the original eyes are restored after the blink");
-
-  pose(animatedTime, idle, 0, 0, 0, true);
-  assert.equal(svg.nodes.find(node => node.dataset.joint === "float").attributes.transform, "translate(0 0)",
-    "paused or reduced motion settles the entire portrait");
-  assert.equal(svg.nodes.find(node => node.dataset.joint === "left").attributes.transform, "rotate(0 99 153)");
-  assert.equal(svg.nodes.find(node => node.dataset.joint === "eyes").attributes.transform, "translate(0 524)scale(1 1) translate(0 -524)");
-});
-
-test("実際のアニメーションを停止し、衣装変更で4つの表示を更新する", async () => {
-  const [{ buildPortrait, gestureAt, bindJoints }, { createBlinkTimeline }] = await Promise.all([
-    loadRig(), importText(read("mascot-blink.js"))
-  ]);
-
-  const hosts = costumeHosts.map((id, index) => ({
-    id, dataset: {}, listeners: {}, children: [], parentDialog: index === 1,
-    classList: { add(name) { (this.names ||= new Set()).add(name); } },
-    addEventListener(name, callback) { this.listeners[name] = callback; },
-    prepend(node) { node.parentHost = this; this.children.unshift(node); },
-    closest(selector) { return selector === "#themeDialog" && this.parentDialog ? dialog : null; }
-  }));
-  const dialog = { open: true, contains(host) { return host.parentDialog; }, addEventListener() {} };
-  const rootElement = { dataset: { outfit: "winter" }, listeners: {}, addEventListener() {} };
-  const docListeners = {};
-  dialog.querySelector = selector => selector === "[data-mascot-motion]" ? hosts[1] : null;
-  const document = {
-    documentElement: rootElement, hidden: false,
-    querySelectorAll(selector) { return selector === "[data-mascot-motion]" ? hosts : []; },
-    querySelector(selector) { return selector === "#themeDialog" ? dialog : selector === "#tryGesture" ? tryGesture : null; },
-    getElementById() { return costumeName; },
-    createElement() {
-      return { content: { firstElementChild: null }, set innerHTML(markup) {
-        this.content.firstElementChild = makeJointSvg(markup);
-      } };
-    },
-    addEventListener(name, callback) { docListeners[name] = callback; }
-  };
-  const costumeName = { textContent: "" };
-  const tryGesture = { hidden: true, addEventListener(name, callback) { this.listeners ||= {}; this.listeners[name] = callback; } };
+  const rootElement = { dataset: { outfit: "spring" }, listeners: {} };
+  const reduced = { matches: false, listeners: {}, addEventListener(name, handler) { this.listeners[name] = handler; } };
   const observers = [];
-  class FakeMutationObserver {
+  class MutationObserver {
     constructor(callback) { this.callback = callback; observers.push(this); }
     observe(target) { this.target = target; }
   }
-  class FakeIntersectionObserver {
-    constructor(callback) { this.callback = callback; this.targets = []; observers.push(this); }
-    observe(target) { this.targets.push(target); }
+  let intersection;
+  class IntersectionObserver {
+    constructor(callback) { this.callback = callback; intersection = this; }
+    observe(target) { this.targets ||= []; this.targets.push(target); }
+    disconnect() {}
   }
-  let scheduledFrame = 0;
-  let canceledFrame = false;
+  const jobs = new Map();
+  const scheduled = new Map();
+  const workerListeners = {};
+  let nextId = 0;
+  const worker = {
+    addEventListener(name, handler) { workerListeners[name] = handler; },
+    postMessage(job) { jobs.set(job.id, job); },
+    terminate() {},
+    reply(id) {
+      const job = jobs.get(id);
+      workerListeners.message({ data: {
+        type: "frame", id, key: job.key, size: job.size,
+        pixels: new Uint8ClampedArray(job.size * job.size * 4)
+      } });
+    }
+  };
+  const preview = { open: false, contains() { return false; } };
+  const elements = { "#themeDialog": preview, "#tryGesture": null, "#costumeName": { textContent: "" } };
+  const documentListeners = {};
+  const document = {
+    documentElement: rootElement, hidden: false,
+    createElement() { return { hidden: true, setAttribute() {}, getContext: () => ({ putImageData() {} }) }; },
+    querySelector(selector) { return elements[selector] || null; },
+    querySelectorAll(selector) { return selector === "[data-mascot-motion]" ? hosts : []; },
+    getElementById(id) { return hosts.find(host => host.id === id) || null; },
+    addEventListener(name, handler) { documentListeners[name] = handler; }
+  };
+  let now = 100;
   const window = {
-    matchMedia() { return { matches: false, addEventListener() {} }; },
+    matchMedia(query) { return query.includes("prefers-reduced-motion") ? reduced : { matches: false }; },
     addEventListener() {},
-    requestAnimationFrame() { scheduledFrame += 1; return scheduledFrame; },
-    cancelAnimationFrame() { canceledFrame = true; }
+    setTimeout(callback) { const id = ++nextId; scheduled.set(id, callback); return id; },
+    clearTimeout(id) { scheduled.delete(id); }
   };
   const context = vm.createContext({
-    window, document, IntersectionObserver: FakeIntersectionObserver,
-    MutationObserver: FakeMutationObserver,
-    requestAnimationFrame: (...args) => window.requestAnimationFrame(...args),
-    cancelAnimationFrame: (...args) => window.cancelAnimationFrame(...args),
-    buildPortrait, gestureAt, bindJoints, createBlinkTimeline, Math, Set, Map,
-    console
+    window, document, Worker: class { constructor() { return worker; } },
+    URL, performance: { now: () => now }, MutationObserver, IntersectionObserver,
+    Uint8ClampedArray,
+    ImageData: class { constructor(data, width, height) { Object.assign(this, { data, width, height }); } },
+    actionDuration, companions,
+    createBlinkTimeline: () => ({ sample: () => 0 }),
+    Object, Math, Map, Set, Infinity
   });
-  const motionSource = read("mascot-motion.js").replace(/^import .*;\r?\n/gmu, "");
-  vm.runInContext(motionSource, context, { filename: "mascot-motion.js" });
+  vm.runInContext(source, context, { filename: "mascot-motion.js" });
+  const flushTimer = () => {
+    const [id, callback] = [...scheduled.entries()].at(-1);
+    assert.ok(callback, "visible characters have a scheduled animation frame");
+    scheduled.delete(id);
+    callback();
+  };
+  const observeVisibility = () => intersection.callback(intersection.targets.map(target => ({ target, isIntersecting: true })));
+  const changeSettings = () => observers.find(observer => observer.target === rootElement).callback();
+  const expectedSources = key => hosts.map(host => host.image.src === `./assets/buddy-${key}.png`);
 
-  const jointObserver = observers.find(observer => observer instanceof FakeIntersectionObserver);
-  jointObserver.callback(jointObserver.targets.map(target => ({ target, isIntersecting: true })));
-  for (const [index, host] of hosts.entries()) {
-    assert.equal(host.children.length, 1, `${host.id} receives one articulated SVG`);
-    assert.equal(host.dataset.costume, "winter");
-    assert.ok(host.dataset.motionState);
-    uniqueId(`paper${index}`, host.children[0].nodes ? readRenderedSvg(host.children[0]) : "");
-  }
-  assert.equal(costumeName.textContent, "雪のケープコート");
-  assert.equal(hosts[1].dataset.motionPlayback, "running");
-  assert.equal(hosts[0].dataset.motionPlayback, "paused", "only the open costume preview animates in its dialog");
-  tryGesture.listeners.click();
-  assert.equal(hosts[1].dataset.motionGesture, "greet", "the preview control starts the real greeting pose");
+  observeVisibility();
+  assert.ok(hosts.every(host => host.dataset.motionPlayback === "running"));
+  flushTimer();
+  const oldSpringJob = [...jobs.values()].at(-1);
+  assert.equal(oldSpringJob.key, "spring");
+  worker.reply(oldSpringJob.id);
+  assert.ok(hosts.every(host => !host.canvas.hidden && host.classList.contains("has-mascot-motion")));
 
-  const pageObserver = observers.find(observer => observer instanceof FakeMutationObserver && observer.target === rootElement);
+  reduced.matches = true;
+  reduced.listeners.change();
+  assert.ok(hosts.every(host => host.dataset.motionPlayback === "paused" && host.canvas.hidden));
+  assert.ok(expectedSources("spring").every(Boolean), "reduced motion shows the current theme poster");
+
+  reduced.matches = false;
+  now += 50;
+  reduced.listeners.change();
+  assert.ok(hosts.every(host => host.dataset.motionPlayback === "running"));
+  flushTimer();
+  const staleSpringJob = [...jobs.values()].at(-1);
+
+  rootElement.dataset.outfit = "cyberpunk";
+  changeSettings();
+  assert.ok(expectedSources("cyberpunk").every(Boolean), "all four hosts switch to the theme's poster");
+  worker.reply(staleSpringJob.id);
+  assert.ok(hosts.every(host => host.canvas.hidden && !host.classList.contains("has-mascot-motion")),
+    "a reply for the previous outfit cannot draw over the new poster");
+
+  now += 50;
+  flushTimer();
+  const neonJob = [...jobs.values()].at(-1);
+  assert.equal(neonJob.key, "cyberpunk");
+  worker.reply(neonJob.id);
+  assert.ok(hosts.every(host => !host.canvas.hidden && host.dataset.costume === "cyberpunk"));
+
   rootElement.dataset.motion = "off";
-  pageObserver.callback();
-  for (const host of hosts) {
-    assert.equal(host.dataset.motionPlayback, "paused", "all four animated displays pause together");
-    assert.equal(host.dataset.motionState, "reduced");
-  }
-  assert.equal(canceledFrame, true, "pausing cancels the pending animation frame");
-
-  canceledFrame = false;
+  changeSettings();
+  assert.ok(hosts.every(host => host.dataset.motionPlayback === "paused" && host.canvas.hidden));
+  assert.ok(expectedSources("cyberpunk").every(Boolean));
   delete rootElement.dataset.motion;
-  pageObserver.callback();
-  assert.equal(hosts[1].dataset.motionPlayback, "running", "resuming starts the visible costume preview again");
-  assert.equal(canceledFrame, false);
-
-  dialog.open = false;
-  const dialogObserver = observers.find(observer => observer instanceof FakeMutationObserver && observer.target === dialog);
-  dialogObserver.callback();
-  for (const host of hosts) assert.equal(host.dataset.motionPlayback, "running");
-  document.hidden = true;
-  docListeners.visibilitychange();
-  for (const host of hosts) assert.equal(host.dataset.motionPlayback, "paused", "hidden browser tabs release the animation loop");
-
-  rootElement.dataset.outfit = "skeleton";
-  pageObserver.callback();
-  for (const host of hosts) {
-    assert.equal(host.dataset.costume, "skeleton");
-    assert.ok(host.children[0].nodes.some(node => node.dataset.joint === "wing"));
-  }
+  changeSettings();
+  assert.ok(hosts.every(host => host.dataset.motionPlayback === "running"),
+    "removing the motion-off setting resumes visible characters");
 });
 
-function readRenderedSvg(svg) {
-  // The mock retains all original IDs on the parsed joint nodes. For the
-  // instance-isolation test, compare the generated markup kept with the mock.
-  return svg.markup || "";
-}
+test("production asset cache includes the motion renderer and each theme-specific character", () => {
+  const worker = fs.readFileSync(path.join(root, "service-worker.js"), "utf8");
+  for (const module of ["mascot-motion.js", "mascot-worker.js", "mascot-rig.js", "mascot-studio.js", "mascot-catalog.js", "vendor/three.module.min.js"]) {
+    assert.ok(fs.existsSync(path.join(root, module)), `${module} exists`);
+    assert.ok(worker.includes(`./${module}`), `${module} is available offline`);
+  }
+  for (const key of keys) {
+    const file = `assets/buddy-${key}.png`;
+    assert.ok(fs.existsSync(path.join(root, file)), `${file} exists`);
+    assert.ok(worker.includes(`./${file}`), `${file} is available offline`);
+  }
+});

@@ -90,15 +90,15 @@
     <dialog class="theme-dialog" id="themeDialog" aria-labelledby="themeTitle" aria-describedby="themeHint">
       <form id="themeForm">
         <h2 id="themeTitle">配色を選ぶ</h2>
-        <p id="themeHint">背景と衣装を試せます。設定はこのブラウザーに保存されます。</p>
+        <p id="themeHint">背景とキャラクターを試せます。設定はこのブラウザーに保存されます。</p>
         <div class="theme-preview scene">
           <span class="weather" aria-hidden="true"></span>
           <div class="outfit-preview">
             <strong id="themePreviewName"></strong>
             <span id="costumeName" aria-live="polite"></span>
-            <button id="tryGesture" type="button" hidden>手を振る</button>
+            <button id="tryGesture" type="button" hidden>動きを見る</button>
           </div>
-          <span class="scene-character" data-mascot-motion aria-hidden="true"><img src="./assets/mascot-2-5d.png" alt="" draggable="false" /></span>
+          <span class="scene-character" data-mascot-motion aria-hidden="true"><img alt="" decoding="async" draggable="false" /><noscript><img src="./assets/buddy-winter.png" alt="" /></noscript></span>
         </div>
         <div class="theme-options" role="radiogroup" aria-labelledby="themeTitle">
           <label class="theme-option">
@@ -645,7 +645,7 @@
     <section class="mascot-help-panel" id="mascotHelpPanel" hidden role="dialog" aria-labelledby="mascotHelpTitle">
       <div class="mascot-help-heading scene">
         <span class="weather" aria-hidden="true"></span>
-        <span class="scene-character" data-mascot-motion aria-hidden="true"><img src="./assets/mascot-2-5d.png" alt="" draggable="false" /></span>
+        <span class="scene-character" data-mascot-motion aria-hidden="true"><img alt="" decoding="async" draggable="false" /><noscript><img src="./assets/buddy-winter.png" alt="" /></noscript></span>
         <div>
           <p class="eyebrow">AI CHAT</p>
           <h2 id="mascotHelpTitle">AIに相談</h2>
@@ -715,7 +715,8 @@
     <div class="toast" id="toast" role="status" hidden></div>
     <button class="mascot" id="mascot" type="button" data-mascot-motion aria-label="AIに相談する" aria-controls="mascotHelpPanel" aria-expanded="false">
       <span class="mascot-fallback" aria-hidden="true">祝</span>
-      <img src="./assets/mascot-2-5d.png" alt="" decoding="async" draggable="false" />
+      <img alt="" decoding="async" draggable="false" />
+      <noscript><img src="./assets/buddy-winter.png" alt="" /></noscript>
       <span class="mascot-bubble" id="mascotBubble">今日もいける！</span>
       <span class="mascot-caption" aria-hidden="true">✦ AIに相談</span>
     </button>
@@ -725,7 +726,8 @@
       <section class="celebration-card" role="dialog" aria-modal="true" aria-labelledby="celebrationTitle">
         <span class="celebration-character-fallback" aria-hidden="true">祝</span>
         <div class="celebration-art" data-mascot-motion aria-hidden="true">
-          <img class="celebration-character" src="./assets/mascot-2-5d.png" alt="" decoding="async" draggable="false" />
+          <img class="celebration-character" alt="" decoding="async" draggable="false" />
+          <noscript><img src="./assets/buddy-winter.png" alt="" /></noscript>
         </div>
         <p class="eyebrow" id="celebrationEyebrow">Congratulations</p>
         <h2 id="celebrationTitle">おめでとう！</h2>

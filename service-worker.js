@@ -1,4 +1,4 @@
-const cacheName = "shukatsu-tracker-v84";
+const cacheName = "shukatsu-tracker-v85";
 const assets = [
   "./",
   "./index.html",
@@ -25,13 +25,21 @@ const assets = [
   "./AI_SETUP.md",
   "./app.js",
   "./mascot-motion.js",
+  "./mascot-studio.js",
+  "./mascot-worker.js",
+  "./mascot-catalog.js",
   "./mascot-rig.js",
   "./mascot-wardrobe.js",
   "./mascot-blink.js",
   "./manifest.json",
   "./icon.svg",
-  "./assets/mascot-2-5d.png",
-  "./assets/mascot-blink-closed.png"
+  "./vendor/three.module.min.js",
+  "./assets/buddy-spring.png",
+  "./assets/buddy-summer.png",
+  "./assets/buddy-autumn.png",
+  "./assets/buddy-winter.png",
+  "./assets/buddy-skeleton.png",
+  "./assets/buddy-cyberpunk.png"
 ];
 
 self.addEventListener("install", (event) => {

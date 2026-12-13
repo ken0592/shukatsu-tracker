@@ -16,13 +16,15 @@ const sequence = values => {
   return random;
 };
 
-test('closed-eye companion shares the source canvas so eye patches stay aligned', async () => {
+test('each theme-specific character has a valid PNG image', async () => {
   const assets = path.resolve(__dirname, '..', 'assets');
-  const [open, closed] = await Promise.all(['mascot-2-5d.png', 'mascot-blink-closed.png']
+  const names = ['spring', 'summer', 'autumn', 'winter', 'skeleton', 'cyberpunk'].map(key => `buddy-${key}.png`);
+  const images = await Promise.all(names
     .map(name => readFile(path.join(assets, name))));
-  assert.deepEqual([...closed.subarray(0, 8)], [137, 80, 78, 71, 13, 10, 26, 10]);
-  assert.equal(closed.readUInt32BE(16), open.readUInt32BE(16));
-  assert.equal(closed.readUInt32BE(20), open.readUInt32BE(20));
+  for (const [index, image] of images.entries()) {
+    assert.deepEqual([...image.subarray(0, 8)], [137, 80, 78, 71, 13, 10, 26, 10], names[index]);
+    assert.ok(image.readUInt32BE(16) > 0 && image.readUInt32BE(20) > 0, `${names[index]} has valid dimensions`);
+  }
 });
 
 test('blink shape eases closed, holds briefly, and returns open', async () => {
