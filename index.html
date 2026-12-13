@@ -21,6 +21,13 @@
         </svg>
         <h1>就活管理</h1>
         <span class="sync-pill" id="syncStatus" role="status">読み込み中</span>
+        <button type="button" class="theme-button" id="openThemeButton" aria-label="配色を選ぶ" aria-haspopup="dialog" aria-controls="themeDialog">
+          <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12 3a9 9 0 1 0 0 18h.6a1.8 1.8 0 0 0 1.3-3.1 2.2 2.2 0 0 1 1.6-3.8h2A3.5 3.5 0 0 0 21 10.6C21 6.5 16.7 3 12 3Z"/>
+            <g fill="currentColor" stroke="none"><circle cx="7.4" cy="12.4" r="1.45"/><circle cx="9.5" cy="7.9" r="1.45"/><circle cx="14.4" cy="7.6" r="1.45"/></g>
+          </svg>
+          <span>配色</span>
+        </button>
       </div>
       <div class="header-actions">
         <div class="header-account" id="accountPanel" role="group" aria-label="ログイン情報" hidden>
@@ -53,6 +60,44 @@
         </details>
       </div>
     </header>
+
+    <dialog class="theme-dialog" id="themeDialog" aria-labelledby="themeTitle" aria-describedby="themeHint">
+      <form id="themeForm">
+        <h2 id="themeTitle">配色を選ぶ</h2>
+        <p id="themeHint">選ぶと画面全体で試せます。設定はこのブラウザーに保存されます。</p>
+        <fieldset class="theme-options" aria-labelledby="themeTitle">
+          <label class="theme-option">
+            <span class="theme-sample" data-sample="seasonal" aria-hidden="true"></span>
+            <span>季節に合わせる<small id="seasonDescription">季節ごとに自動で切り替え</small></span>
+            <input type="radio" name="theme" value="seasonal" checked />
+          </label>
+          <label class="theme-option">
+            <span class="theme-sample" data-sample="teal" aria-hidden="true"></span>
+            <span>青緑とアイボリー<small>深い青緑と温かい白</small></span>
+            <input type="radio" name="theme" value="teal" />
+          </label>
+          <label class="theme-option">
+            <span class="theme-sample" data-sample="lavender" aria-hidden="true"></span>
+            <span>ラベンダー<small>淡い紫とクリアな白</small></span>
+            <input type="radio" name="theme" value="lavender" />
+          </label>
+          <label class="theme-option">
+            <span class="theme-sample" data-sample="terracotta" aria-hidden="true"></span>
+            <span>テラコッタ<small>赤茶とサンドベージュ</small></span>
+            <input type="radio" name="theme" value="terracotta" />
+          </label>
+          <label class="theme-option">
+            <span class="theme-sample" data-sample="midnight" aria-hidden="true"></span>
+            <span>ミッドナイト<small>チャコールとブルーのダークモード</small></span>
+            <input type="radio" name="theme" value="midnight" />
+          </label>
+        </fieldset>
+        <div class="theme-actions">
+          <button class="secondary-button" id="cancelThemeButton" type="button">キャンセル</button>
+          <button class="primary-button" type="submit">この配色を使う</button>
+        </div>
+      </form>
+    </dialog>
 
     <main class="app-shell">
       <p class="local-panel" id="syncNotice" role="status" hidden></p>
