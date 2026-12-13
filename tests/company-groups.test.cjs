@@ -5,6 +5,7 @@ const vm = require("node:vm");
 const model = require("../company-groups.js");
 const source = fs.readFileSync(require.resolve("../app.js"), "utf8");
 const entry = (id, trackType = "インターン", extra = {}) => ({ id, companyName: "A社", trackType, memo: "残すメモ", esItems: [{ answer: "元のES" }], status: "一次面接", updatedAt: "old", ...extra });
+const result = (rows) => model.resultSummary(rows);
 function load(context, names) {
   vm.createContext(context);
   for (const name of names) {
@@ -105,4 +106,51 @@ test("枝の切り替えでは未保存の変更を先に保存し、失敗時�
   context.els.detailMemoInput.value = "before";
   await context.prepareBranchNavigation();
   assert.equal(closed, 1);
+});
+
+test("本選考と早期選考の内定を優先し、他の終了結果があれば一部選考の内定と表示する", () => {
+  assert.deepEqual(result([entry("a", "本選考", { status: "内定" })]), { kind: "offer", label: "内定" });
+  assert.deepEqual(result([
+    entry("a", "本選考", { status: "採用" }),
+    entry("b", "早期選考", { status: "落選" }),
+    entry("c", "冬インターン", { status: "参加済み" })
+  ]), { kind: "offer", label: "内定あり" });
+  assert.deepEqual(result([entry("a", "早期選考", { status: "採用" })]), { kind: "offer", label: "内定" });
+  assert.equal(result([entry("a", "冬インターン", { status: "採用" })]).kind, "internship-success");
+  assert.equal(result([entry("a", "冬インターン", { status: "内定" })]).label, "インターン合格");
+  assert.equal(result([entry("a", "本選考", { status: "採用" }), entry("b", "冬インターン", { status: "不採用" })]).label, "内定あり");
+});
+
+test("インターンの通過と参加決定は就職の内定と区別する", () => {
+  for (const status of ["インターン選考通過", "インターン参加決定", "参加済み"]) {
+    assert.deepEqual(result([entry("i", "夏インターン", { status })]), { kind: "internship-success", label: "インターン合格" });
+  }
+  assert.equal(result([entry("i", "秋インターン", { status: "選考通過" })]), null);
+  assert.equal(result([entry("i", "本選考", { status: "選考通過" })]), null);
+});
+
+test("不採用と落選は継続中の選考を隠さず一社全体の不採用とも表示しない", () => {
+  assert.deepEqual(result([entry("a", "本選考", { status: "落選" })]), { kind: "rejected", label: "不採用" });
+  assert.deepEqual(result([
+    entry("a", "本選考", { status: "不採用" }),
+    entry("b", "早期選考", { status: "一次面接" })
+  ]), { kind: "mixed", label: "一部不採用" });
+  assert.deepEqual(result([
+    entry("a", "本選考", { status: "落選" }),
+    entry("b", "夏インターン", { status: "インターン参加決定" })
+  ]), { kind: "mixed", label: "合格・不採用あり" });
+});
+
+test("辞退を不採用と分け、混在時は内定や成功を誤表示しない", () => {
+  assert.deepEqual(result([entry("a", "本選考", { status: "辞退" })]), { kind: "withdrawn", label: "辞退" });
+  assert.deepEqual(result([
+    entry("a", "本選考", { status: "辞退" }),
+    entry("b", "冬インターン", { status: "一次面接" })
+  ]), { kind: "withdrawn", label: "辞退あり" });
+  assert.deepEqual(result([
+    entry("a", "本選考", { status: "辞退" }),
+    entry("b", "早期選考", { status: "落選" })
+  ]), { kind: "mixed", label: "不採用・辞退" });
+  assert.equal(result([entry("a", "本選考", { status: "選考中" })]), null);
+  assert.equal(result([entry("a", "本選考", { status: "落選", deletedAt: "today" })]), null);
 });

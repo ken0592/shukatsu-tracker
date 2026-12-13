@@ -13,6 +13,7 @@
     <link rel="stylesheet" href="./clockwork.css" />
     <link rel="stylesheet" href="./atmosphere.css" />
     <link rel="stylesheet" href="./storybook.css" />
+    <link rel="stylesheet" href="./company-cards.css" />
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.110.8/dist/umd/supabase.min.js" crossorigin="anonymous"></script>
     <script src="./config.js"></script>
   </head>
@@ -110,12 +111,12 @@
           </label>
           <label class="theme-option">
             <span class="theme-sample" data-sample="skeleton" aria-hidden="true"></span>
-            <span>スケルトン<small>光と色が透けるガラス調</small></span>
+            <span>スケルトン<small>虹色の縁と水の泡が光るガラス</small></span>
             <input type="radio" name="theme" value="skeleton" />
           </label>
           <label class="theme-option">
             <span class="theme-sample" data-sample="cyberpunk" aria-hidden="true"></span>
-            <span>サイバーパンク<small>夜景に浮かぶシアンとピンク</small></span>
+            <span>サイバーパンク<small>ネオン回路のアクセスパス</small></span>
             <input type="radio" name="theme" value="cyberpunk" />
           </label>
           <label class="theme-option">
@@ -250,6 +251,10 @@
                     <option value="all">すべて</option>
                     <option value="active">進行中すべて</option>
                     <option value="finished">結果済み</option>
+                    <optgroup label="企業ごとの結果">
+                      <option value="offer">内定あり</option>
+                      <option value="rejected">全選考不採用</option>
+                    </optgroup>
                     <option>気になる</option>
                     <option>応募済み</option>
                     <option>選考中</option>
@@ -295,6 +300,7 @@
             <details class="track-guide">
               <summary>選考の増やし方と種類の使い分け</summary>
               <p>企業名の横の「＋」で同じ企業に選考を追加できます。ES・メモ・進捗は選考ごとに残ります。インターン後などの早い本選考は「早期選考」、通常の選考は「本選考」を選びます。</p>
+              <p>本選考・早期選考で「採用」を選ぶと、企業名の下に金色の「内定」が付きます。進捗の「内定あり」「全選考不採用」で企業を絞り込めます。判定にはゴミ箱以外の全選考を使います。</p>
             </details>
           </article>
 

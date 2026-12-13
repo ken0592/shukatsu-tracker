@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="240" height="168" viewBox="0 0 240 168">
+  <defs>
+    <linearGradient id="arc" x1=".03" y1="1" x2=".96" y2=".2">
+      <stop stop-color="#5cc4fb" stop-opacity=".22"/><stop offset=".24" stop-color="#bc9bfd"/>
+      <stop offset=".43" stop-color="#fcb3ec"/><stop offset=".55" stop-color="#fff2b8"/>
+      <stop offset=".7" stop-color="#85f3eb"/><stop offset=".89" stop-color="#7cf"/><stop offset="1" stop-color="#d3a2fe"/>
+    </linearGradient>
+    <radialGradient id="shell" cx=".46" cy=".46" r=".56">
+      <stop offset=".29" stop-color="#fff" stop-opacity=".23"/><stop offset=".65" stop-color="#96e2ff" stop-opacity=".52"/>
+      <stop offset=".84" stop-color="#b7adfc"/><stop offset=".92" stop-color="#fff3fc"/><stop offset="1" stop-color="#4196cf"/>
+    </radialGradient>
+    <g id="bubble" stroke-linecap="round">
+      <circle r="20" fill="url(#shell)" stroke="#5badda" stroke-width=".8"/>
+      <path d="M-16-3Q-12-16 1-15M3 17Q9 16 13 12" fill="none" stroke="white" stroke-width="2.4"/>
+      <path d="M-14 8A16 16 0 0 0 3 15" fill="none" stroke="#73ebed" stroke-width="2.4"/>
+      <circle cx="7" cy="-12" r="2.4" fill="white"/>
+    </g>
+  </defs>
+  <path d="M-15 162Q77 175 149 128Q211 93 240 8V168H0" fill="url(#arc)" opacity=".36"/>
+  <path d="M9 171Q190 135 242 42Q210 142 78 177" fill="url(#arc)" opacity=".55"/>
+  <path d="M0 165Q196 163 240 4M60 170Q212 130 241 54" fill="none" stroke="white" stroke-width="2.5"/>
+  <path d="M67 173Q227 129 241 61" fill="none" stroke="#4195ef" stroke-width=".7"/>
+  <use xlink:href="#bubble" transform="translate(194 88) scale(1.07)"/>
+  <use xlink:href="#bubble" transform="translate(218 52) scale(.52)"/>
+  <use xlink:href="#bubble" transform="translate(169 115) scale(.43)"/>
+  <use xlink:href="#bubble" transform="translate(148 128) scale(.23)"/>
+  <path fill="#fff" d="m158 75 2 9 9 2-9 2-2 9-2-9-9-2 9-2zm56 31 2 6 6 1-6 2-2 7-1-7-7-2 7-1z"/>
+</svg>

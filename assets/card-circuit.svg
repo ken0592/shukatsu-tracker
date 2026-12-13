@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="216" height="144" viewBox="0 0 216 144" fill="none" stroke-linejoin="round">
+  <defs>
+    <linearGradient id="trace" x2="1" y2="0">
+      <stop stop-color="#5664ff" stop-opacity=".1"/><stop offset=".48" stop-color="#669efd"/><stop offset="1" stop-color="#62fff2"/>
+    </linearGradient>
+    <linearGradient id="chip" x2=".8" y2=".9">
+      <stop stop-color="#fc74dc"/><stop offset=".53" stop-color="#b585fb"/><stop offset="1" stop-color="#5cd7ff"/>
+    </linearGradient>
+    <pattern id="pins" width="7" height="7" patternUnits="userSpaceOnUse">
+      <path stroke="#b877ed" stroke-width="3" d="M0 0v7M0 0h7"/>
+    </pattern>
+  </defs>
+  <g stroke="url(#trace)" stroke-width="1.4">
+    <path d="M26 136h58l21-21h22l19-19M2 131h78l21-21h23l18-18M51 119h32l14-14h24l16-16"/>
+    <path d="M58 48h37l19 19h22M78 43h20l18 18h20M70 32h23l8 7 16 16h19"/>
+    <path d="M216 32h-11l-15 15v21M216 39h-8l-13 13v19M216 46h-5l-11 11v20h-17M152 0v12l8 8v25M162 0v10l6 6v26M173 0v10l4 4v31"/>
+    <path d="M175 90v12l34 34h7M181 86v13l25 25h10M187 85v11l22 22h7M161 85v23l-12 12v24M155 85v19l-13 13v27"/>
+  </g>
+  <g stroke="#f47eda" stroke-width="1.7">
+    <path d="M45 128h24l11-11M207 22h-8l-16 16v22M191 85v8l11 11h14"/>
+    <circle cx="43" cy="128" r="2"/><circle cx="81" cy="116" r="2"/><circle cx="207" cy="22" r="2"/>
+  </g>
+  <path fill="url(#pins)" d="M140 42h36v56h-36zM130 52h56v36h-56z"/>
+  <rect x="135" y="47" width="46" height="46" rx="6" fill="#151834" stroke="url(#chip)" stroke-width="2"/>
+  <path stroke="url(#chip)" d="M141 53h34v34h-34z"/>
+  <path stroke="#56fff9" stroke-width="2" d="m158 57 11 6v13l-11 7-11-7V63Zm-11 6 11 7 11-7m-11 7v13"/>
+  <path stroke="#fd329f" stroke-width="2" d="M22 107h19l9-9h29l11-11h23l7-7h12"/>
+  <g fill="#26e7ff"><circle cx="51" cy="119" r="2.2"/><circle cx="70" cy="32" r="2.1"/><circle cx="78" cy="43" r="2.3"/><circle cx="58" cy="48" r="2"/></g>
+</svg>

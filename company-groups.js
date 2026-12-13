@@ -4,6 +4,37 @@
   function key(entry) {
     return String(entry?.companyName || "").normalize("NFKC").toLowerCase().replace(/[\s　]+/gu, "");
   }
+  function resultSummary(branches) {
+    // Keep raw decisions separate here. The simplified picker combines
+    // internship and hiring success, as well as withdrawal and rejection.
+    const decisions = new Set();
+    for (const { status, trackType, deletedAt } of branches) {
+      if (deletedAt) continue;
+      const accepted = status === "内定" || status === "採用";
+      if (accepted && (trackType === "本選考" || trackType === "早期選考")) {
+        decisions.add("offer");
+      } else if ((accepted && trackType?.endsWith("インターン")) ||
+        ["インターン選考通過", "インターン参加決定", "参加済み"].includes(status)) {
+        decisions.add("internship-success");
+      } else if (status === "落選" || status === "不採用") {
+        decisions.add("rejected");
+      } else if (status === "辞退") {
+        decisions.add("withdrawn");
+      } else {
+        decisions.add("ongoing");
+      }
+    }
+    const mixed = decisions.size > 1;
+    if (decisions.has("offer")) return { kind: "offer", label: mixed ? "内定あり" : "内定" };
+    if (decisions.has("rejected")) {
+      if (!mixed) return { kind: "rejected", label: "不採用" };
+      if (decisions.has("internship-success")) return { kind: "mixed", label: "合格・不採用あり" };
+      return { kind: "mixed", label: decisions.has("withdrawn") ? "不採用・辞退" : "一部不採用" };
+    }
+    if (decisions.has("internship-success")) return { kind: "internship-success", label: "インターン合格" };
+    if (decisions.has("withdrawn")) return { kind: "withdrawn", label: mixed ? "辞退あり" : "辞退" };
+    return null;
+  }
   function group(entries) {
     const groups = new Map();
     for (const entry of entries) {
@@ -38,7 +69,7 @@
     return source && !source.deletedAt && source.trackType === "インターン"
       && !entries.some((entry) => entry.id !== source.id && key(entry) === key(source) && entry.trackType === "夏インターン");
   }
-  const api = { tracks, key, group, branches, restorableBranches, availableTracks, branchDraft, canMoveToSummer };
+  const api = { tracks, key, group, branches, restorableBranches, availableTracks, branchDraft, canMoveToSummer, resultSummary };
   global.SHUKATSU_GROUPS = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })(typeof window !== "undefined" ? window : globalThis);

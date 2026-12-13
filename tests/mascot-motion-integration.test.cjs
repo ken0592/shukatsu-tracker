@@ -255,6 +255,8 @@ test("service-worker install precaches every new mascot module, renderer depende
     "./vendor/three.module.min.js",
     ...["spring", "summer", "autumn", "winter", "skeleton", "cyberpunk", "quest", "clockwork", "candy"].map(key => `./assets/buddy-${key}.png`),
     "./storybook.css",
+    "./company-cards.css",
+    ...["spring", "summer", "autumn", "winter", "prism", "circuit"].map(name => `./assets/card-${name}.svg`),
     "./assets/quest-hall.svg",
     "./assets/clock-interior.svg",
     "./assets/brass-gear.svg",

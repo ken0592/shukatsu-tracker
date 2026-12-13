@@ -4560,6 +4560,20 @@ function countEntriesForListFilter(filter, candidates = state.entries.filter(ent
   return filter === trashFilterValue ? entries.length : window.SHUKATSU_GROUPS.group(entries).length;
 }
 
+// Company-wide decisions are based on every live track, before search, track or date filters.
+function companyResultIds(entries, filter) {
+  if (filter !== "offer" && filter !== "rejected") return null;
+  const model = window.SHUKATSU_GROUPS;
+  const ids = new Set();
+  for (const group of model.group(entries)) {
+    const live = group.entries.filter(entry => !entry.deletedAt);
+    if (model.resultSummary(live)?.kind === filter) {
+      for (const entry of live) ids.add(entry.id);
+    }
+  }
+  return ids;
+}
+
 function matchesStatusFilter(entry) {
   if (state.statusFilter === "all") return true;
   if (state.statusFilter === "active") return isActive(entry);
@@ -4672,7 +4686,8 @@ function renderCompanyList() {
   const isMedium = !isTrashView && state.companyViewMode === "medium";
   const words = normalizeSearchText(state.searchQuery).split(/\s+/u);
   // Evaluate large ES answers only once per selection, including for the counts.
-  const candidates = state.entries.filter(entry => (isTrashed(entry) || matchesStatusFilter(entry))
+  const resultIds = companyResultIds(state.entries, state.statusFilter);
+  const candidates = state.entries.filter(entry => (isTrashed(entry) || (resultIds ? resultIds.has(entry.id) : matchesStatusFilter(entry)))
     && matchesDeadlineFilter(entry) && matchesPriorityFilter(entry) && matchesSearchQuery(entry, words));
   const entries = candidates.filter(matchesListFilter).sort(isTrashView ? sortTrashedEntries : sortCompanyEntries);
   updateCompanyViewButtons();
@@ -4763,6 +4778,18 @@ function branchDatesMarkup(entry) {
   return dates.length ? `<span class="branch-dates">${dates.join("")}</span>` : "";
 }
 
+function companyResultBadge(result) {
+  if (!result) return "";
+  const symbol = result.kind === "offer"
+    ? '<path d="m3 6 4.5 4L12 3l4.5 7L21 6l-2 11H5ZM6 21h12"/>'
+    : result.kind === "internship-success"
+      ? '<circle cx="12" cy="12" r="9"/><path d="m7.8 12 3 3 5.8-6"/>'
+      : result.kind === "withdrawn"
+        ? '<path d="M9 5 3 11l6 6m-6-6h12q6 0 6 7"/>'
+        : '<circle cx="12" cy="12" r="9"/><path d="M8 12h8"/>';
+  return `<div class="company-result"><span><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true">${symbol}</svg>${escapeHtml(result.label)}</span></div>`;
+}
+
 function renderCompanyGroups(visibleEntries) {
   const model = window.SHUKATSU_GROUPS;
   const byCompany = new Map(model.group(state.entries).map(group => [group.key, group.entries]));
@@ -4780,7 +4807,8 @@ function renderCompanyGroups(visibleEntries) {
     const branches = model.branches(related, source);
     const icon = branches.find((entry) => entry.logoUrl) || source;
     const available = [...model.availableTracks(related, source), ...model.restorableBranches(related, source)];
-    return `<article class="company-card company-group-card${group.pinned ? " is-pinned" : ""}" data-company-card data-company-id="${escapeAttribute(source.id)}">
+    const result = model.resultSummary(branches);
+    return `<article class="company-card company-group-card${group.pinned ? " is-pinned" : ""}" data-company-card${result ? ` data-result="${escapeAttribute(result.kind)}"` : ""} data-company-id="${escapeAttribute(source.id)}">
       <div class="company-group-heading">
         <button class="company-group-open" data-detail-id="${escapeAttribute(source.id)}" type="button" title="${escapeAttribute(source.companyName)}の詳細">
           ${companyIconMarkup(icon)}<span><strong>${escapeHtml(source.companyName)}</strong></span>
@@ -4788,6 +4816,7 @@ function renderCompanyGroups(visibleEntries) {
         <button class="company-add-branch" data-add-company-track="${escapeAttribute(source.id)}" type="button" aria-label="${escapeAttribute(source.companyName)}に選考を追加" title="${available.length ? "選考を追加" : "すべての選考を追加済み"}" ${available.length ? "" : "disabled"}><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg></button>
       </div>
       <div class="company-branches" role="group" aria-label="${escapeAttribute(source.companyName)}の選考">
+        ${companyResultBadge(result)}
         ${branches.map((entry) => `<div class="company-branch ${group.entries.length < branches.length && visibleIds.has(entry.id) ? "is-filter-match" : ""}">
           <button class="company-branch-detail" data-detail-id="${escapeAttribute(entry.id)}" type="button" aria-label="${escapeAttribute(entry.companyName)}・${escapeAttribute(entry.trackType)}の詳細">
             <span class="branch-main">${trackTag(entry.trackType)}
@@ -4925,7 +4954,13 @@ function companyStatusPicker(entry) {
   return `<label class="company-status-control" aria-busy="${pending}">
     <span aria-hidden="true">${statusTag(entry.status)}</span>
     <select data-company-status="${escapeAttribute(entry.id)}" aria-label="${escapeAttribute(entry.companyName)}・${escapeAttribute(entry.trackType)}の進捗" title="進捗を変更" ${pending ? "disabled" : ""}>
-      ${simpleStatuses.map((status) => `<option value="${escapeAttribute(status)}" ${status === simpleStatus(entry.status) ? "selected" : ""}>${escapeHtml(status)}</option>`).join("")}
+      ${simpleStatuses.map((status) => {
+        const selected = status === simpleStatus(entry.status);
+        let label = status;
+        if (status === "採用" && ["本選考", "早期選考"].includes(entry.trackType)) label = "採用（内定）";
+        if (selected && entry.status === "辞退") label = "辞退";
+        return `<option value="${escapeAttribute(status)}" ${selected ? "selected" : ""}>${escapeHtml(label)}</option>`;
+      }).join("")}
     </select>
   </label>`;
 }
@@ -6625,6 +6660,7 @@ function simpleStatus(status) {
 }
 
 function statusTag(status) {
+  if (status === "辞退") return '<span class="tag">辞退</span>';
   status = simpleStatus(status);
   const className = status === "不採用"
     ? "red"

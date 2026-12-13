@@ -31,7 +31,7 @@ function harness(mode = 'local') {
     copyTextToClipboard: async value => { copies.push(value); return true; }
   };
   vm.createContext(h);
-  for (const name of ['escapeHtml', 'escapeAttribute', 'normalizeExternalUrl', 'companyPinStorageKey', 'isCompanyPinned', 'toggleCompanyPin', 'copyCompanyMypageId', 'companyMypageLinks', 'renderCompanyGroups', 'refreshCompanyPins']) {
+  for (const name of ['escapeHtml', 'escapeAttribute', 'normalizeExternalUrl', 'companyPinStorageKey', 'isCompanyPinned', 'toggleCompanyPin', 'copyCompanyMypageId', 'companyMypageLinks', 'companyResultIds', 'companyResultBadge', 'renderCompanyGroups', 'refreshCompanyPins']) {
     const start = source.search(new RegExp(`(?:async )?function ${name}\\(`));
     const tail = source.slice(start);
     const end = tail.slice(1).search(/\n(?:async )?function /);
@@ -41,6 +41,36 @@ function harness(mode = 'local') {
   h.renderCompanyList = () => h.renderCompanyGroups(entries);
   return { h, entries, items, copies, notices };
 }
+
+test('企業単位の内定・全不採用は選考の絞り込みに左右されず、削除・進捗変更を反映する', () => {
+  const { h, entries } = harness();
+  const [intern, a, b] = entries;
+  intern.status = '採用';
+  a.status = '不採用';
+  b.trackType = '早期選考';
+  b.status = '採用';
+  const ids = filter => [...h.companyResultIds(entries, filter)];
+  const html = () => { h.renderCompanyGroups([a]); return h.els.companyList.innerHTML; };
+  assert.deepEqual(ids('offer'), ['bs', 'bw']);
+  assert.deepEqual(ids('rejected'), []);
+  assert.equal(h.companyResultIds(entries, '採用'), null);
+  assert.match(html(), /data-result="offer"/);
+  assert.match(html(), /内定あり/);
+  b.status = '選考中';
+  assert.match(html(), /一部不採用/);
+  assert.deepEqual(ids('offer'), []);
+  assert.deepEqual(ids('rejected'), []);
+  b.status = '辞退';
+  assert.deepEqual(ids('rejected'), []);
+  b.deletedAt = 'today';
+  assert.deepEqual(ids('rejected'), ['bs']);
+  assert.match(html(), /data-result="rejected"/);
+  a.status = '気になる';
+  assert.doesNotMatch(html(), /data-result|company-result/);
+  h.renderCompanyGroups([intern]);
+  assert.match(h.els.companyList.innerHTML, /インターン合格/);
+  assert.doesNotMatch(h.els.companyList.innerHTML, /内定/);
+});
 
 function cloudHarness(remote, options = {}) {
   const result = harness('cloud');

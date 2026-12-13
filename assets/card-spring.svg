@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="102" height="80" viewBox="0 0 102 80" fill="none">
+  <defs>
+    <linearGradient id="twig" x1="24" y1="67" x2="82" y2="28" gradientUnits="userSpaceOnUse"><stop stop-color="#795039"/><stop offset=".52" stop-color="#b07d55"/><stop offset="1" stop-color="#69443a"/></linearGradient>
+    <radialGradient id="petal" cx=".3" cy=".22" r=".9"><stop stop-color="#fff9f5"/><stop offset=".48" stop-color="#ffdce6"/><stop offset=".83" stop-color="#f1a7c0"/><stop offset="1" stop-color="#ca7196"/></radialGradient>
+    <radialGradient id="bud" cx=".32" cy=".24" r=".85"><stop stop-color="#fff4c8"/><stop offset=".42" stop-color="#ffc4d5"/><stop offset="1" stop-color="#d8789d"/></radialGradient>
+  </defs>
+  <g stroke="url(#twig)" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M22 74C37 65 41 52 52 45s23-7 31-20M45 52C41 42 36 36 27 32m24 14c0-14 4-21 13-27m2 5c8-1 13 0 19 4M32 67c-4-8-12-13-19-14" stroke-width="2.2"/>
+    <path d="m35 61 11-9m12-6 3-15m18-7 7-2M25 71l-9-12" stroke="#fff1e2" stroke-opacity=".74" stroke-width=".8"/>
+  </g>
+  <g fill="#79956b" stroke="#607e5d" stroke-width=".65">
+    <path d="M44 53c-9-2-12-8-13-15 8 1 12 6 13 15Z"/>
+    <path d="M49 47c-6-8-4-16 1-22 5 8 4 15-1 22Z"/>
+    <path d="M66 43c2-9 9-12 16-12-3 8-9 12-16 12Z"/>
+    <path d="M32 67c-8 0-13-5-16-12 8 0 14 4 16 12Z"/>
+  </g>
+  <g stroke="#b36f8b" stroke-width=".55" fill="url(#petal)">
+    <path d="M54 26c-4-3-5-8-2-10 3-2 7 1 7 5 1-5 5-7 8-4s0 8-4 10c5-1 9 2 7 6s-8 3-11 0c2 4 0 8-4 8s-5-6-3-10c-4 3-8 1-8-3s6-5 10-3Z"/>
+    <path d="M25 34c-4-2-4-6-2-8s5 0 6 3c1-4 4-5 6-2s-1 6-4 7c4 0 6 2 4 5s-6 2-8 0c1 3 0 6-3 5s-4-4-2-7c-3 2-6 0-5-3s5-3 8-1Z"/>
+    <path d="M81 22c-3-2-3-5-1-6s4 1 4 3c1-3 4-4 5-2 2 2 0 5-3 6 3 0 5 2 3 4s-5 1-6 0c1 2 0 4-2 4s-3-3-2-5c-3 1-5-1-4-3s4-2 6-1Z"/>
+  </g>
+  <g fill="#ffd77d" stroke="#e8ae63" stroke-width=".55"><circle cx="58" cy="25" r="1.55"/><circle cx="31" cy="34" r="1.2"/><circle cx="83" cy="22" r="1"/></g>
+  <g fill="#fff" opacity=".78"><path d="M49 18c1-2 2-2 3-2m-30 14 2-1m57-10 1-1" stroke="#fff" stroke-linecap="round" stroke-width=".75"/></g>
+</svg>

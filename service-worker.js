@@ -1,4 +1,4 @@
-const cacheName = "shukatsu-tracker-v89";
+const cacheName = "shukatsu-tracker-v90";
 const assets = [
   "./",
   "./index.html",
@@ -7,6 +7,13 @@ const assets = [
   "./clockwork.css",
   "./atmosphere.css",
   "./storybook.css",
+  "./company-cards.css",
+  "./assets/card-spring.svg",
+  "./assets/card-summer.svg",
+  "./assets/card-autumn.svg",
+  "./assets/card-winter.svg",
+  "./assets/card-prism.svg",
+  "./assets/card-circuit.svg",
   "./assets/quest-hall.svg",
   "./assets/clock-interior.svg",
   "./assets/brass-gear.svg",

@@ -1,0 +1,265 @@
+/* The palette preview and the movable card share their materials. Only
+   decoration is clipped, so focus rings and controls remain intact. */
+:root:is([data-theme="seasonal"],[data-theme="skeleton"],[data-theme="cyberpunk"])
+  :is(.company-group-card,.outfit-preview):not(.is-vacant) {
+  position: relative; isolation: isolate;
+}
+:root:is([data-theme="seasonal"],[data-theme="skeleton"],[data-theme="cyberpunk"]) .outfit-preview {
+  width: min(48%,198px); justify-items: center; text-align: center;
+  padding: 17px 10px 14px; color: var(--text); text-shadow: none;
+}
+:root:is([data-theme="seasonal"],[data-theme="skeleton"],[data-theme="cyberpunk"]) .outfit-preview #tryGesture {
+  margin-top: 2px; padding-inline: 6px;
+}
+:root:is([data-theme="seasonal"],[data-theme="skeleton"],[data-theme="cyberpunk"]) .company-group-card:not(.is-vacant) {
+  padding: 18px 15px 14px;
+}
+:root:is([data-theme="seasonal"],[data-theme="skeleton"],[data-theme="cyberpunk"]) .compact-view .company-group-card:not(.is-vacant) {
+  padding: 14px 10px 10px;
+}
+:root:is([data-theme="seasonal"],[data-theme="skeleton"],[data-theme="cyberpunk"])
+  :is(.company-group-card,.outfit-preview):not(.is-vacant)::before,
+:root:is([data-theme="seasonal"],[data-theme="skeleton"],[data-theme="cyberpunk"])
+  :is(.company-group-card,.outfit-preview):not(.is-vacant)::after {
+  content: ""; position: absolute; z-index: -1; pointer-events: none;
+}
+
+/* Seasonal stationery. The drawing is always attached to the lower corner,
+   independent of the number of selections or the length of the name. */
+:root[data-theme="seasonal"] :is(.company-group-card,.outfit-preview):not(.is-vacant) {
+  border: 1px solid var(--paper-edge); border-radius: var(--paper-corners);
+  background: var(--paper); box-shadow: var(--paper-inset), 0 3px 6px #56274314;
+  --line: color-mix(in srgb,var(--paper-edge) 60%, transparent);
+}
+:root[data-theme="seasonal"] :is(.company-group-card,.outfit-preview):not(.is-vacant)::before {
+  inset: 4px; border-radius: inherit;
+  background: var(--drawing) right bottom 36px / min(71%,143px) auto no-repeat;
+  opacity: .5;
+}
+:root[data-theme="seasonal"] .outfit-preview:not(.is-vacant)::before {
+  background-position: right bottom; background-size: 58% auto; opacity: .49;
+}
+:root[data-theme="seasonal"] .company-group-card .company-card-actions {
+  background: linear-gradient(to bottom, #ffffff54, transparent);
+}
+:root[data-theme="seasonal"] .company-group-card .company-copy-id { background-color: #ffffffde; }
+:root[data-theme="seasonal"] .company-group-card .company-copy-id:hover { background-color: var(--soft); }
+:root[data-theme="seasonal"] .theme-sample[data-sample="seasonal"] {
+  background: var(--drawing) 85% 59% / 87px auto no-repeat, var(--paper);
+}
+:root[data-theme="seasonal"] .theme-sample[data-sample="seasonal"]::after { content: none; }
+:root[data-theme="seasonal"] .company-add-branch {
+  border-radius: 50%; border-color: var(--paper-edge); background: #ffffffcf;
+  box-shadow: 0 2px 2px #4e2d4014;
+}
+:root[data-theme="seasonal"] .company-add-branch:hover:not(:disabled) { background: var(--soft); }
+:root[data-theme="seasonal"] .company-pin-button { background: #ffffffce; }
+:root[data-theme="seasonal"] .company-group-card.is-pinned .company-pin-button {
+  background: var(--accent); color: #fff;
+}
+
+/* A slip of patterned washi across the top and a gold keyline. */
+:root[data-outfit="spring"] {
+  --drawing: url("./assets/card-spring.svg");
+  --paper-edge: #ce839f; --paper-corners: 4px 4px 20px 4px;
+  --paper-inset: inset 0 0 0 3px #fff9ef, inset 0 0 0 4px #ddac7191;
+  --paper: repeating-linear-gradient(8deg,#d7949b09 0 1px,transparent 1px 4px),
+    linear-gradient(155deg,#ffebf2,#fffdfa 46%,#ffe2ed);
+}
+:root[data-outfit="spring"] :is(.company-group-card,.outfit-preview):not(.is-vacant)::after {
+  top: -3px; left: 30%; width: 40%; height: 13px; transform: rotate(-3deg);
+  background: radial-gradient(#fff9c8 1.2px,transparent 1.5px) 0 0 / 10px 9px,
+    repeating-linear-gradient(55deg,#ec86a8bf 0 6px,#ffbdd8cd 6px 12px);
+  clip-path: polygon(0 0,100% 0,97% 24%,100% 50%,97% 75%,100% 100%,0 100%,3% 70%,0 45%,3% 22%);
+}
+:root[data-outfit="spring"] .company-group-card.is-pinned::after {
+  background: radial-gradient(#ffdf89 1.4px,transparent 1.6px) 0 0 / 9px 9px,#b52a54;
+}
+
+/* Air mail edges and a hand-cancelled stamp. */
+:root[data-outfit="summer"] {
+  --drawing: url("./assets/card-summer.svg");
+  --paper-edge: #55adaf; --paper-corners: 6px;
+  --paper-inset: inset 0 0 0 2px #fff;
+  --post: repeating-linear-gradient(-45deg,#1686ac 0 9px,#fffcf1 9px 15px,#ef6462 15px 24px,#fffcf1 24px 30px);
+  --paper: var(--post) top / 100% 5px no-repeat, var(--post) bottom / 100% 5px no-repeat,
+    linear-gradient(155deg,#fffef6 5%,#f6ffff 60%,#d2f6fa);
+}
+:root[data-outfit="summer"] :is(.company-group-card,.outfit-preview):not(.is-vacant)::after {
+  width: 85px; height: 46px; bottom: 53px; right: 8px; transform: rotate(-16deg);
+  background: radial-gradient(circle at 75% 50%,transparent 13px,#027793 14px 15px,transparent 16px 18px,#027793 19px 20px,transparent 21px),
+    repeating-linear-gradient(0deg,#027793 0 1px,transparent 1px 6px) left center / 46px 19px no-repeat;
+  opacity: .19;
+}
+:root[data-outfit="summer"] .outfit-preview:not(.is-vacant)::after { bottom: 20px; }
+:root[data-outfit="summer"] .company-group-card.is-pinned::after { opacity: .35; }
+:root[data-outfit="summer"] .company-group-card .company-icon {
+  border-radius: 2px; outline: 2px dotted #3898a6; outline-offset: 1px;
+}
+
+/* A punched rail ticket, with a dashed tear line above the stub. */
+:root[data-outfit="autumn"] {
+  --drawing: url("./assets/card-autumn.svg");
+  --paper-edge: #c38241; --paper-corners: 7px; --paper-inset: inset 0 0 0 3px #fff0d8;
+  --paper: repeating-linear-gradient(0deg,#94562708 0 1px,transparent 1px 4px),
+    linear-gradient(135deg,#f7d49e,#fff6df 33%,#fff4dc 72%,#efc089);
+  --punch: radial-gradient(circle at center,var(--panel) 5px,#c57d3a 5.6px,transparent 6.6px);
+}
+:root[data-outfit="autumn"] :is(.company-group-card,.outfit-preview):not(.is-vacant)::after {
+  inset: -1px; border-radius: inherit;
+  background: var(--punch) left -8px bottom 45px / 16px 16px no-repeat,
+    var(--punch) right -8px bottom 45px / 16px 16px no-repeat,
+    repeating-linear-gradient(90deg,#864124 0 2px,transparent 2px 4px,#864124 4px 5px,transparent 5px 7px,#864124 7px 11px,transparent 11px 14px)
+    center top 3px / 48% 6px no-repeat;
+}
+:root[data-outfit="autumn"] .company-group-card .company-card-actions { border-top: 1.5px dashed #bb7946; }
+:root[data-outfit="autumn"] .company-group-card.is-pinned::after { border-top: 3px solid #a13b1d; }
+
+/* Faceted ice. */
+:root[data-outfit="winter"] {
+  --drawing: url("./assets/card-winter.svg");
+  --paper-edge: #80afdb; --paper-corners: 16px 5px;
+  --paper-inset: inset 0 0 0 2px #fff, inset 0 0 0 4px #bad9f7, inset 0 -8px 24px #6bcaff49;
+  --paper: linear-gradient(128deg,#b9f1ff 0 8%,#def3ff 8% 14%,transparent 14% 82%,#e1e5ffb5 82%),
+    linear-gradient(32deg,#c4ecff 0 14%,#ecfcff 14% 19%,#fff 19% 74%,#bfe1ff 74% 88%,#a7c4ec 88%);
+}
+:root[data-outfit="winter"] :is(.company-group-card,.outfit-preview):not(.is-vacant)::after {
+  top: -3px; left: 50%; width: 80px; height: 16px; transform: translateX(-50%);
+  clip-path: polygon(0 30%,24% 26%,30% 50%,36% 20%,41% 40%,50% 0,59% 40%,64% 20%,70% 50%,76% 26%,100% 30%,72% 64%,64% 85%,58% 63%,50% 100%,42% 63%,36% 85%,28% 64%);
+  background: conic-gradient(from 30deg,#86bfff,#3c6abd,#defdff,#6598e7,#72d4fc,#fff,#86bfff);
+}
+:root[data-outfit="winter"] .company-group-card.is-pinned::after { filter: saturate(2) drop-shadow(0 0 3px #59cdff); }
+
+/* Polished glass slab, with a continuous mirror edge and bubbles. */
+:root[data-theme="skeleton"] :is(.company-group-card,.outfit-preview):not(.is-vacant) {
+  border: 2px solid transparent; border-radius: 22px 10px;
+  background: linear-gradient(125deg,#fefeffe8 0 24%,#f0fafff2 24% 26%,#ffffffbd 26% 65%,#e4f6ffbf 65% 80%,#fff9 80%) padding-box,
+    linear-gradient(120deg,#67baeb,#a7fff5 14%,#ffffff 32%,#e3c9fa 53%,#84d3fa 63%,#fbf2b1 90%,#ffabe6) border-box;
+  box-shadow: inset 0 0 0 2px #fff, inset 1px -4px 6px #2774ae35, 0 3px 0 #89bcd6a6, 0 5px 10px #12487526;
+}
+:root[data-theme="skeleton"] :is(.company-group-card,.outfit-preview):not(.is-vacant)::before {
+  inset: 2px; border-radius: inherit; background: url("./assets/card-prism.svg") right bottom / min(100%,256px) auto no-repeat;
+  opacity: .67;
+}
+:root[data-theme="skeleton"] :is(.company-group-card,.outfit-preview):not(.is-vacant)::after {
+  top: 4px; left: 12%; width: 72%; height: 5px; border-radius: 100%;
+  background: linear-gradient(90deg,#fff,#65e1f4,#9dbeff,#ffcafb,#ffe6b0,#fff);
+  box-shadow: 0 -1px 1px #fff; opacity: .8;
+}
+:root[data-theme="skeleton"] .company-group-card.is-pinned::after {
+  background: linear-gradient(90deg,#0b71b1,#02c3ce,#a777ea,#ffa7d3); box-shadow: 0 0 6px #12b0ff;
+}
+:root[data-theme="skeleton"] .company-add-branch {
+  border-radius: 50%; border-color: #96c0d8;
+  background: radial-gradient(circle at 33% 22%,#fff 0 13%,transparent 16%),
+    linear-gradient(150deg,#fff,#cef7ff 46%,#c4c7f6 85%,#ffe1fc);
+  box-shadow: inset 0 0 0 2px #ffffffcb,0 2px 2px #2077a527;
+}
+
+/* A circuit-board pass. The two chamfered surfaces are separate from the
+   interactive elements, so nothing is clipped when the keyboard focus moves. */
+:root[data-theme="cyberpunk"] :is(.company-group-card,.outfit-preview):not(.is-vacant) {
+  --pass-shape: polygon(14px 0,41% 0,calc(41% + 5px) 5px,68% 5px,calc(68% + 5px) 0,100% 0,100% calc(100% - 15px),calc(100% - 15px) 100%,0 100%,0 14px);
+  --led: #44f2fb; --led-end: #ee63d9;
+  border: 1px solid transparent; border-radius: 2px; background: none; box-shadow: none;
+}
+:root[data-theme="cyberpunk"] :is(.company-group-card,.outfit-preview):not(.is-vacant)::before {
+  inset: -1px; clip-path: var(--pass-shape);
+  background: linear-gradient(120deg,var(--led),#3370ad 32%,#59449a 68%,var(--led-end));
+}
+:root[data-theme="cyberpunk"] :is(.company-group-card,.outfit-preview):not(.is-vacant)::after {
+  inset: 1px; clip-path: var(--pass-shape);
+  background:
+    repeating-linear-gradient(118deg,var(--led) 0 3px,transparent 3px 6px) left 16px top 3px / 24% 4px no-repeat,
+    linear-gradient(105deg,#131c37ed,#0e1431ba 72%,#0f1836a1),
+    url("./assets/card-circuit.svg") right bottom 7px / min(100%,225px) auto no-repeat,
+    linear-gradient(115deg,#11132b,#211950);
+}
+:root[data-theme="cyberpunk"] .company-card-actions { border-top: 1px dashed #6774a5; }
+:root[data-theme="cyberpunk"] .company-group-card.is-pinned { --led: #ffda5a; --led-end: #ff6a23; }
+:root[data-theme="cyberpunk"] .company-add-branch {
+  border-color: var(--led); border-radius: 3px; color: var(--led); background: #091a36;
+  box-shadow: inset 0 0 8px #32faf534;
+}
+:root[data-theme="cyberpunk"] .company-add-branch .ui-icon { color: inherit; }
+:root[data-theme="cyberpunk"] .company-add-branch:hover:not(:disabled) { background: #05425b; }
+:root:is([data-theme="seasonal"],[data-theme="skeleton"],[data-theme="cyberpunk"])
+  .company-group-card:is(:hover,:focus-within,.is-pinned):not(.is-vacant,:focus-visible) {
+  outline: 2px solid var(--accent); outline-offset: 1px;
+}
+:root:is([data-theme="skeleton"],[data-theme="cyberpunk"]) .company-group-card.is-pinned .company-pin-button {
+  color: var(--on-fill); background: var(--fill);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :root[data-theme="skeleton"][data-motion="on"] .company-group-card:is(:hover,:focus-within)::before {
+    animation: float-bubbles 2.6s ease-in-out infinite alternate;
+  }
+  :root[data-theme="cyberpunk"][data-motion="on"] .company-group-card:is(:hover,:focus-within)::after {
+    animation: pulse-circuit 1.6s ease-in-out infinite alternate;
+  }
+  @keyframes float-bubbles { to { background-position: right 0 bottom 6px; opacity: .88; } }
+  @keyframes pulse-circuit { to { filter: brightness(1.24) saturate(1.3); } }
+}
+@media (max-width: 380px), (max-height: 720px) {
+  :root:is([data-theme="seasonal"],[data-theme="skeleton"],[data-theme="cyberpunk"]) .theme-preview .outfit-preview {
+    padding: 14px 6px 9px; line-height: 1.25; gap: 1px; width: 50%;
+  }
+}
+@media (max-height: 640px) {
+  :root:is([data-theme="seasonal"],[data-theme="skeleton"],[data-theme="cyberpunk"]) .theme-preview .outfit-preview {
+    padding-block: 12px 6px;
+  }
+}
+
+/* Keep a single company-level marker immediately above the stage controls.
+   Only a unanimous rejection gets the solid end-of-selection treatment. */
+.company-group-card[data-result] .company-branches { align-content: start; }
+.company-result {
+  display: flex; align-items: center; gap: 5px; margin: 0 0 6px; min-width: 0;
+  font-size: 12px; font-weight: 750; line-height: 1.35; letter-spacing: .035em;
+  --band: var(--soft); --band-ink: var(--text); --band-line: var(--line);
+}
+.company-result::before, .company-result::after {
+  content: ""; flex: 1; height: 1px; background: var(--band-line);
+}
+.company-result > span {
+  display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+  padding: 3px 10px; border: 1px solid var(--band-line); border-radius: 5px;
+  background: var(--band); color: var(--band-ink); text-align: center;
+}
+.company-result .ui-icon { width: 15px; height: 15px; stroke-width: 2.2; color: inherit; }
+.compact-view .company-result { font-size: 11px; margin-bottom: 4px; gap: 3px; letter-spacing: 0; }
+.compact-view .company-result > span { padding-inline: 6px; gap: 3px; }
+[data-result="offer"] .company-result {
+  --band: linear-gradient(116deg,#e89d2f,#ffdf77 24%,#fff5bd 47%,#ffd572 70%,#edaa37);
+  --band-ink: #4e2a06; --band-line: #c78b22;
+}
+[data-result="offer"] .company-result > span {
+  width: 100%; border-radius: 0; letter-spacing: .14em; font-weight: 850;
+  clip-path: polygon(0 0,100% 0,calc(100% - 7px) 50%,100% 100%,0 100%,7px 50%);
+  box-shadow: inset 0 0 0 2px #fff8cf8a; text-shadow: 0 1px #fff9e6;
+}
+[data-result="offer"] .company-result .ui-icon { fill: #ffce56; width: 17px; height: 17px; }
+[data-result="offer"] .company-group-open .company-icon { outline: 2px solid #c99026; outline-offset: 1px; }
+[data-result="internship-success"] .company-result {
+  --band: #d5faec; --band-ink: #065340; --band-line: #58aa8d;
+}
+[data-result="rejected"] .company-result {
+  --band: #3f485c; --band-ink: #fff; --band-line: #8e9ab1;
+}
+[data-result="rejected"] .company-result > span {
+  width: 100%; border-radius: 4px;
+  background: repeating-linear-gradient(120deg,#d6ddfa44 0 2px,transparent 2px 5px) left 5px center / 14px 60% no-repeat,
+    repeating-linear-gradient(120deg,#d6ddfa44 0 2px,transparent 2px 5px) right 5px center / 14px 60% no-repeat, var(--band);
+}
+[data-result="rejected"] .company-group-open .company-icon { filter: grayscale(1); }
+[data-result="mixed"] .company-result {
+  --band: #fff1ea; --band-ink: #864322; --band-line: #dd9769;
+}
+@media (forced-colors: active) {
+  .company-result > span { border-color: CanvasText; }
+  [data-result="offer"] .company-result > span { clip-path: none; }
+  :root[data-theme] .company-group-card[data-company-card]:not(.is-vacant) { border: 1px solid CanvasText; }
+  :root[data-theme] .theme-preview .outfit-preview { border: 1px solid CanvasText; }
+}
