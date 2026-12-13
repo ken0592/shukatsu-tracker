@@ -3,6 +3,23 @@ const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const aiImage = require("../ai-image.js");
 
+test("小さい切り抜きを拡大し、長辺は1800pxまでに収める", () => {
+  assert.ok(aiImage.imageScale(490,137) > 2);
+  assert.equal(aiImage.imageScale(1440,880), 1);
+  assert.equal(aiImage.imageScale(1000,3600), 0.5);
+});
+test("画像の志望度は明示された原文がある場合だけ採用する", () => {
+  const ai = require("../ai.js");
+  const cards = aiImage.parseImageCards({cards:[
+    {companyName:"架空社A",priority:"中",priorityText:""},
+    {companyName:"架空社B",priorityText:"中"},
+    {companyName:"架空社C",priorityText:"志望度：高"},
+    {companyName:"架空社D",priorityText:"第一志望"}
+  ]}, ai);
+  assert.deepEqual(cards.map(card=>card.priority),["未定","未定","高","最優先"]);
+  assert.ok(ai.cardSchema.properties.cards.items.properties.priority);
+});
+
 const png = "data:image/png;base64,iVBORw0KGgo=";
 const jpeg = "data:image/jpeg;base64,/9j/2Q==";
 const webp = "data:image/webp;base64,UklGRgAAAABXRUJQ";

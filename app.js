@@ -380,7 +380,8 @@ window.receiveImageCards = cards => {
   const incoming = localAi.sanitizeCards(cards);
   if (!incoming.length) throw Error("有効な企業名が見つかりませんでした。");
   state.aiCards = consolidateAiImportCards([...state.aiCards, ...incoming]);
-  setAiImportNotice("画像から読み取りました。日時や選考結果を確認し、必要なカードを開いて保存してください。");
+  setAiConnectionStatus("画像を解析済み", "connected");
+  setAiImportNotice("画像から読み取りました。似た漢字や小さな文字を読み違えることがあります。会社名、日時、選考結果を確認し、必要なカードを開いて保存してください。");
   if (!els.aiImportDialog.open) openAiImportDialog({focusResults:true});
   else {
     setAiImportError("");
