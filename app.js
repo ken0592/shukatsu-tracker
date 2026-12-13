@@ -295,6 +295,8 @@ const mascotState = {
   celebrationTimer: null,
   isDragging: false,
   didDrag: false,
+  dragGripX: 0,
+  dragGripY: 0,
   dragOffsetX: 0,
   dragOffsetY: 0,
   dragStartX: 0,
@@ -777,6 +779,7 @@ function ensureMascotDom() {
       <span class="mascot-fallback" aria-hidden="true">祝</span>
       <img src="${getMascotImageSrc()}" alt="" decoding="async" draggable="false" />
       <span class="mascot-bubble" id="mascotBubble">今日もいける！</span>
+      <span class="mascot-caption" aria-hidden="true">✦ AIに相談</span>
     `;
     document.body.append(mascot);
   }
@@ -4559,6 +4562,8 @@ function renderMode() {
   els.accountPanel.hidden = state.mode !== "cloud" || !state.session;
   els.localPanel.hidden = state.mode !== "local";
   els.appContent.hidden = waitingForLogin;
+  const scene = document.getElementById(waitingForLogin ? "loginIntro" : "agendaScene");
+  if (scene && els.mascot.parentElement !== scene) scene.append(els.mascot);
   els.openFormButton.disabled = waitingForLogin || state.loading;
   els.exportBackupButton.disabled = waitingForLogin || state.loading;
   els.exportBackupButton.textContent = state.cloudLoadError ? "取得済みのデータだけをバックアップ" : "バックアップ";
@@ -4569,7 +4574,7 @@ function renderMode() {
   const localFallback = state.mode === "local" && appConfig.supabaseUrl && appConfig.supabaseAnonKey;
   syncNotice.textContent = localFallback
     ? "クラウドに接続できず、端末保存に切り替わりました。ここでの変更はこのブラウザにだけ保存されます。同期するには接続を確認して再読み込みしてください。"
-    : state.cloudLoadError ? `${state.cloudLoadError} 表示が最新でない可能性があります。バックアップや復元を行う前に、接続を確認して「同期更新」を押してください。` : "";
+    : state.cloudLoadError ? `${state.cloudLoadError} 表示が最新でない可能性があります。バックアップや復元を行う前に、接続を確認して「⋯」から「同期更新」を押してください。` : "";
   syncNotice.hidden = !syncNotice.textContent;
   els.signOutButton.hidden = state.mode !== "cloud" || !state.session;
   els.importLocalButton.hidden = state.mode !== "cloud" || !state.session || readSavedLocalEntries().length === 0;
@@ -4793,7 +4798,10 @@ function branchDatesMarkup(entry) {
     const relative = days === 0 ? "今日" : days === 1 ? "明日" : formatDate(date);
     const tone = days < 0 ? "past" : kind === "deadline" && days <= 3 ? "urgent" : "";
     const suffix = days < 0 && kind === "deadline" ? "超過" : "";
-    return `<time class="${tone}" datetime="${date}">${relative} ${escapeHtml(label)}${suffix}</time>`;
+    const icon = kind === "deadline"
+      ? '<path d="M5 21V4c5-4 9 4 15 0v10c-6 4-10-4-15 0"/>'
+      : '<rect x="3.5" y="5" width="17" height="16" rx="3"/><path d="M8 3v4m8-4v4M4 10h16"/>';
+    return `<time class="${tone}" datetime="${date}"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true">${icon}</svg>${relative} ${escapeHtml(label)}${suffix}</time>`;
   });
   return dates.length ? `<span class="branch-dates">${dates.join("")}</span>` : "";
 }
@@ -4815,7 +4823,7 @@ function renderCompanyGroups(visibleEntries) {
         <button class="company-group-open" data-detail-id="${escapeAttribute(source.id)}" type="button" title="${escapeAttribute(source.companyName)}の詳細">
           ${companyIconMarkup(icon)}<span><strong>${escapeHtml(source.companyName)}</strong></span>
         </button>
-        <button class="company-add-branch" data-add-company-track="${escapeAttribute(source.id)}" type="button" aria-label="${escapeAttribute(source.companyName)}に選考を追加" title="${available.length ? "選考を追加" : "すべての選考を追加済み"}" ${available.length ? "" : "disabled"}>＋</button>
+        <button class="company-add-branch" data-add-company-track="${escapeAttribute(source.id)}" type="button" aria-label="${escapeAttribute(source.companyName)}に選考を追加" title="${available.length ? "選考を追加" : "すべての選考を追加済み"}" ${available.length ? "" : "disabled"}><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg></button>
       </div>
       <div class="company-branches" role="group" aria-label="${escapeAttribute(source.companyName)}の選考">
         ${branches.map((entry) => `<div class="company-branch ${group.entries.length < branches.length && visibleIds.has(entry.id) ? "is-filter-match" : ""}">
@@ -6005,8 +6013,8 @@ function handleMascotPointerDown(event) {
   const rect = els.mascot.getBoundingClientRect();
   mascotState.isDragging = true;
   mascotState.didDrag = false;
-  mascotState.dragOffsetX = event.clientX - rect.left;
-  mascotState.dragOffsetY = event.clientY - rect.top;
+  mascotState.dragGripX = (event.clientX - rect.left) / rect.width;
+  mascotState.dragGripY = (event.clientY - rect.top) / rect.height;
   mascotState.dragStartX = event.clientX;
   mascotState.dragStartY = event.clientY;
   els.mascot.classList.add("is-dragging");
@@ -6019,8 +6027,14 @@ function handleMascotPointerMove(event) {
 
   const distance = Math.hypot(event.clientX - mascotState.dragStartX, event.clientY - mascotState.dragStartY);
   if (!mascotState.didDrag && distance <= 4) return;
-  mascotState.didDrag = true;
-  els.mascot.classList.remove("is-docked");
+  if (!mascotState.didDrag) {
+    // Keep the same point under the pointer as the larger portrait undocks.
+    mascotState.didDrag = true;
+    els.mascot.classList.remove("is-docked");
+    const rect = els.mascot.getBoundingClientRect();
+    mascotState.dragOffsetX = mascotState.dragGripX * rect.width;
+    mascotState.dragOffsetY = mascotState.dragGripY * rect.height;
+  }
   const bounds = getMascotBounds();
   mascotState.x = clampNumber(event.clientX - mascotState.dragOffsetX, bounds.minX, bounds.maxX);
   mascotState.y = clampNumber(event.clientY - mascotState.dragOffsetY, bounds.minY, bounds.maxY);

@@ -175,6 +175,17 @@ test("drag still moves and saves the mascot after renderer canvas is added", () 
   assert.equal(saves.length, 1);
   assert.deepEqual(saves[0], [62, 74]);
   assert.ok(!classNames.has("is-dragging"));
+
+  // On a phone the docked portrait is larger than the floating one.
+  classNames.add("is-docked");
+  host.getBoundingClientRect = () => classNames.has("is-docked")
+    ? { left: 200, top: 100, width: 86, height: 98 }
+    : { left: 0, top: 0, width: 60, height: 72 };
+  context.handleMascotPointerDown(event({ clientX: 243, clientY: 149 }));
+  context.handleMascotPointerMove(event({ clientX: 120, clientY: 200 }));
+  assert.deepEqual([context.mascotState.x, context.mascotState.y], [90, 164]);
+  context.handleMascotPointerUp(event());
+  assert.deepEqual(saves[1], [90, 164]);
 });
 
 test("service-worker install precaches every new mascot module, renderer dependency, and artwork", async () => {

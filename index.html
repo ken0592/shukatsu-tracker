@@ -8,10 +8,36 @@
     <link rel="manifest" href="./manifest.json" />
     <script src="./season-theme.js"></script>
     <link rel="stylesheet" href="./styles.css" />
+    <link rel="stylesheet" href="./scenes.css" />
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.110.8/dist/umd/supabase.min.js" crossorigin="anonymous"></script>
     <script src="./config.js"></script>
   </head>
   <body>
+    <svg width="0" height="0" aria-hidden="true" focusable="false" style="position:absolute">
+      <defs>
+        <!-- Isolate the saturated pigments of the original orange & gold costume.
+             Keep the neutral paper, calligraphy, skin tones and eyelids intact. -->
+        <filter id="mascot-dye" color-interpolation-filters="sRGB" x="0" y="0" width="100%" height="100%">
+          <feColorMatrix in="SourceGraphic" result="fabric" values="
+            0 0  0 0  0
+            0 0  0 0  0
+            0 0  0 0  0
+            4 0 -6 0 -0.84"/>
+          <feColorMatrix in="SourceGraphic" result="tone" values="
+            .28 .67 .05 0 0
+            .28 .67 .05 0 0
+            .28 .67 .05 0 0
+            0   0   0   1 0"/>
+          <feComponentTransfer in="tone" result="dyed">
+            <feFuncR id="mascot-dye-r" type="table" tableValues="0 1"/>
+            <feFuncG id="mascot-dye-g" type="table" tableValues="0 1"/>
+            <feFuncB id="mascot-dye-b" type="table" tableValues="0 1"/>
+          </feComponentTransfer>
+          <feComposite in="dyed" in2="fabric" operator="in" result="costume"/>
+          <feComposite in="costume" in2="SourceGraphic" operator="atop"/>
+        </filter>
+      </defs>
+    </svg>
     <header class="app-header">
       <div class="brand">
         <svg class="brand-icon" viewBox="0 0 36 36" fill="none" aria-hidden="true">
@@ -30,22 +56,22 @@
         </button>
       </div>
       <div class="header-actions">
-        <div class="header-account" id="accountPanel" role="group" aria-label="ログイン情報" hidden>
-          <span id="userEmailLabel">ログイン中</span>
-          <button class="secondary-button" id="refreshButton" type="button">同期更新</button>
-          <button class="secondary-button" id="importLocalButton" type="button" hidden>端末データを移す</button>
-        </div>
-        <button class="secondary-button" id="signOutButton" type="button" hidden>ログアウト</button>
         <button class="secondary-button" id="openScratchpadButton" type="button" aria-controls="scratchpadPanel" aria-expanded="false" disabled><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7M17 3a2.8 2.8 0 0 1 4 4l-9 9-5 1 1-5Z"/></svg>メモ</button>
         <button class="ai-button" id="openAiImportButton" type="button"><span aria-hidden="true">✦</span> AIでメモ整理</button>
-        <button class="primary-button" id="openFormButton" type="button" aria-label="企業を追加">＋ <span>企業を</span>追加</button>
+        <button class="primary-button" id="openFormButton" type="button" aria-label="企業を追加"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg><span>企業を</span>追加</button>
         <details class="header-more" id="moreActions">
           <summary aria-label="その他の操作" title="その他の操作">⋯</summary>
           <div class="header-more-panel">
+            <div class="header-account" id="accountPanel" role="group" aria-label="ログイン情報" hidden>
+              <span id="userEmailLabel">ログイン中</span>
+              <button class="secondary-button" id="refreshButton" type="button">同期更新</button>
+              <button class="secondary-button" id="importLocalButton" type="button" hidden>端末データを移す</button>
+              <button class="secondary-button" id="signOutButton" type="button" hidden>ログアウト</button>
+            </div>
             <p id="localPanel" hidden>このブラウザに保存しています。端末を替える前にバックアップを保存してください。</p>
             <button class="secondary-button" id="exportBackupButton" type="button">バックアップ</button>
             <button class="secondary-button" id="importBackupButton" type="button">復元</button>
-            <button class="secondary-button" id="resetMascotButton" type="button" hidden>マスコットをヘッダーに戻す</button>
+            <button class="secondary-button" id="resetMascotButton" type="button" hidden>マスコットを元の位置に戻す</button>
             <input id="importBackupInput" type="file" accept="application/json,.json" hidden />
             <div class="bulk-icon-controls" id="bulkIconControls" hidden>
               <button class="secondary-button small-button" id="bulkIconButton" type="button" aria-describedby="bulkIconStatus">未設定アイコンを一括設定</button>
@@ -64,7 +90,11 @@
     <dialog class="theme-dialog" id="themeDialog" aria-labelledby="themeTitle" aria-describedby="themeHint">
       <form id="themeForm">
         <h2 id="themeTitle">配色を選ぶ</h2>
-        <p id="themeHint">選ぶと画面全体で試せます。設定はこのブラウザーに保存されます。</p>
+        <p id="themeHint">着せ替えと背景を試せます。設定はこのブラウザーに保存されます。</p>
+        <div class="theme-preview scene" aria-hidden="true">
+          <strong id="themePreviewName"></strong>
+          <img class="scene-character" src="./assets/mascot-2-5d.png" alt="" draggable="false" />
+        </div>
         <div class="theme-options" role="radiogroup" aria-labelledby="themeTitle">
           <label class="theme-option">
             <span class="theme-sample" data-sample="seasonal" aria-hidden="true"></span>
@@ -112,12 +142,11 @@
     <main class="app-shell">
       <p class="local-panel" id="syncNotice" role="status" hidden></p>
       <section class="auth-panel" id="authPanel" hidden>
-        <div>
+        <div class="login-intro scene" id="loginIntro">
           <p class="eyebrow">Cloud Sync</p>
           <h2>ログインして同期</h2>
           <p>
-            メールアドレスとパスワードでログインすると、iPhoneとPCで同じ就活データを使えます。
-            データはログインした本人だけに表示されます。
+            スマホとPCで、企業情報や予定、ESを共有できます。データを見られるのはご本人だけです。
           </p>
         </div>
         <form class="auth-form" id="authForm">
@@ -140,10 +169,15 @@
       <div id="appContent" hidden>
         <section class="dashboard-grid dashboard-with-sidebar">
           <section class="panel agenda-panel" aria-labelledby="agendaTitle">
-            <div class="agenda-heading">
-              <h2 id="agendaTitle"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>締切・予定</h2>
-              <span id="agendaDate"></span>
-              <a class="mobile-link" href="#calendarPanel">カレンダーへ</a>
+            <div class="agenda-heading scene" id="agendaScene">
+              <div class="agenda-title">
+                <span id="agendaDate"></span>
+                <h2 id="agendaTitle">締切・予定</h2>
+                <a class="agenda-jump" href="#calendarPanel">
+                  <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="16" rx="3"/><path d="M8 3v4m8-4v4M4 10h16M8 14h1m3 0h1m3 0h1m-9 3h1m3 0h1"/></svg>
+                  カレンダーへ
+                </a>
+              </div>
             </div>
             <div class="agenda-tabs" role="group" aria-label="進行中の選考の予定">
               <button data-agenda="today" type="button">今日 <strong>0</strong></button>
@@ -156,11 +190,11 @@
 
           <article class="panel wide-panel company-panel" id="companyPanel">
             <div class="company-heading">
-              <h2>企業一覧 <span id="companyResultCount" role="status"></span></h2>
+              <h2><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 21h20M4 21V5a2 2 0 0 1 2-2h7a2 2 0 0 1 2 2v16M15 9h4a2 2 0 0 1 2 2v10M8 7h3M8 11h3M8 15h3M18 13h.3M18 17h.3"/></svg>企業一覧 <span id="companyResultCount" role="status"></span></h2>
               <div class="view-toggle" role="group" aria-label="企業一覧の表示切り替え">
-                <button class="view-button active" data-view-mode="normal" type="button">通常</button>
-                <button class="view-button" data-view-mode="medium" type="button">中型</button>
-                <button class="view-button" data-view-mode="compact" type="button">コンパクト</button>
+                <button class="view-button active" data-view-mode="normal" type="button"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><rect x="2" y="3" width="16" height="14" rx="2"/><path d="M2 8h16"/></svg>通常</button>
+                <button class="view-button" data-view-mode="medium" type="button"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><rect x="2" y="3" width="6" height="14" rx="1"/><rect x="12" y="3" width="6" height="14" rx="1"/></svg>中型</button>
+                <button class="view-button" data-view-mode="compact" type="button"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><rect x="2" y="2" width="6" height="6" rx="1"/><rect x="12" y="2" width="6" height="6" rx="1"/><rect x="2" y="12" width="6" height="6" rx="1"/><rect x="12" y="12" width="6" height="6" rx="1"/></svg>コンパクト</button>
               </div>
             </div>
             <div class="company-search">
@@ -241,7 +275,10 @@
           <aside class="dashboard-sidebar" aria-label="カレンダーとESの型">
           <article class="panel calendar-panel" id="calendarPanel" tabindex="-1">
             <div class="panel-heading">
-              <h2 id="calendarMonthLabel" aria-live="polite"></h2>
+              <div class="month-heading">
+                <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="16" rx="3"/><path d="M8 3v4m8-4v4M4 10h16M8 14h1m3 0h1m3 0h1m-9 3h1m3 0h1"/></svg>
+                <h2 id="calendarMonthLabel" aria-live="polite"></h2>
+              </div>
               <div class="calendar-controls" aria-label="カレンダー操作">
                 <button class="calendar-nav-button" id="prevCalendarButton" type="button" aria-label="前月">‹</button>
                 <button class="calendar-today-button" id="todayCalendarButton" type="button">今日</button>
@@ -607,7 +644,8 @@
     </dialog>
 
     <section class="mascot-help-panel" id="mascotHelpPanel" hidden role="dialog" aria-labelledby="mascotHelpTitle">
-      <div class="mascot-help-heading">
+      <div class="mascot-help-heading scene">
+        <img class="scene-character" src="./assets/mascot-2-5d.png" alt="" draggable="false" />
         <div>
           <p class="eyebrow">AI CHAT</p>
           <h2 id="mascotHelpTitle">AIに相談</h2>
@@ -679,6 +717,7 @@
       <span class="mascot-fallback" aria-hidden="true">祝</span>
       <img src="./assets/mascot-2-5d.png" alt="" decoding="async" draggable="false" />
       <span class="mascot-bubble" id="mascotBubble">今日もいける！</span>
+      <span class="mascot-caption" aria-hidden="true">✦ AIに相談</span>
     </button>
 
     <div class="celebration-overlay" id="celebrationOverlay" hidden>

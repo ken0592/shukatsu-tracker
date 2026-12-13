@@ -3194,12 +3194,6 @@ textarea {
 .brand-icon { width: 34px; height: 34px; color: var(--accent); }
 .brand h1 { font-size: 23px; }
 .brand .sync-pill { min-height: 26px; font-size: 12px; }
-.app-header { padding-right: 92px; }
-.mascot.is-docked {
-  top: 3px; left: auto; right: 22px; width: 52px; height: 60px;
-  transform: none; transition: none;
-}
-.mascot.is-docked .mascot-bubble { top: 100%; bottom: auto; }
 .detail-heading > div { min-width: 0; overflow-wrap: anywhere; }
 .detail-heading button { flex-shrink: 0; }
 .detail-form > .form-actions { position: sticky; bottom: -20px; z-index: 1; justify-content: flex-end; background: var(--panel); padding: 10px 0; }
@@ -3276,7 +3270,6 @@ textarea {
 @media (max-width: 860px) {
   .app-shell { padding: 12px 10px 100px; }
   .app-header { position: static; padding: 10px 12px; flex-wrap: wrap; gap: 9px; }
-  .mascot.is-docked { position: absolute; right: 14px; width: 38px; height: 43px; top: 1px; }
   .brand { gap: 8px; }
   .brand h1 { font-size: 20px; }
   .brand-icon { width: 30px; height: 30px; }
@@ -3391,7 +3384,7 @@ textarea {
 .theme-sample[data-sample="cyberpunk"]::after { --accent: var(--pink); }
 .theme-actions button { min-height: 43px; flex: 1 0 auto; padding: 0 10px; font-size: 14px; font-weight: 650; }
 @media (max-width: 860px) {
-  .brand { width: calc(100% - 48px); }
+  .brand { width: 100%; }
   .theme-button { margin-left: auto; }
   .theme-dialog { inset: auto 0 12px; margin: 0 auto; max-height: calc(100dvh - 24px); }
   #themeForm { padding: 16px; }
@@ -3403,11 +3396,11 @@ textarea {
 @media (max-width: 400px) {
   .brand { gap: 6px; }
   .brand .sync-pill { padding-inline: 7px; font-size: 11px; }
-  .theme-button { padding: 0; }
-  .theme-button span { display: none; }
   .theme-option small { font-size: 11px; }
 }
 @media (max-width: 350px) {
+  .theme-button { padding: 0; }
+  .theme-button span { display: none; }
   .brand h1 { font-size: 18px; }
   :root[data-theme="seasonal"] .app-header h1::after { display: none; }
   .theme-option { grid-template-columns: 46px 1fr 18px; gap: 7px; padding: 7px; }
@@ -3437,14 +3430,6 @@ textarea {
 }
 
 /* Translucent shells, with opaque fields where long text is edited. */
-:root[data-theme="skeleton"] body::before {
-  background:
-    radial-gradient(ellipse 46% 80% at 99% 4%, transparent 52%, #fff9 53%, #ffd6fd88 54%, transparent 61%),
-    radial-gradient(ellipse 48% 76% at 8% 86%, transparent 58%, #ffffff86 59%, #86f8f594 61%, transparent 66%),
-    radial-gradient(ellipse 65% 72% at 22% 14%, #dcfffe 6%, #75dbff 48%, transparent 72%),
-    radial-gradient(ellipse 50% 75% at 99% 68%, #fedcfd 9%, #c6aafa 50%, transparent 71%),
-    linear-gradient(135deg, #719cff, #a0f3e4 44%, #abc0ff 70%, #e8faff);
-}
 :root[data-theme="skeleton"] :is(.panel, .auth-panel, .daily-quote) {
   border: 1px solid var(--glass-edge); border-radius: 22px;
   background: var(--glass);
@@ -3495,14 +3480,6 @@ textarea {
 }
 
 /* Neon traces and a single static city layer. */
-:root[data-theme="cyberpunk"] body::before {
-  background:
-    linear-gradient(#62efff0c 1px, transparent 1px) 0 0 / 32px 32px,
-    linear-gradient(90deg, #62efff0c 1px, transparent 1px) 0 0 / 32px 32px,
-    url("./assets/neon-skyline.svg") center bottom / max(100%, 920px) auto no-repeat,
-    radial-gradient(ellipse at 15% 10%, #063950, transparent 56%),
-    radial-gradient(ellipse at 92% 5%, #46174e, transparent 58%), var(--bg);
-}
 :root[data-theme="cyberpunk"] .app-header {
   border-bottom-color: transparent;
   background: linear-gradient(100deg, var(--accent), #7973ff 60%, var(--pink)) bottom / 100% 2px no-repeat, var(--header);
@@ -3527,8 +3504,7 @@ textarea {
   border-color: #29607b;
 }
 :root[data-theme="cyberpunk"] :is(.agenda-panel, .template-panel, .daily-quote, .theme-dialog) { --trace: var(--pink); }
-:root[data-theme="cyberpunk"] :is(.agenda-panel, .daily-quote) { position: relative; isolation: isolate; }
-:root[data-theme="cyberpunk"] :is(.agenda-panel, .daily-quote)::before {
+:root[data-theme="cyberpunk"] .daily-quote::before {
   content: ""; position: absolute; inset: 0; pointer-events: none; z-index: -1;
   background: url("./assets/neon-skyline.svg") right bottom / 112% auto no-repeat;
   mask-image: linear-gradient(90deg, transparent 18%, #000 90%);
@@ -3569,8 +3545,6 @@ textarea {
 :root[data-theme="cyberpunk"] .company-group-card .company-icon {
   border-radius: 5px; border: 1px solid currentColor; color: var(--info);
 }
-:root[data-theme="cyberpunk"] .company-group-card:nth-child(3n+2) .company-icon { color: var(--pink); }
-:root[data-theme="cyberpunk"] .company-group-card:nth-child(3n) .company-icon { color: var(--green); }
 :root[data-theme="cyberpunk"] :is(.calendar-date, .calendar-counts, .branch-dates, .agenda-tabs strong, .schedule-date) {
   font-variant-numeric: tabular-nums;
 }

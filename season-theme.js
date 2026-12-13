@@ -28,6 +28,36 @@
     terracotta: { name: "テラコッタ", color: "#a34a33" },
     midnight: { name: "ミッドナイト", color: "#151a22" }
   };
+  // Nine luminance stops for the fabric, enamel and metallic trim. One SVG
+  // filter dresses the live WebGL canvas and the still artwork identically.
+  const outfits = {
+    spring:     "230f28 571632 901e48 c93b70 f07aa4 ffafc6 f2b068 ffdfae fff9ef",
+    summer:     "051f26 07383c 09575a 078174 18b393 5acfb1 e5b75a fff1ac fffff3",
+    autumn:     "300c07 6a1806 9e260b d5320c f75512 ff922c fbb535 ffdf61 fffbe9",
+    winter:     "0b1c4b 14346c 225491 4170b5 638edc 95c7ff f0c779 ffe1ad fffdf0",
+    skeleton:   "101f57 174075 11609d 218ece 4fcde8 95f4fb afb1ff ead5ff ffffff",
+    cyberpunk:  "0d0a24 17194b 362379 811398 ee2abe ff73d6 119ed0 2efffc e1fffe",
+    teal:       "042425 093b39 065452 08716b 0d9385 43b5a0 d09b52 f4d09a fff6d5",
+    lavender:   "210f3e 381758 542c82 8051bc a778de d1adf5 dca5cb ffd4e0 fff5ff",
+    terracotta: "300d0a 5a1e11 833522 ab4027 c95d3c e98d62 e8a95f ffda97 ffffdd",
+    midnight:   "030a27 101842 242e64 394d93 506fbd 6799e9 9cc4f3 a4e6ff f1faff"
+  };
+  let lastOutfit;
+
+  function dressMascot(palette) {
+    if (lastOutfit === palette) return;
+    const ramps = ["r", "g", "b"].map(channel => doc.querySelector("#mascot-dye-" + channel));
+    // During the first pass in <head> the inline SVG has not been parsed yet.
+    if (ramps.some(ramp => !ramp)) return;
+    const stops = outfits[palette].split(" ");
+    ramps.forEach((ramp, channel) => {
+      const start = channel * 2;
+      const values = stops.map(hex => (parseInt(hex.slice(start, start + 2), 16) / 255).toFixed(4));
+      ramp.setAttribute("tableValues", values.join(" "));
+    });
+    lastOutfit = palette;
+    doc.documentElement.dataset.outfit = palette;
+  }
   const validTheme = value => Object.hasOwn(themes, value) ? value : "seasonal";
   let saved = "seasonal";
   try {
@@ -42,11 +72,14 @@
     const theme = preview ?? saved;
     const season = doc.documentElement.dataset.season;
     doc.documentElement.dataset.theme = theme;
+    dressMascot(theme === "seasonal" ? season : theme);
     doc.querySelector('meta[name="theme-color"]')?.setAttribute("content", themes[theme].color || colors[season]);
     const button = doc.querySelector("#openThemeButton");
     if (button) button.title = `配色を選ぶ（現在は${themes[theme].name}）`;
     const hint = doc.querySelector("#seasonDescription");
     if (hint) hint.textContent = `自動切り替え · 今は${descriptions[season]}`;
+    const previewName = doc.querySelector("#themePreviewName");
+    if (previewName) previewName.textContent = theme === "seasonal" ? descriptions[season] : themes[theme].name;
   }
 
   function refresh() {

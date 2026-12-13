@@ -1,0 +1,288 @@
+/* The illustration sits behind the controls. Keep the same painting visible
+   on the dashboard, in the palette preview, and in the assistant. */
+:root {
+  --scene-light: color-mix(in srgb, var(--glow) 60%, var(--panel));
+  --scene-sky: radial-gradient(circle at 59% 28%, #fff6cc 0 10px, #ffefc055 11px, transparent 34px),
+    linear-gradient(90deg, var(--soft), transparent 68%),
+    linear-gradient(175deg, var(--glow) 8%, var(--panel) 60%, var(--glow));
+  --scene-image: var(--scene-sky);
+  --scene-ink: var(--text);
+  --scene-secondary: var(--accent-text);
+  --scene-border: color-mix(in srgb, var(--accent) 18%, transparent);
+  --mascot-shadow: drop-shadow(0 5px 5px rgb(31 58 90 / 15%));
+}
+:root[data-theme="seasonal"] {
+  --scene-image: var(--season-motif), var(--season-motif), var(--scene-sky);
+}
+:root[data-theme="midnight"] {
+  --scene-sky: radial-gradient(circle at 59% 27%, #fffbd8 0 10px, #ffefc029 11px, transparent 28px),
+    radial-gradient(ellipse at 62% 20%, #426298, #18243e 70%);
+}
+:root[data-theme="skeleton"] {
+  --scene-image: linear-gradient(100deg, #f1fcffe8, #e4f6fe7a 43%, transparent 65%), url("./assets/prism-glass.webp");
+  --scene-ink: #092e51; --scene-secondary: #134e74;
+  --mascot-shadow: drop-shadow(0 1px 1px #fff) drop-shadow(0 5px 7px #3263b544);
+  --glass: linear-gradient(130deg, #fafdff9e, #e4f4ff66 56%, #ffffff91);
+}
+:root[data-theme="cyberpunk"] {
+  --scene-image: linear-gradient(100deg, #090f29fa, #0b1032aa 38%, #12073314 69%), url("./assets/district-night.webp");
+  --scene-ink: #fff; --scene-secondary: #93fbff; --scene-border: #63e9fb6e;
+  --mascot-shadow: drop-shadow(1px 0 1px #30f2ffaa) drop-shadow(-2px 1px 2px #ff41c9aa) drop-shadow(0 5px 4px #07081f);
+}
+:root[data-theme="skeleton"] body::before {
+  background: url("./assets/prism-glass.webp") center / cover no-repeat, var(--bg);
+}
+:root[data-theme="cyberpunk"] body::before {
+  background: linear-gradient(#080e2745, #080d204d), url("./assets/district-night.webp") center / cover no-repeat, var(--bg);
+}
+:root[data-theme="skeleton"] .company-panel {
+  -webkit-backdrop-filter: blur(6px) saturate(135%); backdrop-filter: blur(6px) saturate(135%);
+}
+:root[data-theme="cyberpunk"] .company-panel {
+  background: linear-gradient(90deg, var(--accent), #8672fb, transparent) 0 0 / 66% 2px no-repeat,
+    linear-gradient(125deg, #09132bf0, #110f2ebd);
+  -webkit-backdrop-filter: blur(7px); backdrop-filter: blur(7px);
+}
+:root[data-theme="cyberpunk"] .company-group-card {
+  background: repeating-linear-gradient(115deg, #51def0ba 0 3px, transparent 3px 6px) right 12px top / 27px 3px no-repeat,
+    linear-gradient(125deg, #14233ff5, #141b35e6 62%, #211b43ed);
+}
+:root[data-theme="cyberpunk"] .app-header { background-color: #080e21ef; }
+
+/* Keep the account controls together without crowding the toolbar. */
+.header-more-panel .header-account {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 6px;
+  padding-bottom: 12px; margin-bottom: 12px; border-bottom: 1px solid var(--line);
+}
+.header-more-panel .header-account #userEmailLabel {
+  grid-column: 1 / -1; margin: 2px 3px 6px; max-width: 100%; font-size: 13px;
+}
+.header-more-panel #importLocalButton { grid-column: 1 / -1; grid-row: 3; }
+.app-header .sync-pill::before {
+  content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; margin-right: 6px;
+}
+.app-header .brand h1 { letter-spacing: .02em; font-weight: 780; }
+.app-header .theme-button { min-height: 38px; }
+.header-actions > .primary-button { display: inline-flex; align-items: center; justify-content: center; }
+#openFormButton .ui-icon { width: 16px; margin-right: 5px; stroke-width: 2.4; }
+.month-heading, .company-panel .view-button { display: inline-flex; align-items: center; gap: 6px; }
+.company-heading h2 .ui-icon, .month-heading .ui-icon { color: var(--accent-text); width: 1.08em; height: 1.08em; }
+.company-panel .view-button .ui-icon { width: 15px; height: 15px; }
+#companyResultCount {
+  padding: 2px 8px; border-radius: 6px; background: var(--soft);
+  font-size: 13px; font-variant-numeric: tabular-nums; letter-spacing: 0;
+}
+.company-panel .company-group-card {
+  box-shadow: 0 2px 7px color-mix(in srgb, var(--accent-text) 5%, transparent);
+}
+.company-group-card .company-group-open strong { line-height: 1.45; }
+.company-list:not(.compact-view) .company-branch-detail { gap: 6px; }
+.company-list:not(.compact-view) .company-branches:has(> :only-child) { align-content: stretch; }
+.company-branch .branch-dates { gap: 4px 12px; font-variant-numeric: tabular-nums; }
+.branch-dates time { display: inline-flex; align-items: center; gap: 4px; }
+.branch-dates .ui-icon { width: 14px; height: 14px; }
+.company-add-branch .ui-icon { color: var(--accent-text); }
+:root[data-theme="cyberpunk"] .company-group-card .company-icon {
+  color: color-mix(in srgb, var(--company-color) 36%, #e9ffff);
+  background: color-mix(in srgb, var(--company-color) 12%, #0b0f23);
+}
+@container (max-width: 480px) {
+  .company-panel .view-button .ui-icon { display: none; }
+  #companyResultCount { font-size: 12px; padding: 1px 5px; }
+}
+@container (max-width: 326px) {
+  .company-heading h2 .ui-icon { display: none; }
+}
+
+/* A backdrop filter traps fixed-position descendants. Remove it only
+   while the mascot floats, and frost the text area with a solid tint. */
+:root[data-theme="skeleton"] :is(.agenda-panel, .auth-panel):has(.mascot:not(.is-docked)) {
+  -webkit-backdrop-filter: none; backdrop-filter: none;
+  background: #edf8ffdf;
+}
+.scene {
+  position: relative;
+  background-color: var(--scene-light);
+  background-image: var(--scene-image);
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+  color: var(--scene-ink);
+}
+:root[data-theme="seasonal"] .scene {
+  background-size: 17px 17px, 12px 12px, cover, cover, cover;
+  background-position: 41% 10%, 68% 42%, center, center, center;
+}
+:root:not([data-theme="cyberpunk"], [data-theme="skeleton"]) .scene::before {
+  content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+  background: linear-gradient(90deg, transparent 19%, color-mix(in srgb, var(--accent) 68%, transparent) 57%, var(--accent));
+  -webkit-mask: url("./assets/lakeside.svg") center bottom / 100% 100% no-repeat;
+  mask: url("./assets/lakeside.svg") center bottom / 100% 100% no-repeat;
+}
+.scene > :not(.mascot) { position: relative; }
+:root[data-theme="cyberpunk"] .scene { background-position: 50% 52%; }
+.agenda-panel { --inset: 18px; padding: 0 var(--inset) 12px; }
+.agenda-heading {
+  margin: 0 calc(0px - var(--inset)); min-height: 128px;
+  padding: 14px 126px 14px var(--inset); border-radius: 13px 13px 0 0;
+  border-bottom: 1px solid var(--scene-border);
+}
+.agenda-title { min-width: 0; }
+.agenda-heading #agendaDate {
+  display: block; color: var(--scene-secondary); margin: 0 0 4px; font-size: 13px; font-weight: 700;
+  font-variant-numeric: tabular-nums; letter-spacing: .03em;
+}
+.agenda-heading #agendaTitle {
+  font-size: 23px; line-height: 1.32; font-weight: 780; letter-spacing: .025em; color: var(--scene-ink);
+}
+.agenda-jump {
+  display: inline-flex; align-items: center; gap: 6px; margin-top: 9px; padding: 4px 10px;
+  min-height: 32px; border: 1px solid var(--scene-border);
+  background: color-mix(in srgb, var(--panel) 66%, transparent); color: var(--scene-secondary);
+  font-size: 12px; font-weight: 700; text-decoration: none; border-radius: 999px;
+}
+.agenda-jump .ui-icon { width: 15px; height: 15px; color: inherit; }
+.agenda-jump:hover { background: var(--panel); }
+:root[data-theme="skeleton"] .agenda-heading { border-radius: 21px 21px 0 0; }
+:root[data-theme="cyberpunk"] :is(.agenda-heading, .theme-preview) { border-radius: 4px 4px 0 0; }
+:root[data-theme="cyberpunk"] .agenda-jump { border-radius: 4px; }
+:root[data-theme="cyberpunk"] #agendaTitle { color: white; text-shadow: 0 2px 10px #070b2c; }
+.agenda-tabs { margin-top: 6px; }
+.schedule-item { padding: 9px 1px; }
+.schedule-date { border: 1px solid color-mix(in srgb, currentColor 14%, transparent); border-radius: 10px; }
+.schedule-item > span:last-child { color: var(--muted); }
+.schedule-company strong { line-height: 1.45; }
+.agenda-tabs strong { font-variant-numeric: tabular-nums; }
+
+/* Shared costume lighting for the animated, static and celebratory versions. */
+:root[data-outfit] :is([data-mascot-motion] > img, .mascot-motion-canvas, .scene-character) {
+  filter: url("#mascot-dye") var(--mascot-shadow);
+}
+.scene-character { display: block; object-fit: contain; pointer-events: none; }
+.mascot { filter: none; }
+.mascot.is-docked {
+  position: absolute; top: 50%; right: 12px; left: auto; width: 102px; height: 116px;
+  transform: translateY(-54%); transition: none; z-index: 1;
+}
+.mascot-caption {
+  display: none; position: absolute; z-index: 2; left: 50%; transform: translateX(-50%); bottom: -6px;
+  background: var(--panel); color: var(--accent-text); border-radius: 999px; font-size: 11px; font-weight: 740;
+  white-space: nowrap; padding: 3px 9px; border: 1px solid var(--accent-line); box-shadow: 0 2px 6px #17203324;
+}
+.mascot.is-docked .mascot-caption { display: block; }
+.mascot.is-docked:hover .mascot-caption { background: var(--fill); color: var(--on-fill); }
+.mascot.is-docked .mascot-bubble { top: 3px; right: 88%; }
+.mascot .mascot-bubble { color: var(--accent-text); background: var(--panel); border-color: var(--accent-line); }
+:root[data-theme="cyberpunk"] .mascot-caption {
+  border-color: var(--accent); border-radius: 4px; box-shadow: 0 0 10px #42f5ec42; background: #080c21;
+}
+:root[data-theme="cyberpunk"] .mascot:hover .mascot-caption { background: var(--accent); }
+.auth-panel {
+  margin: clamp(20px, 8vh, 96px) auto; width: min(100%, 1090px); align-items: stretch;
+  padding: 12px; border-radius: 20px;
+}
+.login-intro {
+  flex: 1; display: flex; flex-direction: column; justify-content: center;
+  padding: 24px 150px 24px 24px; border-radius: 12px;
+}
+.login-intro h2 { font-size: 23px; margin: 3px 0 8px; }
+.auth-panel .login-intro p { color: var(--scene-ink); max-width: 36ch; font-size: 14px; }
+.auth-panel .login-intro .eyebrow { color: var(--scene-secondary); font-size: 12px; }
+.auth-form { flex: 0 1 360px; padding: 16px; }
+.login-intro .mascot.is-docked { width: 126px; height: 144px; }
+.auth-actions button { flex: 1; min-height: 42px; }
+:root[data-theme="cyberpunk"] .login-intro {
+  background-image: linear-gradient(90deg, #080d26f7, #080d26bd 54%, #080d2612 82%), url("./assets/district-night.webp");
+}
+:root[data-theme="skeleton"] .login-intro {
+  background-image: linear-gradient(90deg, #effbfff5, #e4f6fed6 54%, transparent 81%), url("./assets/prism-glass.webp");
+}
+:root:not([data-theme="skeleton"], [data-theme="cyberpunk"]) .login-intro::before {
+  background: linear-gradient(90deg, transparent 30%, color-mix(in srgb, var(--accent) 20%, transparent) 50%, var(--accent) 90%);
+}
+
+/* Make a full-size preview visible even when a phone covers the dashboard. */
+.theme-preview {
+  display: flex; flex: none; align-items: center; min-height: 120px; margin: 0 0 14px;
+  padding: 10px 122px 10px 16px; border: 1px solid var(--scene-border); border-radius: 14px;
+}
+.theme-preview strong { font-size: 18px; letter-spacing: .025em; }
+.theme-preview .scene-character { position: absolute; inset: 3% 12px 3% auto; height: 94%; }
+#themeForm { padding: 18px; }
+#themeHint { margin: 3px 0 10px; }
+.theme-options { gap: 6px; }
+.theme-option { min-height: 54px; padding-block: 6px; }
+.theme-option .theme-sample { height: 40px; }
+.theme-actions { padding-top: 12px; }
+.theme-sample[data-sample="cyberpunk"], .theme-sample[data-sample="skeleton"] {
+  background-size: cover; background-position: center; box-shadow: inset 0 0 0 1px #fff4;
+}
+.theme-sample[data-sample="cyberpunk"] { background-image: url("./assets/district-night.webp"); }
+.theme-sample[data-sample="skeleton"] { background-image: url("./assets/prism-glass.webp"); }
+.theme-sample:is([data-sample="cyberpunk"], [data-sample="skeleton"])::before,
+.theme-sample:is([data-sample="cyberpunk"], [data-sample="skeleton"])::after { content: none; }
+
+.mascot-help-panel {
+  z-index: 76; bottom: max(18px, env(safe-area-inset-bottom)); max-height: calc(100dvh - 42px);
+  border-radius: 16px;
+}
+.mascot-help-heading { position: sticky; margin: -14px -14px 0; top: -14px; padding: 12px; min-height: 84px; gap: 6px; }
+.mascot-help-heading .scene-character { width: 56px; height: 66px; }
+.mascot-help-heading > div { margin-right: auto; }
+.mascot-help-heading h2 { font-size: 16px; white-space: nowrap; }
+.mascot-help-heading .eyebrow { color: var(--scene-secondary); font-size: 10px; }
+.mascot-help-heading .small-button { font-size: 12px; white-space: nowrap; padding-inline: 8px; }
+.mascot-help-heading .icon-button { flex: 0 0 32px; }
+.mascot-help-panel .help-chat-log { max-height: min(330px, 42dvh); }
+.mascot-help-panel .help-message.assistant { border-radius: 4px 14px 14px; }
+.mascot-help-panel .help-message.user { border-radius: 14px 4px 14px 14px; }
+:root[data-theme] .celebration-overlay .celebration-card {
+  background: linear-gradient(0deg, var(--panel) 0 41%, transparent 74%), var(--scene-image);
+  background-size: cover; background-position: center; border: 1px solid var(--accent-line);
+}
+:root[data-theme="seasonal"] .celebration-overlay .celebration-card {
+  background: linear-gradient(0deg, var(--panel) 0 41%, transparent 74%), var(--scene-sky);
+}
+:root[data-theme] .celebration-overlay .celebration-card::before,
+:root[data-theme] .celebration-overlay .celebration-card::after { display: none; }
+:root[data-theme] .celebration-card h2 { color: var(--accent-text); text-shadow: none; }
+:root[data-theme] .celebration-overlay.is-rejection .celebration-card h2 { color: var(--red); }
+@media (max-width: 860px) {
+  .agenda-panel { --inset: 14px; padding-bottom: 8px; }
+  .agenda-heading { min-height: 110px; padding-block: 9px; padding-right: 108px; }
+  .agenda-heading #agendaTitle { font-size: 20px; }
+  .agenda-heading #agendaDate { margin-bottom: 2px; }
+  .agenda-jump { margin-top: 5px; }
+  .mascot.is-docked, .login-intro .mascot.is-docked { height: 98px; width: 86px; }
+  .agenda-tabs { margin-top: 2px; }
+  .agenda-panel .schedule-item { padding-block: 6px; }
+  .auth-panel .login-intro { flex: none; width: 100%; padding: 14px 110px 14px 14px; }
+  .auth-panel { margin: 4px auto; flex-direction: column; gap: 8px; max-width: 560px; }
+  .auth-panel .auth-form { flex: auto; width: 100%; padding: 8px; }
+  .login-intro h2 { font-size: 19px; }
+  .auth-panel .login-intro p { font-size: 13px; }
+  #themeForm { padding: 14px; }
+}
+@media (max-width: 370px) {
+  .auth-panel .login-intro { padding-right: 96px; }
+  .login-intro .mascot.is-docked { right: 6px; }
+  .login-intro h2 { font-size: 17px; }
+  .mascot-help-heading .scene-character { width: 40px; }
+  .mascot-help-heading { padding-inline: 8px; }
+  .mascot-help-heading .small-button { padding-inline: 4px; font-size: 11px; }
+  .theme-preview { min-height: 94px; padding: 8px 96px 8px 12px; }
+  .theme-preview strong { font-size: 15px; }
+}
+@media (max-height: 720px) {
+  #themeForm { padding-block: 12px; }
+  .theme-preview { min-height: 86px; margin-bottom: 10px; }
+  .theme-option { min-height: 50px; padding-block: 4px; }
+  .theme-option .theme-sample { height: 36px; }
+}
+@media (max-height: 490px) { .theme-preview { display: none; } }
+@media (prefers-reduced-transparency: reduce) {
+  :root[data-theme] .company-panel { background: var(--panel); backdrop-filter: none; }
+}
+@media (forced-colors: active) {
+  .scene { background-image: none; }
+}
