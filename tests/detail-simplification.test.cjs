@@ -10,7 +10,7 @@ function load(context, name) {
   assert.ok(start >= 0 && end > 0);
   vm.runInContext(tail.slice(0, end + 1), context);
 }
-test('画面から外した業種・予定・面接メモは基本編集や詳細保存で消えない', async () => {
+test('フォームにない業種・予定・面接メモは基本編集や詳細保存で消えない', async () => {
   const original = { id: 'a', companyName: '検証A社', industry: '旧業種', eventDate: '2026-10-01', eventType: '面接', interviewNotes: '保存済みの面接メモ', memo: '元のメモ', priority: '中', trackType: '夏インターン', status: '気になる', esItems: [], esContent: '', updatedAt: 'v1', createdAt: 'v0' };
   const values = { companyName: '検証A社', trackType: '夏インターン', status: '気になる', deadline: '', priority: '最優先', mypageId: '', officialUrl: '', logoUrl: '', mypageUrl: '', esContent: '', memo: '編集したメモ' };
   const state = { entries: [original], editingId: 'a', editingBaseEntry: original, entryDraft: null, mode: 'local', detailEditingId: 'a', detailBaseEntry: original };
@@ -28,6 +28,37 @@ test('画面から外した業種・予定・面接メモは基本編集や詳�
   await context.handleDetailSubmit({ preventDefault() {} });
   assert.equal(state.entries[0].memo, '詳細のメモ');
   for (const field of ['industry', 'eventDate', 'eventType', 'interviewNotes']) assert.equal(state.entries[0][field], original[field]);
+});
+test('予定の変更と解除では従来の進捗と複数のESを保持し、明示的な進捗変更は反映する', async () => {
+  const original = {
+    id: 'a', companyName: '検証A社', trackType: '本選考', status: '一次面接',
+    eventDate: '2026-12-13', eventType: '面接', esContent: '回答1\n回答2',
+    esItems: [{ id: 'q1', answer: '回答1' }, { id: 'q2', answer: '回答2' }]
+  };
+  const values = { ...original, status: '選考中', eventDate: '2026-12-14', eventType: 'Webテスト', esContent: 'プレビュー' };
+  const state = { entries: [original], editingId: 'a', editingBaseEntry: original, mode: 'local' };
+  const entryForm = { dataset: { initialStatus: '選考中' }, elements: { esContent: { readOnly: true } } };
+  const context = vm.createContext({
+    state, FormData: class { get(name) { return values[name] ?? ''; } },
+    els: { entryForm, entryDialog: { close() {} } },
+    normalizeEntry: e => ({ ...e }), entryEsText: e => e.esContent, normalizeEsItems: () => [],
+    aiImportIdentityKey: e => e.companyName + e.trackType, nextCompanySortOrder: () => 0, getEntryCelebration: () => null,
+    updateEntrySaveButton() {}, saveLocalEntries: () => true, resetEntryForm() {}, render() {}, showToast() {}
+  });
+  load(context, 'handleEntrySubmit');
+  await context.handleEntrySubmit({ preventDefault() {} });
+  assert.equal(state.entries[0].eventDate, '2026-12-14');
+  assert.equal(state.entries[0].eventType, 'Webテスト');
+  assert.equal(state.entries[0].status, '一次面接');
+  assert.equal(state.entries[0].esContent, original.esContent);
+  assert.deepEqual(state.entries[0].esItems, original.esItems);
+  state.editingBaseEntry = state.entries[0];
+  Object.assign(values, { eventDate: '', eventType: '', status: '採用' });
+  await context.handleEntrySubmit({ preventDefault() {} });
+  assert.equal(state.entries[0].eventDate, '');
+  assert.equal(state.entries[0].eventType, '');
+  assert.equal(state.entries[0].status, '採用');
+  assert.deepEqual(state.entries[0].esItems, original.esItems);
 });
 test('志望度4段階はAI・CSVと優先順位の並びで維持される', () => {
   const ai = require('../ai.js'), csv = require('../csv-import.js');

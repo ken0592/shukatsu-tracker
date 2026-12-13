@@ -13,26 +13,32 @@
   </head>
   <body>
     <header class="app-header">
-      <div>
-        <p class="eyebrow">Job Hunt Tracker</p>
+      <div class="brand">
+        <svg class="brand-icon" viewBox="0 0 36 36" fill="none" aria-hidden="true">
+          <rect width="36" height="36" rx="10" fill="currentColor"/>
+          <path d="M13 13v-2a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v2m-13 0h16a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H10a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2Z" stroke="white" stroke-width="1.85"/>
+          <path d="m14 19 3 3 5-5" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
         <h1>就活管理</h1>
+        <span class="sync-pill" id="syncStatus" role="status">読み込み中</span>
       </div>
       <div class="header-actions">
-        <span class="sync-pill" id="syncStatus">読み込み中</span>
         <div class="header-account" id="accountPanel" role="group" aria-label="ログイン情報" hidden>
           <span id="userEmailLabel">ログイン中</span>
           <button class="secondary-button" id="refreshButton" type="button">同期更新</button>
           <button class="secondary-button" id="importLocalButton" type="button" hidden>端末データを移す</button>
         </div>
         <button class="secondary-button" id="signOutButton" type="button" hidden>ログアウト</button>
-        <button class="secondary-button" id="openScratchpadButton" type="button" aria-controls="scratchpadPanel" aria-expanded="false" disabled>✎ メモ</button>
+        <button class="secondary-button" id="openScratchpadButton" type="button" aria-controls="scratchpadPanel" aria-expanded="false" disabled><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7M17 3a2.8 2.8 0 0 1 4 4l-9 9-5 1 1-5Z"/></svg>メモ</button>
         <button class="ai-button" id="openAiImportButton" type="button"><span aria-hidden="true">✦</span> AIでメモ整理</button>
-        <button class="primary-button" id="openFormButton" type="button">＋ 追加</button>
+        <button class="primary-button" id="openFormButton" type="button" aria-label="企業を追加">＋ <span>企業を</span>追加</button>
         <details class="header-more" id="moreActions">
           <summary aria-label="その他の操作" title="その他の操作">⋯</summary>
           <div class="header-more-panel">
+            <p id="localPanel" hidden>このブラウザに保存しています。端末を替える前にバックアップを保存してください。</p>
             <button class="secondary-button" id="exportBackupButton" type="button">バックアップ</button>
             <button class="secondary-button" id="importBackupButton" type="button">復元</button>
+            <button class="secondary-button" id="resetMascotButton" type="button" hidden>マスコットをヘッダーに戻す</button>
             <input id="importBackupInput" type="file" accept="application/json,.json" hidden />
             <div class="bulk-icon-controls" id="bulkIconControls" hidden>
               <button class="secondary-button small-button" id="bulkIconButton" type="button" aria-describedby="bulkIconStatus">未設定アイコンを一括設定</button>
@@ -49,6 +55,7 @@
     </header>
 
     <main class="app-shell">
+      <p class="local-panel" id="syncNotice" role="status" hidden></p>
       <section class="auth-panel" id="authPanel" hidden>
         <div>
           <p class="eyebrow">Cloud Sync</p>
@@ -68,98 +75,127 @@
             <input id="authPasswordInput" type="password" autocomplete="current-password" required placeholder="新規登録は8文字以上" />
           </label>
           <div class="auth-actions">
-            <button class="primary-button" id="signInButton" type="button">ログイン</button>
+            <button class="primary-button" id="signInButton" type="submit">ログイン</button>
             <button class="secondary-button" id="signUpButton" type="button">新規登録</button>
           </div>
           <p class="auth-message" id="authMessage" role="status"></p>
         </form>
       </section>
 
-<section class="local-panel" id="localPanel" hidden>
-        <strong>今は端末保存モードです。</strong>
-        <span>Supabaseの設定を入れると、ログインとPC/iPhone同期が有効になります。</span>
-      </section>
-
-      <div id="appContent">
-        <section class="daily-quote" id="dailyQuote" aria-label="今日の偉人の格言"></section>
-
+      <div id="appContent" hidden>
         <section class="dashboard-grid dashboard-with-sidebar">
-          <article class="panel wide-panel">
-            <div class="panel-heading">
-              <h2>企業一覧</h2>
-              <div class="list-toolbar">
-                <div class="filter-row track-filter-row" role="group" aria-label="選考タイプ">
-                  <button class="filter-button track-filter-button active" data-filter="all" type="button"><span>すべて</span><strong data-filter-count="all">0</strong></button>
-                  <button class="filter-button track-filter-button" data-filter="夏インターン" type="button"><span>夏インターン</span><strong data-filter-count="夏インターン">0</strong></button>
-                  <button class="filter-button track-filter-button" data-filter="秋インターン" type="button"><span>秋インターン</span><strong data-filter-count="秋インターン">0</strong></button>
-                  <button class="filter-button track-filter-button" data-filter="冬インターン" type="button"><span>冬インターン</span><strong data-filter-count="冬インターン">0</strong></button>
-                  <button class="filter-button track-filter-button" data-filter="早期選考" type="button"><span>早期選考</span><strong data-filter-count="早期選考">0</strong></button>
-                  <button class="filter-button track-filter-button" data-filter="本選考" type="button"><span>本選考</span><strong data-filter-count="本選考">0</strong></button>
-                  <button class="filter-button track-filter-button" data-filter="インターン" type="button"><span>未分類インターン</span><strong data-filter-count="インターン">0</strong></button>
-                  <button class="filter-button track-filter-button trash-filter-button" data-filter="trash" type="button"><span>ゴミ箱</span><strong data-filter-count="trash">0</strong></button>
-                </div>
-                <div class="filter-row status-filter-row" role="group" aria-label="選考状態">
-                  <button class="filter-button" data-filter="active" type="button">選考中</button>
-                  <button class="filter-button" data-filter="finished" type="button">結果済み</button>
-                </div>
-                <div class="view-toggle" role="group" aria-label="企業一覧の表示切り替え">
-                  <button class="view-button active" data-view-mode="normal" type="button">通常</button>
-                  <button class="view-button" data-view-mode="medium" type="button">中型</button>
-                  <button class="view-button" data-view-mode="compact" type="button">コンパクト</button>
-                </div>
-                <button class="delete-button empty-trash-button" id="emptyTrashButton" type="button" hidden>ゴミ箱を空にする</button>
+          <section class="panel agenda-panel" aria-labelledby="agendaTitle">
+            <div class="agenda-heading">
+              <h2 id="agendaTitle"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>締切・予定</h2>
+              <span id="agendaDate"></span>
+              <a class="mobile-link" href="#calendarPanel">カレンダーへ</a>
+            </div>
+            <div class="agenda-tabs" role="group" aria-label="進行中の選考の予定">
+              <button data-agenda="today" type="button">今日 <strong>0</strong></button>
+              <button data-agenda="week" type="button">7日以内 <strong>0</strong></button>
+              <button data-agenda="overdue" type="button">期限超過 <strong>0</strong></button>
+            </div>
+            <div id="agendaList" class="schedule-list" aria-live="polite"></div>
+            <button class="agenda-more" id="agendaMore" aria-controls="agendaList" aria-expanded="false" type="button" hidden></button>
+          </section>
+
+          <article class="panel wide-panel company-panel" id="companyPanel">
+            <div class="company-heading">
+              <h2>企業一覧 <span id="companyResultCount" role="status"></span></h2>
+              <div class="view-toggle" role="group" aria-label="企業一覧の表示切り替え">
+                <button class="view-button active" data-view-mode="normal" type="button">通常</button>
+                <button class="view-button" data-view-mode="medium" type="button">中型</button>
+                <button class="view-button" data-view-mode="compact" type="button">コンパクト</button>
               </div>
             </div>
-            <div class="track-guide" aria-label="選考タイプの使い分け">
-              <span><strong>企業ごとに1枚</strong>中に夏・秋・冬インターンや各選考を追加</span>
-              <span><strong>選考ごとの記録</strong>ES・メモ・進捗を切り替えて管理</span>
-              <span><strong>早期選考</strong>インターン後などの早い本選考</span>
-              <span><strong>本選考</strong>内定に向けた通常選考</span>
+            <div class="company-search">
+              <label class="keyword-search">
+                <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="7.5"/><path d="m16 16 5 5"/></svg>
+                <input id="companySearchInput" type="search" aria-label="キーワード" placeholder="企業名・ES・メモで検索" />
+              </label>
+              <select id="companySortInput" aria-label="企業の並び順">
+                <option value="name">企業名順</option>
+                <option value="deadline">締切が近い順</option>
+                <option value="priority">志望度順</option>
+                <option value="updated">更新が新しい順</option>
+              </select>
+              <button type="button" id="toggleFilters" class="secondary-button" aria-controls="companyFilters" aria-expanded="false">
+                <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h4m4 0h10M3 17h10m4 0h4"/><circle cx="9" cy="7" r="2.3"/><circle cx="15" cy="17" r="2.3"/></svg><span>絞り込み</span>
+              </button>
             </div>
-            <div class="search-controls" aria-label="検索条件">
-              <label>
-                キーワード
-                <input id="companySearchInput" type="search" placeholder="企業名、メモで検索" />
-              </label>
-              <label>
-                締切
-                <select id="deadlineFilterInput">
-                  <option value="all">すべて</option>
-                  <option value="within7">7日以内</option>
-                  <option value="within14">14日以内</option>
-                  <option value="overdue">期限切れ</option>
-                  <option value="hasDeadline">締切あり</option>
-                  <option value="none">締切なし</option>
-                </select>
-              </label>
-              <label>
-                志望度
-                <select id="priorityFilterInput">
-                  <option value="all">すべて</option>
-                  <option>最優先</option>
-                  <option>高</option>
-                  <option>中</option>
-                  <option>低</option>
-                  <option value="未定">未設定</option>
-                </select>
-              </label>
-              <button class="secondary-button" id="clearFiltersButton" type="button">条件クリア</button>
+            <div id="companyFilters">
+              <div class="filter-row track-filter-row" role="group" aria-label="選考タイプ">
+                <button class="filter-button track-filter-button active" data-filter="all" type="button"><span>すべて</span><strong data-filter-count="all">0</strong></button>
+                <button class="filter-button track-filter-button" data-filter="夏インターン" type="button"><span>夏インターン</span><strong data-filter-count="夏インターン">0</strong></button>
+                <button class="filter-button track-filter-button" data-filter="秋インターン" type="button"><span>秋インターン</span><strong data-filter-count="秋インターン">0</strong></button>
+                <button class="filter-button track-filter-button" data-filter="冬インターン" type="button"><span>冬インターン</span><strong data-filter-count="冬インターン">0</strong></button>
+                <button class="filter-button track-filter-button" data-filter="早期選考" type="button"><span>早期選考</span><strong data-filter-count="早期選考">0</strong></button>
+                <button class="filter-button track-filter-button" data-filter="本選考" type="button"><span>本選考</span><strong data-filter-count="本選考">0</strong></button>
+                <button class="filter-button track-filter-button" data-filter="インターン" type="button"><span>未分類インターン</span><strong data-filter-count="インターン">0</strong></button>
+                <button class="filter-button track-filter-button trash-filter-button" data-filter="trash" type="button"><span>ゴミ箱</span><strong data-filter-count="trash">0</strong></button>
+              </div>
+              <div class="search-controls" aria-label="検索条件">
+                <label>
+                  進捗
+                  <select id="statusFilterInput">
+                    <option value="all">すべて</option>
+                    <option value="active">進行中すべて</option>
+                    <option value="finished">結果済み</option>
+                    <option>気になる</option>
+                    <option>応募済み</option>
+                    <option>選考中</option>
+                    <option>採用</option>
+                    <option>不採用</option>
+                  </select>
+                </label>
+                <label>
+                  締切
+                  <select id="deadlineFilterInput">
+                    <option value="all">すべて</option>
+                    <option value="today">今日</option>
+                    <option value="within7">7日以内</option>
+                    <option value="within14">14日以内</option>
+                    <option value="overdue">期限切れ</option>
+                    <option value="hasDeadline">締切あり</option>
+                    <option value="none">締切なし</option>
+                  </select>
+                </label>
+                <label>
+                  志望度
+                  <select id="priorityFilterInput">
+                    <option value="all">すべて</option>
+                    <option>最優先</option>
+                    <option>高</option>
+                    <option>中</option>
+                    <option>低</option>
+                    <option value="未定">未設定</option>
+                  </select>
+                </label>
+                <button class="secondary-button" id="clearFiltersButton" type="button">条件クリア</button>
+              </div>
             </div>
+            <div class="list-notice" id="listNotice" hidden></div>
+            <button class="delete-button empty-trash-button" id="emptyTrashButton" type="button" hidden>ゴミ箱を空にする</button>
             <div class="company-list" id="companyList"></div>
+            <details class="track-guide">
+              <summary>選考の増やし方と種類の使い分け</summary>
+              <p>企業名の横の「＋」で同じ企業に選考を追加できます。ES・メモ・進捗は選考ごとに残ります。インターン後などの早い本選考は「早期選考」、通常の選考は「本選考」を選びます。</p>
+            </details>
           </article>
 
           <aside class="dashboard-sidebar" aria-label="カレンダーとESの型">
-          <article class="panel calendar-panel">
+          <article class="panel calendar-panel" id="calendarPanel" tabindex="-1">
             <div class="panel-heading">
-              <h2>カレンダーまとめ</h2>
+              <h2 id="calendarMonthLabel" aria-live="polite"></h2>
               <div class="calendar-controls" aria-label="カレンダー操作">
-                <button class="calendar-nav-button" id="prevCalendarButton" type="button">前月</button>
-                <span id="calendarMonthLabel"></span>
-                <button class="calendar-nav-button" id="nextCalendarButton" type="button">翌月</button>
-                <button class="calendar-today-button" id="todayCalendarButton" type="button">今月</button>
+                <button class="calendar-nav-button" id="prevCalendarButton" type="button" aria-label="前月">‹</button>
+                <button class="calendar-today-button" id="todayCalendarButton" type="button">今日</button>
+                <button class="calendar-nav-button" id="nextCalendarButton" type="button" aria-label="翌月">›</button>
               </div>
             </div>
-            <div class="calendar" id="calendarGrid"></div>
+            <div class="calendar" id="calendarGrid" role="group" aria-label="カレンダー。矢印キーで日付を移動し、Enterキーで予定を表示"></div>
+            <div class="calendar-legend"><span class="deadline">締切</span><span class="event">予定</span><a class="mobile-link" href="#companyPanel">企業一覧へ</a></div>
+            <div id="calendarDayList" aria-live="polite" hidden></div>
           </article>
 
           <article class="panel wide-panel template-panel">
@@ -169,6 +205,7 @@
             </div>
             <div class="template-list" id="templateList"></div>
           </article>
+          <section class="daily-quote" id="dailyQuote" aria-label="今日の偉人の格言"></section>
           </aside>
         </section>
       </div>
@@ -271,7 +308,7 @@
       <form class="entry-form" id="entryForm" method="dialog">
         <div class="form-heading">
           <div>
-            <p class="eyebrow">New Entry</p>
+            <p class="eyebrow">Company</p>
             <h2 id="entryFormTitle">企業・選考を追加</h2>
           </div>
           <button class="icon-button" id="closeFormButton" type="button" aria-label="閉じる">×</button>
@@ -281,35 +318,9 @@
 
         <label>
           企業名
-          <input id="companyNameInput" name="companyName" required placeholder="例: 株式会社サンプル" />
+          <input id="companyNameInput" name="companyName" aria-label="企業名" required placeholder="例: 株式会社サンプル" />
+          <span class="field-hint">企業名でWikidataを検索し、アイコンを自動で探します。</span>
         </label>
-
-        <label>
-          マイページID
-          <input id="mypageIdInput" name="mypageId" autocomplete="off" placeholder="例: candidate12345" />
-        </label>
-
-        <label>
-          企業公式サイトURL
-          <input id="officialUrlInput" name="officialUrl" type="url" placeholder="https://www.example.co.jp" />
-        </label>
-
-        <label>
-          企業アイコン画像URL（任意）
-          <input id="logoUrlInput" name="logoUrl" type="url" placeholder="https://www.example.co.jp/logo.png" />
-          <span class="field-hint">企業名から候補を探し、マイページURLを手がかりに照合します。手入力した画像URLを優先します。</span>
-        </label>
-        <div class="company-icon-picker">
-          <button class="secondary-button small-button" id="findCompanyIconButton" type="button">企業名からアイコンを探す</button>
-          <p class="field-hint">企業名はWikidataで検索し、候補の公式サイトから画像を読み込みます。マイページのID・パスワード・URLのクエリは送りません。</p>
-          <div id="companyIconCandidates" role="status" aria-live="polite"></div>
-        </div>
-
-        <label>
-          企業マイページURL
-          <input id="mypageUrlInput" name="mypageUrl" type="url" placeholder="https://example.com/mypage" />
-        </label>
-
 
         <div class="field-grid">
           <label>
@@ -349,7 +360,7 @@
           <label>
             志望度
             <select id="priorityInput" name="priority">
-              <option value="" hidden>未設定</option>
+              <option value="">未設定</option>
               <option>最優先</option>
               <option>高</option>
               <option>中</option>
@@ -358,8 +369,56 @@
           </label>
         </div>
 
+        <div class="field-grid">
+          <label>
+            次の予定日
+            <input id="eventDateInput" name="eventDate" type="date" />
+          </label>
+          <label>
+            予定の種類
+            <select id="eventTypeInput" name="eventType">
+              <option value="">未設定</option>
+              <option>面接</option>
+              <option>Webテスト</option>
+              <option>説明会</option>
+              <option>面談</option>
+              <option>インターン</option>
+              <option>ES締切</option>
+              <option>その他</option>
+            </select>
+          </label>
+        </div>
+
+        <div class="field-grid">
+          <label>
+            マイページID
+            <input id="mypageIdInput" name="mypageId" autocomplete="off" placeholder="例: candidate12345" />
+          </label>
+          <label>
+            企業マイページURL
+            <input id="mypageUrlInput" name="mypageUrl" type="url" placeholder="https://example.com/mypage" />
+          </label>
+        </div>
+        <details class="entry-icons">
+          <summary>公式サイト・企業アイコン</summary>
+          <label>
+            企業公式サイトURL
+            <input id="officialUrlInput" name="officialUrl" type="url" placeholder="https://www.example.co.jp" />
+          </label>
+          <label>
+            企業アイコン画像URL（任意）
+            <input id="logoUrlInput" name="logoUrl" type="url" placeholder="https://www.example.co.jp/logo.png" />
+            <span class="field-hint">企業名から候補を探し、マイページURLを手がかりに照合します。手入力した画像URLを優先します。</span>
+          </label>
+          <div class="company-icon-picker">
+            <button class="secondary-button small-button" id="findCompanyIconButton" type="button">企業名からアイコンを探す</button>
+            <p class="field-hint">企業名はWikidataで検索し、候補の公式サイトから画像を読み込みます。マイページのID・パスワード・URLのクエリは送りません。</p>
+            <div id="companyIconCandidates" role="status" aria-live="polite"></div>
+          </div>
+        </details>
+
         <label>
-          ES簡易メモ（質問ごとの編集は詳細から）
+          <span id="entryEsLabel">ES簡易メモ</span>
           <textarea id="esContentInput" name="esContent" rows="5" placeholder="提出したES、志望動機、ガクチカ、自己PRなど"></textarea>
         </label>
 
@@ -391,11 +450,10 @@
       <p class="field-hint">登録済みの種類は追加できません。ゴミ箱にある選考は復元して使えます。</p>
     </dialog>
 
-    <dialog class="detail-dialog" id="companyDetailDialog">
+    <dialog class="detail-dialog" id="companyDetailDialog" aria-labelledby="detailCompanyTitle">
       <form class="detail-form" id="companyDetailForm" method="dialog">
         <div class="form-heading detail-heading">
           <div>
-            <p class="eyebrow">Company Page</p>
             <h2 id="detailCompanyTitle">企業詳細</h2>
             <p id="detailCompanyMeta" class="detail-meta"></p>
           </div>
@@ -415,11 +473,9 @@
         <div class="detail-tab-panels" id="detailTabPanels">
           <section class="detail-tab-panel active" id="detailBasicPanel" data-detail-panel="basic" role="tabpanel" aria-labelledby="detailBasicTab">
             <section class="detail-section">
-              <div class="detail-section-heading">
-                <div>
-                  <h3>基本情報</h3>
-                  <p>選考状況、締切、マイページをまとめて確認できます。</p>
-                </div>
+              <div class="selection-toolbar">
+                <h3>基本情報</h3>
+                <button class="secondary-button small-button" id="openBasicEditButton" type="button">日程・基本情報を編集</button>
               </div>
               <div class="detail-info-grid" id="detailInfoSummary"></div>
             </section>
@@ -470,7 +526,6 @@
         </div>
 
         <div class="form-actions">
-          <button class="secondary-button" id="openBasicEditButton" type="button">この選考の情報を編集</button>
           <button class="primary-button" id="saveDetailButton" type="submit">詳細を保存</button>
         </div>
       </form>
