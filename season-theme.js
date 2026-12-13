@@ -17,75 +17,60 @@
   if (!doc) return;
 
   const key = "shukatsu-color-theme";
+  const seasonKey = "shukatsu-season-choice";
+  const motionKey = "shukatsu-motion-enabled";
   const colors = { spring: "#a33b67", summer: "#087b79", autumn: "#a44924", winter: "#3e63a3" };
   const descriptions = { spring: "春の桜", summer: "夏の新緑", autumn: "秋の紅葉", winter: "冬の雪" };
   const themes = {
     seasonal: { name: "季節に合わせる" },
     skeleton: { name: "スケルトン", color: "#c8edfa" },
-    cyberpunk: { name: "サイバーパンク", color: "#090d1d" },
-    teal: { name: "青緑とアイボリー", color: "#12645e" },
-    lavender: { name: "ラベンダー", color: "#6b50a7" },
-    terracotta: { name: "テラコッタ", color: "#a34a33" },
-    midnight: { name: "ミッドナイト", color: "#151a22" }
+    cyberpunk: { name: "サイバーパンク", color: "#090d1d" }
   };
-  // Nine luminance stops for the fabric, enamel and metallic trim. One SVG
-  // filter dresses the live WebGL canvas and the still artwork identically.
-  const outfits = {
-    spring:     "230f28 571632 901e48 c93b70 f07aa4 ffafc6 f2b068 ffdfae fff9ef",
-    summer:     "051f26 07383c 09575a 078174 18b393 5acfb1 e5b75a fff1ac fffff3",
-    autumn:     "300c07 6a1806 9e260b d5320c f75512 ff922c fbb535 ffdf61 fffbe9",
-    winter:     "0b1c4b 14346c 225491 4170b5 638edc 95c7ff f0c779 ffe1ad fffdf0",
-    skeleton:   "101f57 174075 11609d 218ece 4fcde8 95f4fb afb1ff ead5ff ffffff",
-    cyberpunk:  "0d0a24 17194b 362379 811398 ee2abe ff73d6 119ed0 2efffc e1fffe",
-    teal:       "042425 093b39 065452 08716b 0d9385 43b5a0 d09b52 f4d09a fff6d5",
-    lavender:   "210f3e 381758 542c82 8051bc a778de d1adf5 dca5cb ffd4e0 fff5ff",
-    terracotta: "300d0a 5a1e11 833522 ab4027 c95d3c e98d62 e8a95f ffda97 ffffdd",
-    midnight:   "030a27 101842 242e64 394d93 506fbd 6799e9 9cc4f3 a4e6ff f1faff"
-  };
-  let lastOutfit;
-
-  function dressMascot(palette) {
-    if (lastOutfit === palette) return;
-    const ramps = ["r", "g", "b"].map(channel => doc.querySelector("#mascot-dye-" + channel));
-    // During the first pass in <head> the inline SVG has not been parsed yet.
-    if (ramps.some(ramp => !ramp)) return;
-    const stops = outfits[palette].split(" ");
-    ramps.forEach((ramp, channel) => {
-      const start = channel * 2;
-      const values = stops.map(hex => (parseInt(hex.slice(start, start + 2), 16) / 255).toFixed(4));
-      ramp.setAttribute("tableValues", values.join(" "));
-    });
-    lastOutfit = palette;
-    doc.documentElement.dataset.outfit = palette;
+  function dressMascot(theme, season) {
+    doc.documentElement.dataset.outfit = theme === "seasonal" ? season : theme;
   }
   const validTheme = value => Object.hasOwn(themes, value) ? value : "seasonal";
-  let saved = "seasonal";
-  try {
-    saved = validTheme(global.localStorage.getItem(key));
-  } catch {
-    // The preview and session selection still work if storage is unavailable.
-  }
+  const seasons = ["spring", "summer", "autumn", "winter"];
+  const validSeasonChoice = value => value === "auto" || seasons.includes(value) ? value : "auto";
+  const storedChoice = (storageKey, fallback) => {
+    try { return global.localStorage.getItem(storageKey) ?? fallback; }
+    catch { return fallback; }
+  };
+  let saved = validTheme(storedChoice(key, "seasonal"));
+  let savedSeasonChoice = validSeasonChoice(storedChoice(seasonKey, "auto"));
+  let savedMotionEnabled = storedChoice(motionKey, "true") !== "false";
   let preview = null;
+  let previewSeasonChoice = null;
+  let previewMotionEnabled = null;
   let timer;
 
   function applyTheme() {
     const theme = preview ?? saved;
-    const season = doc.documentElement.dataset.season;
+    const seasonChoice = previewSeasonChoice ?? savedSeasonChoice;
+    const actualSeason = getSeason();
+    const seasonalPreview = seasonChoice === "auto" ? actualSeason : seasonChoice;
+    const season = theme === "seasonal" ? seasonalPreview : actualSeason;
+    const motionEnabled = previewMotionEnabled ?? savedMotionEnabled;
     doc.documentElement.dataset.theme = theme;
-    dressMascot(theme === "seasonal" ? season : theme);
+    doc.documentElement.dataset.season = season;
+    doc.documentElement.dataset.motion = motionEnabled ? "on" : "off";
+    dressMascot(theme, season);
     doc.querySelector('meta[name="theme-color"]')?.setAttribute("content", themes[theme].color || colors[season]);
     const button = doc.querySelector("#openThemeButton");
     if (button) button.title = `配色を選ぶ（現在は${themes[theme].name}）`;
     const hint = doc.querySelector("#seasonDescription");
-    if (hint) hint.textContent = `自動切り替え · 今は${descriptions[season]}`;
+    if (hint) hint.textContent = seasonChoice === "auto"
+      ? `自動切り替え · 今は${descriptions[actualSeason]}`
+      : `手動設定 · ${descriptions[seasonalPreview]}`;
     const previewName = doc.querySelector("#themePreviewName");
     if (previewName) previewName.textContent = theme === "seasonal" ? descriptions[season] : themes[theme].name;
+    const seasonPicker = doc.querySelector("#seasonPicker");
+    if (seasonPicker) seasonPicker.hidden = theme !== "seasonal";
   }
 
   function refresh() {
     global.clearTimeout(timer);
     const now = new Date();
-    doc.documentElement.dataset.season = getSeason(now);
     applyTheme();
     // Recheck at local midnight, and when a sleeping/hidden page returns.
     if (doc.visibilityState !== "hidden") {
@@ -97,8 +82,15 @@
   doc.addEventListener("visibilitychange", refresh);
   global.addEventListener("pageshow", refresh);
   global.addEventListener("storage", event => {
-    if (event.key !== key && event.key !== null) return;
-    saved = validTheme(event.newValue);
+    if (event.key !== key && event.key !== seasonKey && event.key !== motionKey && event.key !== null) return;
+    if (event.key === key) saved = validTheme(event.newValue);
+    else if (event.key === seasonKey) savedSeasonChoice = validSeasonChoice(event.newValue);
+    else if (event.key === motionKey) savedMotionEnabled = event.newValue !== "false";
+    else {
+      saved = validTheme(storedChoice(key, "seasonal"));
+      savedSeasonChoice = validSeasonChoice(storedChoice(seasonKey, "auto"));
+      savedMotionEnabled = storedChoice(motionKey, "true") !== "false";
+    }
     applyTheme();
   });
 
@@ -111,22 +103,39 @@
     applyTheme();
     open.addEventListener("click", () => {
       preview = saved;
+      previewSeasonChoice = savedSeasonChoice;
+      previewMotionEnabled = savedMotionEnabled;
       form.elements.theme.value = saved;
+      form.elements.seasonChoice.value = savedSeasonChoice;
+      form.elements.motionEnabled.checked = savedMotionEnabled;
       dialog.showModal();
       form.querySelector("input:checked")?.focus();
     });
     form.addEventListener("change", event => {
-      if (event.target.name !== "theme") return;
-      preview = validTheme(event.target.value);
+      if (event.target.name === "theme") {
+        preview = validTheme(event.target.value);
+      } else if (event.target.name === "seasonChoice") {
+        previewSeasonChoice = validSeasonChoice(event.target.value);
+      } else if (event.target.name === "motionEnabled") {
+        previewMotionEnabled = Boolean(event.target.checked);
+      } else return;
       applyTheme();
     });
     form.addEventListener("submit", event => {
       event.preventDefault();
       saved = validTheme(form.elements.theme.value);
+      savedSeasonChoice = validSeasonChoice(form.elements.seasonChoice.value);
+      savedMotionEnabled = Boolean(form.elements.motionEnabled.checked);
+      preview = null;
+      previewSeasonChoice = null;
+      previewMotionEnabled = null;
+      applyTheme();
       try {
         global.localStorage.setItem(key, saved);
+        global.localStorage.setItem(seasonKey, savedSeasonChoice);
+        global.localStorage.setItem(motionKey, String(savedMotionEnabled));
       } catch {
-        global.showToast?.("配色を保存できないため、この画面を開いている間だけ適用します。");
+        global.showToast?.("設定を保存できないため、この画面を開いている間だけ適用します。");
       }
       dialog.close();
     });
@@ -136,6 +145,8 @@
     });
     dialog.addEventListener("close", () => {
       preview = null;
+      previewSeasonChoice = null;
+      previewMotionEnabled = null;
       applyTheme();
     });
   });

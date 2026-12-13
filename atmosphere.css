@@ -1,0 +1,151 @@
+/* Small, tileable ornaments drift behind the text and never catch pointer input.
+   Each artwork is one lightweight vector tile instead of a particle canvas. */
+:root {
+  --weather-back: none;
+  --weather-front: none;
+  --drift-back: 112px;
+  --drift-front: 84px;
+  --weather-tile-back: 112px var(--drift-back);
+  --weather-tile-front: 84px var(--drift-front);
+}
+
+.scene > .weather {
+  position: absolute;
+  z-index: 0;
+  inset: 0;
+  overflow: clip;
+  border-radius: inherit;
+  pointer-events: none;
+  isolation: isolate;
+  opacity: .76;
+}
+
+.scene > .weather::before,
+.scene > .weather::after {
+  content: "";
+  position: absolute;
+  inset: -114px -24px -40px;
+  background-repeat: repeat;
+  pointer-events: none;
+  will-change: transform;
+}
+
+.scene > .weather::before {
+  background-image: var(--weather-back);
+  background-size: var(--weather-tile-back);
+  opacity: .34;
+  animation: weather-drift-back 16s linear infinite;
+}
+
+.scene > .weather::after {
+  background-image: var(--weather-front);
+  background-size: var(--weather-tile-front);
+  opacity: .48;
+  animation: weather-drift-front 10s linear infinite;
+}
+
+@keyframes weather-drift-back {
+  50% { transform: translate3d(16px, calc(var(--drift-back) / 2), 0); }
+  to { transform: translate3d(0, var(--drift-back), 0); }
+}
+
+@keyframes weather-drift-front {
+  50% { transform: translate3d(-12px, calc(var(--drift-front) / 2), 0); }
+  to { transform: translate3d(0, var(--drift-front), 0); }
+}
+
+:root[data-outfit="spring"] {
+  --weather-back: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 112 112'%3E%3Cg fill='%23d97799' fill-opacity='.78'%3E%3Cellipse cx='21' cy='27' rx='2.6' ry='1.35' transform='rotate(-31 21 27)'/%3E%3Cellipse cx='75' cy='17' rx='3' ry='1.5' transform='rotate(27 75 17)'/%3E%3Cellipse cx='48' cy='77' rx='2.7' ry='1.4' transform='rotate(-53 48 77)'/%3E%3C/g%3E%3Cpath d='M21 29q4 4 7 1M75 19q-4 4-6 2M48 79q2 3 5 2' fill='none' stroke='%23d97799' stroke-opacity='.44'/%3E%3C/svg%3E");
+  --weather-front: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 84 84'%3E%3Cg fill='%23e889a8' fill-opacity='.83'%3E%3Cellipse cx='17' cy='64' rx='3' ry='1.6' transform='rotate(32 17 64)'/%3E%3Cellipse cx='65' cy='42' rx='2.5' ry='1.3' transform='rotate(-28 65 42)'/%3E%3C/g%3E%3C/svg%3E");
+}
+
+:root[data-outfit="summer"] {
+  --drift-back: 96px;
+  --weather-back: radial-gradient(circle, #fff2b0 0 1px, #f8d77940 1.5px, transparent 4px);
+  --weather-front: radial-gradient(circle, #fff8d6 0 1px, #fff1ad38 1.8px, transparent 4.5px);
+  --weather-tile-back: 116px 96px;
+  --weather-tile-front: 74px 78px;
+}
+
+:root[data-outfit="summer"] .scene > .weather::after {
+  opacity: .54;
+  animation-name: firefly-drift;
+  animation-duration: 18s;
+  animation-timing-function: ease-in-out;
+}
+
+@keyframes firefly-drift {
+  0%, 100% { opacity: .28; transform: translate3d(-9px, -38px, 0); }
+  48% { opacity: .66; }
+  68% { opacity: .36; transform: translate3d(12px, 0, 0); }
+}
+
+:root[data-outfit="autumn"] {
+  --weather-back: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 112 112'%3E%3Cg fill='%23bc652c' fill-opacity='.65'%3E%3Cpath d='M24 16q0 9-8 11 8 1 9 10 2-8 10-9-8-2-11-12Z'/%3E%3Cpath d='M80 55q-2 8-10 8 7 2 8 11 2-8 10-9-7-2-8-10Z'/%3E%3Cpath d='M46 87q0 6-6 8 6 1 7 7 1-6 7-7-6-2-8-8Z'/%3E%3C/g%3E%3C/svg%3E");
+  --weather-front: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 84 84'%3E%3Cg fill='%23d49138' fill-opacity='.71'%3E%3Cpath d='M15 22q0 8-7 10 7 1 8 8 1-7 9-8-7-2-10-10Z'/%3E%3Cpath d='M66 64q0 7-7 9 7 1 8 8 1-7 9-8-7-2-10-9Z'/%3E%3C/g%3E%3C/svg%3E");
+}
+
+:root[data-outfit="winter"] {
+  --drift-back: 96px;
+  --drift-front: 76px;
+  --weather-back: radial-gradient(circle, #fff 0 .8px, #b7d5ff4d 1.5px, transparent 3.5px);
+  --weather-front: radial-gradient(circle, #fff 0 1px, #c7dfff75 1.7px, transparent 3.6px);
+  --weather-tile-back: 104px 96px;
+  --weather-tile-front: 78px 76px;
+}
+
+:root[data-outfit="skeleton"] {
+  --weather-back: radial-gradient(ellipse 55px 13px at 55% 46%, #faffff54 0 32%, transparent 68%),
+    linear-gradient(142deg, transparent 44%, #75c9fb52 47%, #fff9 49%, #fffb 50%, #c493ee52 52%, transparent 55%);
+  --weather-front: radial-gradient(circle at 34% 57%, #fff9 0 1.4px, #8eddfb75 2px, transparent 4px),
+    radial-gradient(circle at 75% 24%, #fff9 0 1px, #b5c8ff72 1.8px, transparent 3.7px);
+  --weather-tile-back: 164px 96px;
+  --weather-tile-front: 92px 84px;
+}
+
+:root[data-outfit="skeleton"] .scene > .weather {
+  opacity: .62;
+}
+
+:root[data-outfit="skeleton"] .scene > .weather::before {
+  animation: prism-glide 13s ease-in-out infinite alternate;
+}
+
+@keyframes prism-glide {
+  to { transform: translate3d(22px, -4px, 0); }
+}
+
+:root[data-outfit="cyberpunk"] {
+  --drift-back: 84px;
+  --drift-front: 72px;
+  --weather-back: repeating-linear-gradient(110deg, transparent 0 37px, #67ecf457 38px, transparent 39px 96px);
+  --weather-front: repeating-linear-gradient(110deg, transparent 0 59px, #ff6dd459 60px, transparent 61px 126px);
+  --weather-tile-back: 184px 84px;
+  --weather-tile-front: 238px 72px;
+}
+
+:root[data-outfit="cyberpunk"] .scene > .weather {
+  opacity: .56;
+}
+
+:root[data-outfit="cyberpunk"] .scene > .weather::before {
+  animation-duration: 6s;
+}
+
+:root[data-outfit="cyberpunk"] .scene > .weather::after {
+  animation-duration: 9s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root[data-outfit] .scene > .weather::before,
+  :root[data-outfit] .scene > .weather::after { animation: none; }
+}
+
+:root[data-motion="off"] .scene > .weather::before,
+:root[data-motion="off"] .scene > .weather::after {
+  animation: none;
+}
+
+@media (forced-colors: active) {
+  .scene > .weather { display: none; }
+}

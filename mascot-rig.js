@@ -1,146 +1,115 @@
-import * as THREE from './vendor/three.module.min.js';
+import { wardrobe } from './mascot-wardrobe.js';
 
-// The source stays one intact image. Small, continuous mesh motion adds depth
-// while the eyes, face, labels, and outfit remain faithful to the approved art.
-export function createImageRig(texture) {
-  const aspect = texture.image.width / texture.image.height;
-  const geometry = new THREE.PlaneGeometry(aspect, 1, 56, 72);
-  const uniforms = {
-    uTime: { value: 0 },
-    uAmount: { value: 0 },
-    uLook: { value: new THREE.Vector2() },
-    uGreeting: { value: 0 },
-    uNod: { value: 0 },
-    uJoy: { value: 0 },
-    uBlink: { value: 0 },
-    uBlinkMap: { value: texture },
-    uArtworkSize: { value: new THREE.Vector2(texture.image.width, texture.image.height) }
-  };
-  let blinkTexture = null;
-  const material = new THREE.MeshBasicMaterial({
-    map: texture,
-    transparent: true,
-    depthWrite: false,
-    side: THREE.DoubleSide,
-    toneMapped: false,
-    forceSinglePass: true
-  });
+// Use the source portrait at its original coordinates. Only the face and
+// eyes are sampled. Hair, clothes, props and footwear have separate pivots.
+const portrait = './assets/mascot-2-5d.png';
+const asleep = './assets/mascot-blink-closed.png';
+const face = `
+  <g transform="translate(-4.9 -10.2) scale(.238)">
+    <g clip-path="url(#@face)">
+      <image href="${portrait}" width="1174" height="1339"/>
+      <g clip-path="url(#@eyes)">
+        <image href="${asleep}" width="1174" height="1339"/>
+        <g data-joint="eyes">
+          <image href="${portrait}" width="1174" height="1339" clip-path="url(#@eyes)"/>
+        </g>
+      </g>
+    </g>
+  </g>`;
+const locks=`<path d="M61 89Q54 57 85 43Q126 17 172 42Q208 64 198 103Q178 131 141 66Q134 61 121 68Q63 136 61 89Z" fill="url(#@hair)"/>
+  <path d="M69 94Q91 78 105 57M195 96Q167 88 161 66" stroke="#efae7c" stroke-opacity=".35" stroke-width="4" fill="none" stroke-linecap="round"/>`;
+const longHair=`<path fill="url(#@hair)" stroke="#35141a" stroke-width="3" d="M59 90Q40 51 130 30Q217 44 202 99Q200 139 231 188Q241 232 171 241L164 231Q146 251 81 236Q34 232 31 194Q65 139 59 90Z"/>
+  <path d="M55 175Q30 226 78 224M206 157Q240 215 196 220" stroke="#bc7654" stroke-width="5" fill="none" stroke-opacity=".45"/>`;
+const base=`<path d="M29 260Q28 244 48 242Q58 230 75 239Q120 225 178 237Q208 230 216 244Q241 243 233 264Q226 278 194 273Q170 284 150 276Q122 289 106 276Q77 283 66 273Q37 282 29 260Z" fill="url(#@pearl)" stroke="#e4aa6a" stroke-width="2"/>
+  <path d="M44 264Q40 249 56 251Q66 253 58 260M204 266Q223 253 209 251Q199 249 201 257" stroke="#dfb184" stroke-width="4" fill="none"/>`;
+const cyberBase=`<ellipse cx="130" cy="260" rx="88" ry="16" fill="#171432" stroke="#00f3f9" stroke-width="5"/>
+  <ellipse cx="130" cy="264" rx="76" ry="11" fill="none" stroke="#fe3bcd" stroke-width="4" stroke-dasharray="33 8"/>`;
 
-  material.onBeforeCompile = shader => {
-    Object.assign(shader.uniforms, uniforms);
-    shader.vertexShader = shader.vertexShader.replace('#include <common>', `
-      #include <common>
-      uniform float uTime;
-      uniform float uAmount;
-      uniform vec2 uLook;
-      uniform float uGreeting;
-      uniform float uNod;
-      uniform float uJoy;
-      vec2 turn(vec2 point, float angle) {
-        float c = cos(angle), s = sin(angle);
-        return vec2(c * point.x - s * point.y, s * point.x + c * point.y);
-      }
-    `).replace('#include <begin_vertex>', `
-      #include <begin_vertex>
-      float head = smoothstep(0.46, 0.62, uv.y);
-      float body = smoothstep(0.14, 0.28, uv.y) * (1.0 - head);
-      float cloud = 1.0 - smoothstep(0.10, 0.21, uv.y);
-      float breath = sin(uTime * 1.55);
-      float sway = sin(uTime * 0.73);
-      vec2 headPivot = vec2(0.0, 0.025);
-      float headAngle = (sway * 0.005 - uLook.x * 0.009
-        + uGreeting * 0.020) * uAmount;
-      vec2 headPoint = turn(transformed.xy - headPivot, headAngle) + headPivot;
-      transformed.xy = mix(transformed.xy, headPoint, head);
-      transformed.x += head * uLook.x * 0.006 * uAmount;
-      transformed.y += (head * (breath * 0.0018 - uNod * 0.012)
-        + body * breath * 0.0013) * uAmount;
-      transformed.x *= 1.0 + body * breath * 0.0025 * uAmount;
-      float edge = smoothstep(0.22, 0.43, abs(uv.x - 0.5));
-      transformed.x += edge * sin(uTime * 0.85 + uv.y * 5.0)
-        * 0.0018 * uAmount;
-      transformed.y += cloud * sin(uTime * 0.95 + 0.8) * 0.0015 * uAmount;
-      vec2 reliefPoint = (uv - vec2(0.5, 0.64)) / vec2(0.27, 0.23);
-      float relief = exp(-dot(reliefPoint, reliefPoint) * 1.8);
-      transformed.z += (head * 0.012 + body * 0.008 + relief * 0.012) * uAmount;
-    `);
-    shader.fragmentShader = shader.fragmentShader.replace('#include <map_pars_fragment>', `
-      #include <map_pars_fragment>
-      #ifdef USE_MAP
-      uniform float uBlink;
-      uniform sampler2D uBlinkMap;
-      uniform vec2 uArtworkSize;
+export function buildPortrait(outfit, prefix) {
+  const art = wardrobe(outfit);
+  const jewels = outfit==='cyberpunk' ? '' : [86,174].map(x=>`<g data-joint="jewel" data-x="${x}">
+    <path d="M${x} 125v12" stroke="#f2a40a" stroke-width="3"/>
+    <circle cx="${x}" cy="139" r="5" fill="url(#@gold)"/></g>`).join('');
+  const svg=`<svg class="mascot-puppet" viewBox="0 0 260 286" aria-hidden="true" focusable="false" stroke-linejoin="round">
+    <defs>
+      ${art.defs}
+      <clipPath id="@face"><path d="M326 497L394 467Q444 400 525 344L580 350L616 328L752 482L807 488L795 556L743 589Q701 636 566 645Q423 640 392 587L340 558Z"/></clipPath>
+      <clipPath id="@eyes"><ellipse cx="461" cy="512" rx="73" ry="55"/><ellipse cx="668" cy="512" rx="73" ry="55"/></clipPath>
+    </defs>
+    <g data-joint="float">
+      <g data-joint="stand">${outfit==='cyberpunk'?cyberBase:base}</g>
+      <g data-joint="figure">
+        <g data-joint="hair">${longHair}</g>
+        ${art.back || ''}
+        ${art.shoes}
+        <g data-joint="skirt">${art.hem}</g>
+        <g data-joint="torso">${art.body}${art.belt}</g>
+        <g data-joint="head">
+          <ellipse cx="130" cy="88" rx="73" ry="61" fill="url(#@hair)"/>
+          ${face}${locks}${jewels}
+          <g data-joint="hat">${art.hat}</g>
+        </g>
+        <g data-joint="left">${art.left}</g>
+        <g data-joint="right">${art.right}</g>
+      </g>
+    </g>
+  </svg>`;
+  // Unique IDs prevent duplicate SVG paints and clipping across dialogs.
+  return {name:art.name, svg:svg.replaceAll('@',prefix+'-')};
+}
 
-      float eyeRegion(vec2 point, vec2 center) {
-        vec2 q = abs(point - center) / vec2(75.0, 63.0);
-        float distance = dot(q * q, q * q);
-        return 1.0 - smoothstep(0.55, 1.0, distance);
-      }
-
-      vec3 blinkEye(vec2 point, vec2 center, vec3 original, vec3 closed) {
-        float area = eyeRegion(point, center);
-        if (area <= 0.0) return original;
-        // Compress the existing eye toward its lower lid, then settle onto the
-        // relaxed closed lid. Outside these two feathered regions is untouched.
-        float openness = max(0.025, 1.0 - uBlink);
-        vec2 source = point;
-        source.y = (point.y - center.y - 14.0 * uBlink) / openness + center.y;
-        vec2 sourceUv = vec2(source.x, uArtworkSize.y - source.y) / uArtworkSize;
-        vec3 openEye = texture2D(map, sourceUv).rgb;
-        float openArea = eyeRegion(source, center) * (1.0 - smoothstep(0.72, 1.0, uBlink));
-        vec3 eye = mix(closed, openEye, openArea);
-        return mix(original, eye, area * smoothstep(0.0, 0.12, uBlink));
-      }
-      #endif
-    `).replace('#include <map_fragment>', `
-      #include <map_fragment>
-      #ifdef USE_MAP
-        if (uBlink > 0.0001) {
-          vec2 point = vec2(vMapUv.x, 1.0 - vMapUv.y) * uArtworkSize;
-          vec3 closed = texture2D(uBlinkMap, vMapUv).rgb;
-          diffuseColor.rgb = blinkEye(point, vec2(465.0, 511.0), diffuseColor.rgb, closed);
-          diffuseColor.rgb = blinkEye(point, vec2(668.0, 511.0), diffuseColor.rgb, closed);
-        }
-      #endif
-    `);
-  };
-  material.customProgramCacheKey = () => 'mascot-faithful-25d-blink-v2';
-
-  const mesh = new THREE.Mesh(geometry, material);
-  mesh.frustumCulled = false;
-  const root = new THREE.Group();
-  root.add(mesh);
+export function gestureAt(kind, age) {
+  const duration = { greet:2.5, celebrate:3.2, encourage:2.8, dress:1.3 }[kind] || 0;
+  const p = duration ? Math.min(1, Math.max(0,age/duration)) : 1;
+  const pulse = Math.sin(Math.PI*p)**2;
+  const wave = Math.sin(p*Math.PI*6);
   return {
-    root,
-    aspect,
-    uniforms,
-    get blinkReady() { return Boolean(blinkTexture); },
-    setBlinkTexture(nextTexture) {
-      blinkTexture?.dispose();
-      blinkTexture = nextTexture;
-      uniforms.uBlinkMap.value = nextTexture;
-    },
-    dispose() {
-      geometry.dispose();
-      material.dispose();
-      texture.dispose();
-      blinkTexture?.dispose();
-    }
+    finished: p>=1,
+    wave: kind==='greet' ? pulse*(16+wave*19) : kind==='dress' ? pulse*(14+wave*10) : 0,
+    nod: kind==='encourage' ? pulse*(1-Math.cos(p*Math.PI*6)) : pulse*.4,
+    leap: kind==='celebrate' ? (1-Math.cos(p*6*Math.PI))*.5 : kind==='dress' ? pulse*.53 : 0,
+    cheer: kind==='celebrate' ? pulse*(14+wave*6) : 0,
+    tilt: kind==='encourage' ? pulse*6 : kind==='dress' ? wave*pulse*7 : 0
   };
 }
 
-export function gestureAt(kind, seconds) {
-  const duration = { greet: 3.1, celebrate: 3.3, encourage: 2.5 }[kind] || 0;
-  if (!duration || seconds >= duration) return { finished: true, greeting: 0, nod: 0, joy: 0, lift: 0 };
-  const p = Math.max(0, seconds / duration);
-  const envelope = Math.sin(Math.PI * p) ** 2;
-  const wave = Math.sin(p * Math.PI * 4);
-  return {
-    finished: false,
-    greeting: kind === 'greet' ? wave * envelope : 0,
-    nod: kind === 'encourage' ? (0.5 - 0.5 * Math.cos(p * Math.PI * 4)) * envelope
-      : kind === 'greet' ? envelope * 0.35 : 0,
-    joy: kind === 'celebrate' ? wave * envelope : 0,
-    lift: kind === 'celebrate' ? (0.5 - 0.5 * Math.cos(p * Math.PI * 6)) * envelope : 0
+const round = n => Math.round(n*100)/100;
+const rotate = (angle,x,y) => `rotate(${round(angle)} ${x} ${y})`;
+const move = (x,y) => `translate(${round(x)} ${round(y)})`;
+export function bindJoints(svg) {
+  const joints = {};
+  const jewels = svg.querySelectorAll('[data-joint="jewel"]');
+  const wings = svg.querySelectorAll('[data-joint="wing"]');
+  const lights = svg.querySelectorAll('[data-joint="led"]');
+  for (const node of svg.querySelectorAll('[data-joint]')) joints[node.dataset.joint]=node;
+  const set = (joint,transform) => joints[joint]?.setAttribute('transform',transform);
+
+  return (t,pose,blink,lookX,lookY,still=false) => {
+    const {sin,cos} = Math;
+    const bob = still?0:sin(t*2.1);
+    const sway = still?0:sin(t*1.34);
+    const flap = still?0:sin(t*3.1);
+    // A brief independent wave every few seconds, with a rest between.
+    const wave = still?0:Math.max(0,cos(t*.94-1.6))**6*(13+sin(t*10)*16);
+    const lift = 13*pose.leap;
+    set('float',move(1.9*sway,-3.4*bob));
+    set('figure',move(0,-lift)+rotate(sway*1.45,130,249));
+    set('hair',move(-3.6*sway,-2*bob)+rotate(3*sway+pose.tilt*.4,130,70));
+    set('torso',move(0,-bob*2));
+    set('skirt',rotate(-3.2*sway+pose.tilt*.6,130,179));
+    const arm = 4*flap + Math.max(wave,pose.wave + pose.cheer);
+    set('left',rotate(arm,99,153));
+    // Counter-rotate the wrist to keep the open fan clear of the eyes.
+    set('wrist',rotate(-.89*arm,53,155));
+    set('right',rotate(-5*sway-pose.cheer-.22*pose.wave,161,153));
+    set('head',move(lookX*3.7,-bob*2+lookY*2.6+pose.nod*4)+rotate(sway*3+lookX*5.6+pose.tilt,130,138));
+    set('hat',move(0,-pose.leap*4)+rotate(-1.8*flap,130,66));
+    set('eyes',move(lookX*5,524+lookY*3)+`scale(1 ${Math.max(.001,1-blink)}) translate(0 -524)`);
+    set('fringe',rotate(10*flap,205,65));
+    set('wand',rotate(11*flap,38,103));
+    set('scarf',rotate(flap*8,130,147));
+    for (const wing of wings) wing.setAttribute('transform',move(92,174)+`scale(${round(.93+.18*flap)} 1) translate(-92 -174)`);
+    for (const jewel of jewels) jewel.setAttribute('transform',rotate(12*flap,Number(jewel.dataset.x),125));
+    for (const led of lights) led.setAttribute('opacity',String(round(.84+flap*.16)));
   };
 }

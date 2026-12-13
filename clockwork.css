@@ -1,0 +1,80 @@
+/* Eight and twelve teeth at the same pitch, rotating in opposite directions. */
+:root {
+  --clockwork-brass: #a16116;
+  --clockwork-brass-light: #ffe891;
+  --clockwork-edge: color-mix(in srgb, var(--accent-text) 78%, #111827);
+  --clockwork-case: color-mix(in srgb, var(--panel) 86%, var(--accent));
+  --clockwork-ink: var(--text);
+}
+:root[data-theme="skeleton"] {
+  --clockwork-edge: #245e96;
+  --clockwork-brass: #647dda;
+  --clockwork-brass-light: #8afff4;
+  --clockwork-case: #edfaffc7;
+}
+:root[data-theme="cyberpunk"] {
+  --clockwork-brass: #ff37c2;
+  --clockwork-brass-light: #ffb9ec;
+  --clockwork-edge: #42f5f1;
+  --clockwork-case: #101a39;
+  --clockwork-ink: #abfcff;
+}
+.clockwork-mark {
+  display: block; flex: none; width: 42px; height: 42px; overflow: visible;
+  filter: drop-shadow(0 2px 3px color-mix(in srgb, var(--accent) 20%, transparent));
+}
+.clockwork-case { fill: var(--clockwork-case); stroke: var(--clockwork-edge); stroke-width: 1.1; }
+.clockwork-track { stroke: var(--accent); stroke-width: .65; opacity: .7; stroke-dasharray: 1 2; }
+.clockwork-rivet { fill: var(--clockwork-brass-light); stroke: var(--clockwork-brass); stroke-width: .85; }
+.clockwork-gear { transform-box: view-box; transform-origin: 26.45px 26.14px; }
+.clockwork-gear-small { transform-origin: 13.5px 14px; }
+
+.brand .clockwork-title {
+  display: flex; gap: 2px; font-size: 21px; letter-spacing: 0; white-space: nowrap;
+  line-height: 1.1; perspective: 200px;
+}
+:root[data-season] .brand .clockwork-title::after { display: none; }
+.clockwork-title span {
+  display: grid; position: relative; place-items: center; width: 1.33em; height: 1.62em;
+  color: var(--clockwork-ink); border: 1px solid var(--accent-line);
+  border-radius: 4px; background:
+    linear-gradient(to bottom, transparent 47%, #0002 49%, #fffb 51%, #00000006 54%),
+    linear-gradient(to bottom, var(--panel), var(--clockwork-case) 44%, var(--panel) 58%, var(--clockwork-case));
+  box-shadow: 0 1.5px 0 var(--accent-line), 0 2px 4px #1624400d, inset 0 1px 1px #fff4;
+}
+.clockwork-title span::before, .clockwork-title span::after {
+  content:""; position:absolute; left:-1px; top:43%; height:14%; width:2px;
+  background: var(--clockwork-brass); border-radius: 1px;
+}
+.clockwork-title span::after { left:auto; right:-1px; }
+:root[data-theme="cyberpunk"] .clockwork-title span {
+  border-color:#3a6392; background: linear-gradient(#202855,#0a1030 48%,#4d6383 50%,#192140 51%,#0c1021);
+  box-shadow: 0 1px 0 #ff54c0, 0 1px 6px #41ffff27; text-shadow: 1px 1px #cd308c, 0 0 8px #46f5f178;
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root[data-motion="on"] .clockwork-gear-large { animation: clockwork-turn 15s linear infinite; }
+  :root[data-motion="on"] .clockwork-gear-small { animation: clockwork-turn 10s linear infinite reverse; }
+  :root[data-motion="on"] .clockwork-title span {
+    animation: clockwork-flip .63s cubic-bezier(.22,.71,.3,1.13) backwards;
+    animation-delay: var(--lag, 0s);
+  }
+  .clockwork-title span:nth-child(2) { --lag: .08s; }
+  .clockwork-title span:nth-child(3) { --lag: .16s; }
+  .clockwork-title span:nth-child(4) { --lag: .24s; }
+}
+@keyframes clockwork-turn { to { transform: rotate(360deg); } }
+@keyframes clockwork-flip {
+  from { transform: rotateX(-78deg); opacity: .45; }
+  66% { transform: rotateX(14deg); }
+  to { transform: rotateX(0); opacity: 1; }
+}
+@media (max-width: 960px) {
+  .brand { gap: 8px; }
+  .clockwork-mark { width: 36px; height: 36px; }
+  .brand .clockwork-title { font-size: 18px; }
+}
+@media (max-width: 370px) {
+  .brand { gap: 6px; }
+  .clockwork-mark { width: 32px; height: 32px; }
+  .brand .clockwork-title { font-size: 16px; }
+}

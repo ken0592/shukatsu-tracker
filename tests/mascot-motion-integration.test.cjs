@@ -212,7 +212,9 @@ test("service-worker install precaches every new mascot module, renderer depende
     "./mascot-rig.js",
     "./mascot-blink.js",
     "./assets/mascot-blink-closed.png",
-    "./vendor/three.module.min.js"
+    "./mascot-wardrobe.js",
+    "./clockwork.css",
+    "./atmosphere.css"
   ]) {
     assert.ok(precached.includes(asset), `${asset} must be available offline`);
     assert.ok(fs.existsSync(path.join(root, asset.slice(2))), `${asset} must exist at deploy time`);

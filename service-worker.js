@@ -1,9 +1,11 @@
-const cacheName = "shukatsu-tracker-v83";
+const cacheName = "shukatsu-tracker-v84";
 const assets = [
   "./",
   "./index.html",
   "./styles.css",
   "./scenes.css",
+  "./clockwork.css",
+  "./atmosphere.css",
   "./season-theme.js",
   "./assets/district-night.webp",
   "./assets/prism-glass.webp",
@@ -24,26 +26,12 @@ const assets = [
   "./app.js",
   "./mascot-motion.js",
   "./mascot-rig.js",
+  "./mascot-wardrobe.js",
   "./mascot-blink.js",
-  "./vendor/three.module.min.js",
   "./manifest.json",
   "./icon.svg",
-  "./assets/mascot.png",
   "./assets/mascot-2-5d.png",
-  "./assets/mascot-blink-closed.png",
-  "./assets/mascot-cutout.png",
-  "./assets/mascot-spring-open.png",
-  "./assets/mascot-spring-smile.png",
-  "./assets/mascot-spring-angry.png",
-  "./assets/mascot-summer-open.png",
-  "./assets/mascot-summer-smile.png",
-  "./assets/mascot-summer-angry.png",
-  "./assets/mascot-autumn-open.png",
-  "./assets/mascot-autumn-smile.png",
-  "./assets/mascot-autumn-angry.png",
-  "./assets/mascot-winter-open.png",
-  "./assets/mascot-winter-smile.png",
-  "./assets/mascot-winter-angry.png"
+  "./assets/mascot-blink-closed.png"
 ];
 
 self.addEventListener("install", (event) => {

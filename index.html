@@ -9,43 +9,43 @@
     <script src="./season-theme.js"></script>
     <link rel="stylesheet" href="./styles.css" />
     <link rel="stylesheet" href="./scenes.css" />
+    <link rel="stylesheet" href="./clockwork.css" />
+    <link rel="stylesheet" href="./atmosphere.css" />
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.110.8/dist/umd/supabase.min.js" crossorigin="anonymous"></script>
     <script src="./config.js"></script>
   </head>
   <body>
-    <svg width="0" height="0" aria-hidden="true" focusable="false" style="position:absolute">
-      <defs>
-        <!-- Isolate the saturated pigments of the original orange & gold costume.
-             Keep the neutral paper, calligraphy, skin tones and eyelids intact. -->
-        <filter id="mascot-dye" color-interpolation-filters="sRGB" x="0" y="0" width="100%" height="100%">
-          <feColorMatrix in="SourceGraphic" result="fabric" values="
-            0 0  0 0  0
-            0 0  0 0  0
-            0 0  0 0  0
-            4 0 -6 0 -0.84"/>
-          <feColorMatrix in="SourceGraphic" result="tone" values="
-            .28 .67 .05 0 0
-            .28 .67 .05 0 0
-            .28 .67 .05 0 0
-            0   0   0   1 0"/>
-          <feComponentTransfer in="tone" result="dyed">
-            <feFuncR id="mascot-dye-r" type="table" tableValues="0 1"/>
-            <feFuncG id="mascot-dye-g" type="table" tableValues="0 1"/>
-            <feFuncB id="mascot-dye-b" type="table" tableValues="0 1"/>
-          </feComponentTransfer>
-          <feComposite in="dyed" in2="fabric" operator="in" result="costume"/>
-          <feComposite in="costume" in2="SourceGraphic" operator="atop"/>
-        </filter>
-      </defs>
-    </svg>
     <header class="app-header">
       <div class="brand">
-        <svg class="brand-icon" viewBox="0 0 36 36" fill="none" aria-hidden="true">
-          <rect width="36" height="36" rx="10" fill="currentColor"/>
-          <path d="M13 13v-2a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v2m-13 0h16a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H10a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2Z" stroke="white" stroke-width="1.85"/>
-          <path d="m14 19 3 3 5-5" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+        <svg class="clockwork-mark" viewBox="0 0 42 42" fill="none" aria-hidden="true">
+          <defs>
+            <linearGradient id="clockwork-metal" x1="4" y1="3" x2="38" y2="39" gradientUnits="userSpaceOnUse">
+              <stop stop-color="var(--accent)"/>
+              <stop offset=".55" stop-color="var(--fill)"/>
+              <stop offset="1" stop-color="var(--accent-text)"/>
+            </linearGradient>
+            <linearGradient id="clockwork-brass" x1="6" y1="4" x2="23" y2="24" gradientUnits="userSpaceOnUse">
+              <stop stop-color="var(--clockwork-brass-light)"/>
+              <stop offset="1" stop-color="var(--clockwork-brass)"/>
+            </linearGradient>
+          </defs>
+          <circle class="clockwork-case" cx="21" cy="21" r="20.4"/>
+          <circle class="clockwork-track" cx="21" cy="21" r="18.9"/>
+          <g class="clockwork-gear clockwork-gear-small">
+            <path d="M18.41 16.69 20.18 18.84 18.76 20.35 16.5 18.73 15.07 19.38 14.8 22.15 12.73 22.21 12.28 19.47 10.81 18.91 8.66 20.68 7.15 19.26 8.77 17 8.12 15.57 5.35 15.3 5.29 13.23 8.03 12.78 8.59 11.31 6.82 9.16 8.24 7.65 10.5 9.27 11.93 8.62 12.2 5.85 14.27 5.79 14.72 8.53 16.19 9.09 18.34 7.32 19.85 8.74 18.23 11 18.88 12.43 21.65 12.7 21.71 14.77 18.97 15.22Z" fill="url(#clockwork-brass)" stroke="var(--clockwork-edge)" stroke-width=".65" stroke-linejoin="round"/>
+            <circle cx="13.5" cy="14" r="3.55" fill="var(--panel)" stroke="var(--clockwork-edge)" stroke-width=".85"/>
+            <path d="M12 14h3" stroke="var(--clockwork-edge)" stroke-linecap="round" stroke-width="1.5"/>
+          </g>
+          <g class="clockwork-gear clockwork-gear-large">
+            <path d="M32.51 33 33.49 35.61 31.82 36.65 29.91 34.61 28.27 35.11 27.82 37.86 25.84 37.92 25.22 35.21 23.54 34.81 21.77 36.97 20.03 36.04 20.85 33.37 19.59 32.2 16.98 33.18 15.94 31.51 17.98 29.6 17.48 27.96 14.73 27.51 14.67 25.53 17.38 24.91 17.78 23.23 15.62 21.46 16.55 19.72 19.22 20.54 20.39 19.28 19.41 16.67 21.08 15.63 22.99 17.67 24.63 17.17 25.08 14.42 27.06 14.36 27.68 17.07 29.36 17.47 31.13 15.31 32.87 16.24 32.05 18.91 33.31 20.08 35.92 19.1 36.96 20.77 34.92 22.68 35.42 24.32 38.17 24.77 38.23 26.75 35.52 27.37 35.12 29.05 37.28 30.82 36.35 32.56 33.68 31.74Z" fill="url(#clockwork-metal)" stroke="var(--clockwork-edge)" stroke-width=".6" stroke-linejoin="round"/>
+            <circle cx="26.45" cy="26.14" r="6.65" fill="var(--panel)"/>
+            <path d="M20 26.14H33M26.45 19.7V32.6" stroke="var(--clockwork-edge)" stroke-width="1.8"/>
+            <circle cx="26.45" cy="26.14" r="3.1" fill="url(#clockwork-brass)" stroke="var(--clockwork-edge)" stroke-width="1.3"/>
+          </g>
+          <circle class="clockwork-rivet" cx="33" cy="9" r="1.6"/>
+          <circle class="clockwork-rivet" cx="9" cy="33" r="1.6"/>
         </svg>
-        <h1>就活管理</h1>
+        <h1 class="clockwork-title" aria-label="就活管理"><span aria-hidden="true">就</span><span aria-hidden="true">活</span><span aria-hidden="true">管</span><span aria-hidden="true">理</span></h1>
         <span class="sync-pill" id="syncStatus" role="status">読み込み中</span>
         <button type="button" class="theme-button" id="openThemeButton" aria-label="配色を選ぶ" aria-haspopup="dialog" aria-controls="themeDialog">
           <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true">
@@ -90,10 +90,15 @@
     <dialog class="theme-dialog" id="themeDialog" aria-labelledby="themeTitle" aria-describedby="themeHint">
       <form id="themeForm">
         <h2 id="themeTitle">配色を選ぶ</h2>
-        <p id="themeHint">着せ替えと背景を試せます。設定はこのブラウザーに保存されます。</p>
-        <div class="theme-preview scene" aria-hidden="true">
-          <strong id="themePreviewName"></strong>
-          <img class="scene-character" src="./assets/mascot-2-5d.png" alt="" draggable="false" />
+        <p id="themeHint">背景と衣装を試せます。設定はこのブラウザーに保存されます。</p>
+        <div class="theme-preview scene">
+          <span class="weather" aria-hidden="true"></span>
+          <div class="outfit-preview">
+            <strong id="themePreviewName"></strong>
+            <span id="costumeName" aria-live="polite"></span>
+            <button id="tryGesture" type="button" hidden>手を振る</button>
+          </div>
+          <span class="scene-character" data-mascot-motion aria-hidden="true"><img src="./assets/mascot-2-5d.png" alt="" draggable="false" /></span>
         </div>
         <div class="theme-options" role="radiogroup" aria-labelledby="themeTitle">
           <label class="theme-option">
@@ -111,26 +116,18 @@
             <span>サイバーパンク<small>夜景に浮かぶシアンとピンク</small></span>
             <input type="radio" name="theme" value="cyberpunk" />
           </label>
-          <label class="theme-option">
-            <span class="theme-sample" data-sample="teal" aria-hidden="true"></span>
-            <span>青緑とアイボリー<small>深い青緑と温かい白</small></span>
-            <input type="radio" name="theme" value="teal" />
+        </div>
+        <div class="theme-settings">
+          <label id="seasonPicker">季節
+            <select name="seasonChoice" id="seasonChoice">
+              <option value="auto">自動</option>
+              <option value="spring">春</option>
+              <option value="summer">夏</option>
+              <option value="autumn">秋</option>
+              <option value="winter">冬</option>
+            </select>
           </label>
-          <label class="theme-option">
-            <span class="theme-sample" data-sample="lavender" aria-hidden="true"></span>
-            <span>ラベンダー<small>淡い紫とクリアな白</small></span>
-            <input type="radio" name="theme" value="lavender" />
-          </label>
-          <label class="theme-option">
-            <span class="theme-sample" data-sample="terracotta" aria-hidden="true"></span>
-            <span>テラコッタ<small>赤茶とサンドベージュ</small></span>
-            <input type="radio" name="theme" value="terracotta" />
-          </label>
-          <label class="theme-option">
-            <span class="theme-sample" data-sample="midnight" aria-hidden="true"></span>
-            <span>ミッドナイト<small>チャコールとブルーのダークモード</small></span>
-            <input type="radio" name="theme" value="midnight" />
-          </label>
+          <label class="motion-switch"><input type="checkbox" name="motionEnabled" id="motionEnabled" checked />アニメーション</label>
         </div>
         <div class="theme-actions">
           <button class="secondary-button" id="cancelThemeButton" type="button">キャンセル</button>
@@ -143,6 +140,7 @@
       <p class="local-panel" id="syncNotice" role="status" hidden></p>
       <section class="auth-panel" id="authPanel" hidden>
         <div class="login-intro scene" id="loginIntro">
+          <span class="weather" aria-hidden="true"></span>
           <p class="eyebrow">Cloud Sync</p>
           <h2>ログインして同期</h2>
           <p>
@@ -170,6 +168,7 @@
         <section class="dashboard-grid dashboard-with-sidebar">
           <section class="panel agenda-panel" aria-labelledby="agendaTitle">
             <div class="agenda-heading scene" id="agendaScene">
+              <span class="weather" aria-hidden="true"></span>
               <div class="agenda-title">
                 <span id="agendaDate"></span>
                 <h2 id="agendaTitle">締切・予定</h2>
@@ -645,7 +644,8 @@
 
     <section class="mascot-help-panel" id="mascotHelpPanel" hidden role="dialog" aria-labelledby="mascotHelpTitle">
       <div class="mascot-help-heading scene">
-        <img class="scene-character" src="./assets/mascot-2-5d.png" alt="" draggable="false" />
+        <span class="weather" aria-hidden="true"></span>
+        <span class="scene-character" data-mascot-motion aria-hidden="true"><img src="./assets/mascot-2-5d.png" alt="" draggable="false" /></span>
         <div>
           <p class="eyebrow">AI CHAT</p>
           <h2 id="mascotHelpTitle">AIに相談</h2>

@@ -7,176 +7,286 @@ const test = require("node:test");
 const vm = require("node:vm");
 
 const root = path.join(__dirname, "..");
-const themeSource = fs.readFileSync(path.join(root, "season-theme.js"), "utf8");
+const read = name => fs.readFileSync(path.join(root, name), "utf8");
 
-function createThemeHarness({ initialDate = "2026-02-28T23:59:00", storedTheme = "seasonal" } = {}) {
-  let now = new Date(initialDate);
-  const listeners = { document: {}, window: {} };
-  const filters = Object.fromEntries(["r", "g", "b"].map(channel => [channel, {
-    attributes: {},
-    setAttribute(name, value) { this.attributes[name] = String(value); }
-  }]));
-  const meta = { content: "", setAttribute(name, value) { if (name === "content") this.content = value; } };
-  function target() {
-    return {
-      handlers: {},
-      addEventListener(name, handler) { this.handlers[name] = handler; },
-      dispatch(name, event = {}) { this.handlers[name]?.(event); }
+async function importText(source) {
+  return import(`data:text/javascript;base64,${Buffer.from(source).toString("base64")}`);
+}
+
+async function loadWardrobe() {
+  return importText(read("mascot-wardrobe.js"));
+}
+
+async function loadRig() {
+  const wardrobeModule = `data:text/javascript;base64,${Buffer.from(read("mascot-wardrobe.js")).toString("base64")}`;
+  return importText(read("mascot-rig.js").replace(
+    "'./mascot-wardrobe.js'",
+    JSON.stringify(wardrobeModule)
+  ));
+}
+
+async function loadBlink() {
+  return importText(read("mascot-blink.js"));
+}
+
+function uniqueId(prefix, svg) {
+  const ids = [...svg.matchAll(/\bid="([^"]+)"/gu)].map(match => match[1]);
+  assert.ok(ids.length > 4, "each portrait includes its own gradients and face clips");
+  assert.equal(new Set(ids).size, ids.length, "IDs inside each SVG are unique");
+  assert.ok(ids.every(id => id.startsWith(prefix + "-")), "all IDs are scoped to this portrait");
+  const idSet = new Set(ids);
+  const uses = [
+    ...[...svg.matchAll(/url\(#([^)]+)\)/gu)].map(match => match[1]),
+    ...[...svg.matchAll(/\bhref="#([^"]+)"/gu)].map(match => match[1])
+  ];
+  assert.ok(uses.length > 5, "the portrait references its gradients, clips, and original artwork");
+  for (const id of uses) assert.ok(idSet.has(id), `SVG reference #${id} resolves inside its portrait`);
+}
+
+function geometrySignature(svg) {
+  return [...svg.matchAll(/<(?:path|circle|ellipse|rect|polygon|polyline)\b[^>]*>/gu)]
+    .map(match => match[0]
+      .replace(/\b(?:fill|stroke|stroke-width|fill-opacity|opacity)="[^"]*"/gu, "")
+      .replace(/\s+/gu, " ").trim())
+    .join("|");
+}
+
+function makeJointSvg(markup) {
+  const nodes = [...markup.matchAll(/<[^>]+\bdata-joint="([^"]+)"[^>]*>/gu)].map(match => {
+    const attrs = match[0];
+    const node = {
+      dataset: {
+        joint: match[1],
+        ...(attrs.match(/\bdata-x="([^"]+)"/u) && { x: attrs.match(/\bdata-x="([^"]+)"/u)[1] })
+      },
+      attributes: {},
+      setAttribute(name, value) { this.attributes[name] = String(value); }
     };
-  }
-  const openButton = Object.assign(target(), { title: "" });
-  const cancelButton = target();
-  const form = Object.assign(target(), {
-    elements: { theme: { value: "" } },
-    querySelector() { return { focus() {} }; }
+    return node;
   });
-  const dialog = Object.assign(target(), {
-    open: false,
-    showModal() { this.open = true; },
-    close() { this.open = false; this.dispatch("close"); }
-  });
-  const document = {
-    documentElement: { dataset: {} },
-    visibilityState: "visible",
-    addEventListener(name, handler) { listeners.document[name] = handler; },
-    querySelector(selector) {
-      if (selector === 'meta[name="theme-color"]') return meta;
-      if (selector === "#openThemeButton") return openButton;
-      if (selector === "#themeDialog") return dialog;
-      if (selector === "#themeForm") return form;
-      if (selector === "#cancelThemeButton") return cancelButton;
-      if (selector === "#seasonDescription") return { textContent: "" };
-      const match = selector.match(/^#mascot-dye-([rgb])$/u);
-      return match ? filters[match[1]] : null;
+  return {
+    markup,
+    parentHost: null,
+    nodes,
+    replaceWith(next) {
+      const host = this.parentHost;
+      if (!host) return;
+      const index = host.children.indexOf(this);
+      if (index !== -1) host.children[index] = next;
+      next.parentHost = host;
+      this.parentHost = null;
+    },
+    querySelectorAll(selector) {
+      const joint = selector.match(/data-joint="([^"]+)"/u)?.[1];
+      return joint ? nodes.filter(node => node.dataset.joint === joint) : nodes;
     }
   };
-  const storage = {
-    getItem() { return storedTheme; },
-    setItem(_key, value) { storedTheme = value; }
-  };
-  class MutableDate extends Date {
-    constructor(...args) { super(...(args.length ? args : [now.getTime()])); }
+}
+
+const outfitNames = ["spring", "summer", "autumn", "winter", "skeleton", "cyberpunk"];
+const costumeHosts = ["mascot", "themePreview", "assistant", "celebration"];
+
+test("新しい着ぐるみ、動き、背景がオフライン起動前にキャッシュされる", () => {
+  const worker = read("service-worker.js");
+  const assets = [
+    "district-night.webp", "prism-glass.webp", "lakeside.svg",
+    "mascot-2-5d.png", "mascot-blink-closed.png"
+  ];
+  const modules = ["mascot-motion.js", "mascot-rig.js", "mascot-wardrobe.js", "mascot-blink.js"];
+  for (const asset of assets) {
+    assert.ok(fs.existsSync(path.join(root, "assets", asset)), `assets/${asset} exists`);
+    assert.ok(worker.includes(`./assets/${asset}`), `service worker caches assets/${asset}`);
   }
+  for (const module of modules) {
+    assert.ok(fs.existsSync(path.join(root, module)), `${module} exists`);
+    assert.ok(worker.includes(`./${module}`), `service worker caches ${module}`);
+  }
+});
+
+test("季節4種とテーマ2種は専用名と異なる衣装ジオメトリを持つ", async () => {
+  const wardrobe = await loadWardrobe();
+  const rig = await loadRig();
+  const names = new Set();
+  const geometries = new Set();
+  for (const [index, outfit] of outfitNames.entries()) {
+    const portrait = rig.buildPortrait(outfit, `wardrobe${index}`);
+    assert.equal(wardrobe.wardrobe(outfit).name, portrait.name);
+    assert.ok(portrait.name, `${outfit} has a display name for its design`);
+    names.add(portrait.name);
+    geometries.add(geometrySignature(portrait.svg));
+    if (outfit === "skeleton") assert.match(portrait.svg, /data-joint="wing"/u);
+    if (outfit === "cyberpunk") assert.match(portrait.svg, /data-joint="led"/u);
+  }
+  assert.equal(names.size, outfitNames.length, "every design has its own name");
+  assert.equal(geometries.size, outfitNames.length, "each design changes actual garment outlines");
+});
+
+test("4つの同時表示でもSVGの定義、参照、クリップがインスタンスごとに独立する", async () => {
+  const rig = await loadRig();
+  const html = read("index.html");
+  const dynamicallyCreatedMascot = read("app.js");
+  assert.equal((html.match(/data-mascot-motion\b/gu) || []).length, costumeHosts.length);
+  assert.match(html, /data-mascot-motion[^>]*aria-hidden="true"/u);
+  assert.match(html, /id="costumeName"[^>]*aria-live="polite"/u);
+  assert.match(html, /id="tryGesture"[^>]*>手を振る/u);
+  assert.match(dynamicallyCreatedMascot, /mascot\.setAttribute\("data-mascot-motion", ""\)/u);
+
+  for (const outfit of outfitNames) {
+    const svgs = costumeHosts.map((_, index) => rig.buildPortrait(outfit, `paper${index}`).svg);
+    for (const [index, svg] of svgs.entries()) uniqueId(`paper${index}`, svg);
+    const sharedIds = svgs.map(svg => new Set([...svg.matchAll(/\bid="([^"]+)"/gu)].map(match => match[1])));
+    for (let a = 0; a < sharedIds.length; a += 1) {
+      for (let b = a + 1; b < sharedIds.length; b += 1) {
+        assert.equal([...sharedIds[a]].filter(id => sharedIds[b].has(id)).length, 0,
+          `host ${a} cannot override host ${b}'s SVG paints or clips`);
+      }
+    }
+  }
+});
+
+test("本物のポーズと関節を使い、独立した手振り、まばたき、静止ポーズを確かめる", async () => {
+  const { buildPortrait, gestureAt, bindJoints } = await loadRig();
+  const { blinkAmountAt } = await loadBlink();
+  const svg = makeJointSvg(buildPortrait("skeleton", "rig").svg);
+  const pose = bindJoints(svg);
+  const idle = gestureAt("idle", 0);
+
+  const greeting = gestureAt("greet", 1.25);
+  assert.equal(greeting.finished, false);
+  assert.ok(Math.abs(greeting.wave) > 1);
+  assert.equal(gestureAt("greet", 2.6).finished, true);
+  assert.ok(gestureAt("celebrate", 1.6).leap > .8);
+  assert.ok(gestureAt("encourage", 1.2).tilt > 0);
+  assert.ok(gestureAt("dress", .65).leap > 0);
+
+  const animatedTime = 2.534;
+  pose(animatedTime, idle, 0, 0, 0, false);
+  const livelyLeft = svg.nodes.find(node => node.dataset.joint === "left").attributes.transform;
+  const livelyRight = svg.nodes.find(node => node.dataset.joint === "right").attributes.transform;
+  assert.notEqual(livelyLeft, livelyRight, "the two arm joints move independently");
+  assert.notEqual(livelyLeft, "rotate(0 99 153)", "the idle character occasionally waves by itself");
+  const livelyWing = svg.nodes.filter(node => node.dataset.joint === "wing")
+    .map(node => node.attributes.transform);
+  assert.ok(livelyWing.some(transform => /scale\(1\.11 1\)/u.test(transform)),
+    "prism wings breathe independently of the silhouette");
+
+  pose(animatedTime, idle, .5, 0, 0, false);
+  assert.match(svg.nodes.find(node => node.dataset.joint === "eyes").attributes.transform, /scale\(1 0\.5\)/u);
+  assert.equal(blinkAmountAt(.065), 1, "the closed-eye patch reaches its real blink hold");
+  assert.equal(blinkAmountAt(.205), 0, "the original eyes are restored after the blink");
+
+  pose(animatedTime, idle, 0, 0, 0, true);
+  assert.equal(svg.nodes.find(node => node.dataset.joint === "float").attributes.transform, "translate(0 0)",
+    "paused or reduced motion settles the entire portrait");
+  assert.equal(svg.nodes.find(node => node.dataset.joint === "left").attributes.transform, "rotate(0 99 153)");
+  assert.equal(svg.nodes.find(node => node.dataset.joint === "eyes").attributes.transform, "translate(0 524)scale(1 1) translate(0 -524)");
+});
+
+test("実際のアニメーションを停止し、衣装変更で4つの表示を更新する", async () => {
+  const [{ buildPortrait, gestureAt, bindJoints }, { createBlinkTimeline }] = await Promise.all([
+    loadRig(), importText(read("mascot-blink.js"))
+  ]);
+
+  const hosts = costumeHosts.map((id, index) => ({
+    id, dataset: {}, listeners: {}, children: [], parentDialog: index === 1,
+    classList: { add(name) { (this.names ||= new Set()).add(name); } },
+    addEventListener(name, callback) { this.listeners[name] = callback; },
+    prepend(node) { node.parentHost = this; this.children.unshift(node); },
+    closest(selector) { return selector === "#themeDialog" && this.parentDialog ? dialog : null; }
+  }));
+  const dialog = { open: true, contains(host) { return host.parentDialog; }, addEventListener() {} };
+  const rootElement = { dataset: { outfit: "winter" }, listeners: {}, addEventListener() {} };
+  const docListeners = {};
+  dialog.querySelector = selector => selector === "[data-mascot-motion]" ? hosts[1] : null;
+  const document = {
+    documentElement: rootElement, hidden: false,
+    querySelectorAll(selector) { return selector === "[data-mascot-motion]" ? hosts : []; },
+    querySelector(selector) { return selector === "#themeDialog" ? dialog : selector === "#tryGesture" ? tryGesture : null; },
+    getElementById() { return costumeName; },
+    createElement() {
+      return { content: { firstElementChild: null }, set innerHTML(markup) {
+        this.content.firstElementChild = makeJointSvg(markup);
+      } };
+    },
+    addEventListener(name, callback) { docListeners[name] = callback; }
+  };
+  const costumeName = { textContent: "" };
+  const tryGesture = { hidden: true, addEventListener(name, callback) { this.listeners ||= {}; this.listeners[name] = callback; } };
+  const observers = [];
+  class FakeMutationObserver {
+    constructor(callback) { this.callback = callback; observers.push(this); }
+    observe(target) { this.target = target; }
+  }
+  class FakeIntersectionObserver {
+    constructor(callback) { this.callback = callback; this.targets = []; observers.push(this); }
+    observe(target) { this.targets.push(target); }
+  }
+  let scheduledFrame = 0;
+  let canceledFrame = false;
   const window = {
-    document,
-    localStorage: storage,
-    clearTimeout() {},
-    setTimeout() { return 1; },
-    addEventListener(name, handler) { listeners.window[name] = handler; }
+    matchMedia() { return { matches: false, addEventListener() {} }; },
+    addEventListener() {},
+    requestAnimationFrame() { scheduledFrame += 1; return scheduledFrame; },
+    cancelAnimationFrame() { canceledFrame = true; }
   };
-  const instrumentedSource = themeSource.replace(
-    "const validTheme =",
-    "global.__testOutfits = outfits;\n  const validTheme ="
-  );
-  const context = vm.createContext({ window, document, localStorage: storage, Date: MutableDate });
-  vm.runInContext(instrumentedSource, context, { filename: "season-theme.js" });
-  return {
-    context, window, document, filters, openButton, cancelButton, form, dialog,
-    setDate(value) { now = new Date(value); },
-    refresh() { listeners.window.pageshow(); },
-    dispatchStorage(event) { listeners.window.storage(event); },
-    finishDomLoading() { listeners.document.DOMContentLoaded(); },
-    channelValues(channel) { return filters[channel].attributes.tableValues?.split(" "); }
-  };
+  const context = vm.createContext({
+    window, document, IntersectionObserver: FakeIntersectionObserver,
+    MutationObserver: FakeMutationObserver,
+    requestAnimationFrame: (...args) => window.requestAnimationFrame(...args),
+    cancelAnimationFrame: (...args) => window.cancelAnimationFrame(...args),
+    buildPortrait, gestureAt, bindJoints, createBlinkTimeline, Math, Set, Map,
+    console
+  });
+  const motionSource = read("mascot-motion.js").replace(/^import .*;\r?\n/gmu, "");
+  vm.runInContext(motionSource, context, { filename: "mascot-motion.js" });
+
+  const jointObserver = observers.find(observer => observer instanceof FakeIntersectionObserver);
+  jointObserver.callback(jointObserver.targets.map(target => ({ target, isIntersecting: true })));
+  for (const [index, host] of hosts.entries()) {
+    assert.equal(host.children.length, 1, `${host.id} receives one articulated SVG`);
+    assert.equal(host.dataset.costume, "winter");
+    assert.ok(host.dataset.motionState);
+    uniqueId(`paper${index}`, host.children[0].nodes ? readRenderedSvg(host.children[0]) : "");
+  }
+  assert.equal(costumeName.textContent, "雪のケープコート");
+  assert.equal(hosts[1].dataset.motionPlayback, "running");
+  assert.equal(hosts[0].dataset.motionPlayback, "paused", "only the open costume preview animates in its dialog");
+  tryGesture.listeners.click();
+  assert.equal(hosts[1].dataset.motionGesture, "greet", "the preview control starts the real greeting pose");
+
+  const pageObserver = observers.find(observer => observer instanceof FakeMutationObserver && observer.target === rootElement);
+  rootElement.dataset.motion = "off";
+  pageObserver.callback();
+  for (const host of hosts) {
+    assert.equal(host.dataset.motionPlayback, "paused", "all four animated displays pause together");
+    assert.equal(host.dataset.motionState, "reduced");
+  }
+  assert.equal(canceledFrame, true, "pausing cancels the pending animation frame");
+
+  canceledFrame = false;
+  delete rootElement.dataset.motion;
+  pageObserver.callback();
+  assert.equal(hosts[1].dataset.motionPlayback, "running", "resuming starts the visible costume preview again");
+  assert.equal(canceledFrame, false);
+
+  dialog.open = false;
+  const dialogObserver = observers.find(observer => observer instanceof FakeMutationObserver && observer.target === dialog);
+  dialogObserver.callback();
+  for (const host of hosts) assert.equal(host.dataset.motionPlayback, "running");
+  document.hidden = true;
+  docListeners.visibilitychange();
+  for (const host of hosts) assert.equal(host.dataset.motionPlayback, "paused", "hidden browser tabs release the animation loop");
+
+  rootElement.dataset.outfit = "skeleton";
+  pageObserver.callback();
+  for (const host of hosts) {
+    assert.equal(host.dataset.costume, "skeleton");
+    assert.ok(host.children[0].nodes.some(node => node.dataset.joint === "wing"));
+  }
+});
+
+function readRenderedSvg(svg) {
+  // The mock retains all original IDs on the parsed joint nodes. For the
+  // instance-isolation test, compare the generated markup kept with the mock.
+  return svg.markup || "";
 }
-
-function assertFilterMatchesCurrentOutfit(harness) {
-  const outfits = harness.window.__testOutfits;
-  const { theme, season } = harness.document.documentElement.dataset;
-  const outfitKey = theme === "seasonal" ? season : theme;
-  const stops = outfits[outfitKey]?.split(" ");
-  assert.ok(stops, `outfit should exist for ${outfitKey}`);
-  for (const [channelIndex, channel] of ["r", "g", "b"].entries()) {
-    const values = harness.channelValues(channel);
-    assert.ok(values, `filter channel ${channel} should be updated`);
-    assert.equal(values.length, 9, `${channel} should have nine table values`);
-    const expected = stops.map(hex => (parseInt(hex.slice(channelIndex * 2, channelIndex * 2 + 2), 16) / 255).toFixed(4));
-    assert.deepEqual(values, expected);
-    assert.ok(values.every(value => Number(value) >= 0 && Number(value) <= 1));
-  }
-}
-
-test("夜景・プリズム・湖畔の背景が存在し、サービスワーカーで先読みされる", () => {
-  const worker = fs.readFileSync(path.join(root, "service-worker.js"), "utf8");
-  for (const asset of ["district-night.webp", "prism-glass.webp", "lakeside.svg"]) {
-    assert.ok(fs.existsSync(path.join(root, "assets", asset)), `${asset} should be present in assets`);
-    assert.match(worker, new RegExp(`\\./assets/${asset.replaceAll(".", "\\.")}`, "u"));
-  }
-});
-
-test("SVG tint filter is attached to the mascot and starts with valid ramps", () => {
-  const html = fs.readFileSync(path.join(root, "index.html"), "utf8");
-  const css = fs.readFileSync(path.join(root, "scenes.css"), "utf8");
-  assert.match(html, /<filter\b[^>]*\bid="mascot-dye"/u);
-  assert.match(css, /filter:\s*url\(["']?#mascot-dye["']?\)/u);
-  for (const channel of ["r", "g", "b"]) {
-    const element = html.match(new RegExp(`<feFunc${channel.toUpperCase()}\\b[^>]*\\bid="mascot-dye-${channel}"[^>]*>`, "u"))?.[0];
-    assert.ok(element, `mascot-dye-${channel} should be an SVG component transfer function`);
-    const valuesText = element.match(/\btableValues="([^"]+)"/u)?.[1];
-    assert.ok(valuesText, `${channel} should define initial table values`);
-    const values = valuesText.trim().split(/\s+/u).map(Number);
-    assert.equal(values.length, 2, "the SVG starts with a valid identity ramp before the theme script can find it");
-    assert.ok(values.every(value => Number.isFinite(value) && value >= 0 && value <= 1));
-  }
-});
-
-test("季節配色の変化でマスコット色を切り替える", () => {
-  const h = createThemeHarness({ storedTheme: "seasonal" });
-  assertFilterMatchesCurrentOutfit(h);
-  for (const [date, season] of [
-    ["2026-03-01T00:01:00", "spring"],
-    ["2026-06-01T00:01:00", "summer"],
-    ["2026-09-01T00:01:00", "autumn"],
-    ["2026-12-01T00:01:00", "winter"]
-  ]) {
-    h.setDate(date);
-    h.refresh();
-    assert.equal(h.document.documentElement.dataset.season, season);
-    assertFilterMatchesCurrentOutfit(h);
-  }
-});
-
-test("すべての固定テーマが対応するマスコット配色を使う", () => {
-  const probe = createThemeHarness();
-  const seasons = new Set(["spring", "summer", "autumn", "winter"]);
-  for (const theme of Object.keys(probe.window.__testOutfits)) {
-    if (seasons.has(theme)) continue;
-    const h = createThemeHarness({ storedTheme: theme });
-    assert.equal(h.document.documentElement.dataset.outfit, theme);
-    assertFilterMatchesCurrentOutfit(h);
-  }
-});
-
-test("テーマをプレビューし、取消で色を戻して固定テーマのまま季節変化にも追従する", () => {
-  const h = createThemeHarness({ storedTheme: "teal" });
-  h.finishDomLoading();
-  assertFilterMatchesCurrentOutfit(h);
-  h.openButton.dispatch("click");
-  h.form.dispatch("change", { target: { name: "theme", value: "midnight" } });
-  assert.equal(h.document.documentElement.dataset.theme, "midnight");
-  assertFilterMatchesCurrentOutfit(h);
-  h.cancelButton.dispatch("click");
-  assert.equal(h.document.documentElement.dataset.theme, "teal");
-  assertFilterMatchesCurrentOutfit(h);
-
-  h.setDate("2026-03-01T00:01:00");
-  h.refresh();
-  assert.equal(h.document.documentElement.dataset.season, "spring");
-  assert.equal(h.document.documentElement.dataset.theme, "teal");
-  assertFilterMatchesCurrentOutfit(h);
-});
-
-test("保存したテーマを別画面へ反映し、テーマ選択を戻したとき色を更新する", () => {
-  const h = createThemeHarness({ storedTheme: "seasonal" });
-  h.finishDomLoading();
-  h.openButton.dispatch("click");
-  h.form.dispatch("change", { target: { name: "theme", value: "lavender" } });
-  assertFilterMatchesCurrentOutfit(h);
-  h.form.elements.theme.value = "lavender";
-  h.form.dispatch("submit", { preventDefault() {} });
-  assertFilterMatchesCurrentOutfit(h);
-
-  h.dispatchStorage({ key: "shukatsu-color-theme", newValue: "seasonal" });
-  assert.equal(h.document.documentElement.dataset.theme, "seasonal");
-  assertFilterMatchesCurrentOutfit(h);
-});
