@@ -1,12 +1,18 @@
 (function (global) {
   "use strict";
-  const sharedRecruitingHosts = ["mynavi.jp", "rikunabi.com", "axol.jp", "i-web.jpn.com", "i-webs.jp", "e2r.jp", "snar.jp", "sonar-ats.jp", "hrmos.co", "jobcan.jp", "talent-p.net", "r-personal.com", "cloud-recruiting.net"];
+  const sharedRecruitingHosts = ["mynavi.jp", "rikunabi.com", "axol.jp", "i-web.jpn.com", "i-webs.jp", "e2r.jp", "snar.jp", "sonar-ats.jp", "hrmos.co", "jobcan.jp", "talent-p.net", "r-personal.com", "cloud-recruiting.net",
+    "onecareer.jp", "wantedly.com", "openwork.jp", "herp.careers", "recruitment.jp", "career-tasu.jp", "entryweb.jp", "i-webs.co.jp", "e-2r.jp", "job-matching.jp"];
+
+  function searchName(value) {
+    return typeof value === "string" ? value.normalize("NFKC")
+      .replace(/株式[会會]社|有限会社|合同会社|\(\s*[株有]\s*\)/gu, " ")
+      .replace(/(?:\s+|[【(])(?:夏|秋|冬|春)?(?:インターン(?:シップ)?|本選考|早期選考|説明会)[】)]?\s*$/u, "")
+      .replace(/(?:^|\s|,\s*)(?:incorporated|corporation|limited|co\.?\s*,?\s*ltd\.?|inc\.?|corp\.?|ltd\.?)\s*$/iu, "")
+      .replace(/\s+/gu, " ").trim() : "";
+  }
 
   function companyKey(value) {
-    return typeof value === "string" ? value.normalize("NFKC").toLowerCase()
-      .replace(/株式会社|有限会社|合同会社|\(株\)|\(有\)/gu, "")
-      .replace(/\b(?:incorporated|corporation|limited|co\.?\s*,?\s*ltd\.?|inc\.?|corp\.?)\b/giu, "")
-      .replace(/[\s・.,，。()（）]+/gu, "") : "";
+    return searchName(value).toLowerCase().replace(/[\s・.,，。()（）]+/gu, "");
   }
 
   function publicSite(value) {
@@ -15,7 +21,7 @@
       const url = new URL(value);
       const host = url.hostname.toLowerCase();
       if (!["http:", "https:"].includes(url.protocol) || url.username || url.password || url.port
-        || !host.includes(".") || !/^[a-z0-9.-]+$/u.test(host) || host.includes("..")
+        || !host.includes(".") || host.length > 253 || !host.split(".").every((part) => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/u.test(part))
         || /^(?:\d{1,3}\.){3}\d{1,3}$/u.test(host)
         || /(?:^|\.)(?:localhost|local|internal|home|lan|test|invalid)$/u.test(host)) return "";
       return `https://${host}/`;
@@ -46,70 +52,167 @@
     return /^[a-z][a-z0-9-]{2,30}$/u.test(slug) ? slug : "";
   }
 
-  function makeCandidates(entities, name, hint = "", tenant = "") {
-    const key = companyKey(name);
-    const candidates = [];
-    for (const entity of Object.values(entities || {}).slice(0, 5)) {
+  // Keep current statements in rank order. Historical logos often remain on Wikidata.
+  function claims(entity, property) {
+    return (entity.claims?.[property] || [])
+      .filter((claim) => claim.rank !== "deprecated" && !claim.qualifiers?.P582?.length)
+      .sort((a, b) => Number(b.rank === "preferred") - Number(a.rank === "preferred"))
+      .map((claim) => claim.mainsnak?.datavalue?.value);
+  }
+
+  function commonsFile(value) {
+    return typeof value === "string" && /^[^/\\?#%:\u0000-\u001f]{1,240}\.(?:svg|png|webp|jpe?g)$/iu.test(value)
+      ? value : "";
+  }
+
+  function companyRecords(entities) {
+    const records = [];
+    for (const entity of Object.values(entities || {}).slice(0, 12)) {
       if (!entity || !/^Q\d+$/u.test(entity.id || "")) continue;
       const names = [entity.labels?.ja?.value, entity.labels?.en?.value,
+        ...claims(entity, "P1448").map((item) => item?.text),
         ...(entity.aliases?.ja || []).map((item) => item.value), ...(entity.aliases?.en || []).map((item) => item.value)].filter((item) => typeof item === "string");
-      const description = String(entity.descriptions?.ja?.value || entity.descriptions?.en?.value || "");
-      if (description && !/企業|会社|法人|メーカー|銀行|証券|信用|保険|出版|大学|学校|協会|機構|財団|研究所|機関|自治体|病院|company|corporation|manufacturer|bank|university|business|firm|agency|organization|institution|conglomerate|publisher|studio|retailer|cooperative|hospital/iu.test(description)) continue;
-      const websites = (entity.claims?.P856 || []).filter((claim) => claim.rank !== "deprecated")
-        .map((claim) => publicSite(claim.mainsnak?.datavalue?.value)).filter(Boolean);
-      websites.sort((a, b) => Number(matchesDomain(b, hint)) - Number(matchesDomain(a, hint))
-        || Number(new URL(b).hostname.endsWith(".jp")) - Number(new URL(a).hostname.endsWith(".jp")));
-      const website = websites[0];
-      if (!website || !domainHint(website)) continue;
-      candidates.push({ id: entity.id, name: (names[0] || name).slice(0, 120),
-        description: description.slice(0, 180),
-        website, source: `https://www.wikidata.org/wiki/${entity.id}`,
-        exact: Boolean(key && names.some((label) => companyKey(label) === key)),
-        domainMatch: matchesDomain(website, hint) || Boolean(tenant && new URL(website).hostname.split(".").includes(tenant)) });
+      const descriptions = [entity.descriptions?.ja?.value, entity.descriptions?.en?.value].filter(Boolean);
+      if (claims(entity, "P576").length || descriptions.some((text) => /^(?:かつて存在した|現存しない|defunct |former company)/iu.test(text))) continue;
+      if (descriptions.length && !/企業|会社|法人|メーカー|銀行|証券|信用|保険|出版|大学|学校|協会|機構|財団|研究所|機関|自治体|病院|事業者|商社|代理店|製造業|小売業|通信業|ゼネコン|百貨店|スタジオ|チェーン|新聞社|放送局|グループ|company|corporation|manufacturer|bank|university|business|firm|agency|organization|institution|conglomerate|publisher|studio|retailer|cooperative|hospital|enterprise|subsidiary|operator|airline/iu.test(descriptions.join(" "))) continue;
+      const websites = [...new Set(claims(entity, "P856").map(publicSite).filter(domainHint))];
+      const logos = [...new Set(["P8972", "P154"].map((key) => claims(entity, key).map(commonsFile).find(Boolean)).filter(Boolean))];
+      if (websites.length || logos.length) records.push({ id: entity.id, names, websites, logos, description: (descriptions[0] || "").slice(0, 180) });
     }
-    candidates.sort((a, b) => Number(b.domainMatch) - Number(a.domainMatch) || Number(b.exact) - Number(a.exact));
-    const unique = candidates.filter((item, index) => candidates.findIndex((other) => other.website === item.website) === index).slice(0, 3);
-    const matching = unique.filter((item) => item.exact || item.domainMatch);
-    const strong = unique.filter((item) => item.exact && item.domainMatch);
-    const automatic = strong.length === 1 ? strong[0] : matching.length === 1 && (!hint || matching[0].domainMatch) ? matching[0] : null;
-    return { candidates: unique, automaticId: automatic?.id || "" };
+    return records;
+  }
+
+  function rankCandidates(records, name, hint = "", tenant = "") {
+    const key = companyKey(name);
+    const candidates = [];
+    const matchesTenant = (site) => Boolean(tenant && domainHint(site).split(".").includes(tenant));
+    const siteScore = (site) => (matchesDomain(site, hint) ? 4 : 0) + (matchesTenant(site) ? 2 : 0) + Number(domainHint(site).endsWith(".jp"));
+    for (const { id, names, websites, logos, description } of records) {
+      const website = websites.slice().sort((a, b) => siteScore(b) - siteScore(a))[0] || "";
+      const keys = names.map(companyKey).filter(Boolean);
+      const exact = Boolean(key && keys.includes(key));
+      const domainMatch = matchesDomain(website, hint) || matchesTenant(website);
+      if (!domainMatch && !exact && !keys.some((label) => label.includes(key) || (label.length >= 3 && key.includes(label)))) continue;
+      candidates.push({ id, name: (names[0] || name).slice(0, 120), description, website, logos,
+        source: "https://www.wikidata.org/wiki/" + id, exact, domainMatch });
+    }
+    candidates.sort((a, b) => Number(b.domainMatch) - Number(a.domainMatch) || Number(b.exact) - Number(a.exact)
+      || Number(Boolean(b.logos.length)) - Number(Boolean(a.logos.length)));
+    // Check ambiguity before trimming the displayed list. A domain alone can belong to an entire group.
+    const matching = candidates.filter((item) => item.exact && (!hint || matchesDomain(item.website, hint)));
+    const strong = matching.filter((item) => item.domainMatch);
+    const automatic = strong.length === 1 ? strong[0] : matching.length === 1 ? matching[0] : null;
+    const unique = candidates.filter((item, index) => !item.website || candidates.findIndex((other) =>
+      domainHint(other.website) === domainHint(item.website)) === index).slice(0, 4);
+    return { candidates: unique, automaticId: unique.includes(automatic) ? automatic.id : "" };
+  }
+
+  function makeCandidates(entities, name, hint, tenant) {
+    return rankCandidates(companyRecords(entities), name, hint, tenant);
   }
 
   function iconSources(website) {
     const site = publicSite(website);
-    return site ? ["favicon.ico", "favicon.svg", "apple-touch-icon.png"].map((file) => site + file) : [];
+    return site && domainHint(site)
+      ? ["favicon.svg", "apple-touch-icon.png", "favicon.ico", "favicon.png", "favicon-32x32.png"].map((file) => site + file) : [];
   }
 
-  async function lookupCandidates(entry, signal) {
-    const name = entry.companyName.trim();
-    const official = publicSite(entry.officialUrl);
-    if (official) return { candidates: [{ id: "official", name, website: official, source: official, description: "登録した公式サイト" }], automaticId: "official" };
+  function logoSources(candidate) {
+    return (Array.isArray(candidate?.logos) ? candidate.logos : []).slice(0, 2).filter(commonsFile).map((file) =>
+      "https://commons.wikimedia.org/wiki/Special:FilePath/" + encodeURIComponent(file.replace(/ /gu, "_")));
+  }
+
+  function imageChoices(candidate) {
+    const logos = logoSources(candidate);
+    const choices = [];
+    if (logos.length) choices.push({ label: "企業ロゴ", sources: logos });
+    const sources = iconSources(candidate?.website);
+    if (sources.length) choices.push({ label: "サイトアイコン", sources });
+    return choices;
+  }
+
+  async function searchByName(name, hint, tenant, signal) {
     const response = await fetch("/api/company-icons", { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name, hint: domainHint(entry.mypageUrl), tenant: recruitingTenant(entry.mypageUrl) }), signal });
+      body: JSON.stringify({ name, hint, tenant }), signal });
     if (!response.ok) {
-      const error = new Error(response.status === 429 ? "検索が混み合っています。少し待って再度お試しください。" : "今は検索できません。公式サイトURLを入れるか、あとで再度お試しください。");
+      const error = new Error(response.status === 429 ? "検索が混み合っています。少し待って再度お試しください。" : "企業名で検索できませんでした。公式サイトURLを入力してお試しください。");
       error.stopBatch = response.status === 429;
       throw error;
     }
-    return response.json();
+    const result = await response.json();
+    if (!Array.isArray(result?.candidates)) throw new Error("検索結果を取得できませんでした。");
+    return result;
   }
 
-  function probeIcon(url, signal) {
+  async function lookupCandidates(entry, signal, manual = false) {
+    const name = entry.companyName.trim();
+    const official = domainHint(entry.officialUrl) ? publicSite(entry.officialUrl) : "";
+    const hint = domainHint(official || entry.mypageUrl);
+    const tenant = recruitingTenant(entry.mypageUrl);
+    const registered = { id: "official", name, website: official, description: "登録した公式サイト" };
+    if (official && !manual) return { candidates: [registered], automaticId: registered.id };
+    let result;
+    try {
+      result = await searchByName(name, hint, tenant, signal);
+    } catch (error) {
+      if (signal.aborted || !manual || !hint) throw error;
+      result = { candidates: [], automaticId: "" };
+    }
+    if (!manual) {
+      const confident = result.candidates.find((item) => item.id === result.automaticId);
+      return confident ? { candidates: [confident], automaticId: confident.id } : result;
+    }
+
+    // Never contact a My Page host just because it appeared in an import or background search.
+    const candidates = result.candidates.slice();
+    if (official) {
+      const sameSite = candidates.find((item) => item.id === result.automaticId && matchesDomain(item.website, hint));
+      if (sameSite) {
+        registered.logos = sameSite.logos;
+        registered.source = sameSite.source;
+        candidates.splice(candidates.indexOf(sameSite), 1);
+      }
+      candidates.unshift(registered);
+    } else if (hint && !candidates.some((item) => matchesDomain(item.website, hint))) {
+      candidates.push({ id: "mypage", name, website: publicSite(entry.mypageUrl), description: "マイページのサイト（要確認）" });
+    }
+    return { candidates, automaticId: official ? registered.id : result.automaticId };
+  }
+
+  // Both the form and bulk setup use the same size checks, timeouts and fallback order.
+  function loadIcon(img, sources, signal) {
     return new Promise((resolve) => {
-      if (signal.aborted) return resolve("");
-      const img = new Image();
-      const finish = (value) => {
-        clearTimeout(timer); signal.removeEventListener("abort", abort);
-        img.onload = img.onerror = null; img.removeAttribute("src"); resolve(value);
-      };
-      const abort = () => finish("");
-      const timer = setTimeout(abort, 5000);
-      signal.addEventListener("abort", abort, { once: true });
+      let index = 0, timer;
+      function finish(value) {
+        clearTimeout(timer);
+        signal.removeEventListener("abort", abort);
+        img.onload = img.onerror = null;
+        if (!value) img.removeAttribute("src");
+        resolve(value);
+      }
+      const abort = () => finish(null);
+      function next() {
+        clearTimeout(timer);
+        const url = sources[index++];
+        if (!url || signal.aborted) return abort();
+        timer = setTimeout(next, 2600);
+        img.onload = () => {
+          const width = img.naturalWidth, height = img.naturalHeight;
+          if (!(width >= 16 && height >= 16)) return next();
+          const size = Math.min(width, height);
+          finish({ url, score: Math.min(64, size) * size / Math.max(width, height) });
+        };
+        img.onerror = next;
+        img.src = url;
+      }
       img.referrerPolicy = "no-referrer";
-      img.onload = () => finish(img.naturalWidth ? url : "");
-      img.onerror = abort;
-      img.src = url;
+      signal.addEventListener("abort", abort, { once: true });
+      next();
     });
+  }
+
+  function bestImage(images) {
+    return images.filter(Boolean).sort((a, b) => b.score - a.score)[0]?.url || "";
   }
 
   async function findAutomaticIcon(entry, { signal }) {
@@ -121,13 +224,21 @@
     const timer = setTimeout(abort, 30000);
     try {
       const result = await lookupCandidates(entry, controller.signal);
-      const candidate = result.candidates?.find((item) => item.id === result.automaticId);
-      for (const url of iconSources(candidate?.website)) {
-        controller.signal.throwIfAborted();
-        if (await probeIcon(url, controller.signal)) return url;
-      }
+      const candidate = result.candidates.find((item) => item.id === result.automaticId);
+      const images = await Promise.all(imageChoices(candidate).map(({ sources }) => loadIcon(new Image(), sources, controller.signal)));
       controller.signal.throwIfAborted();
-      return "";
+      const best = bestImage(images);
+      if (best || candidate?.id !== "official") return best;
+
+      // A registered site may have no root icon. Only use its verified company logo as a fallback.
+      const hint = domainHint(candidate.website);
+      const byName = await searchByName(entry.companyName.trim(), hint, "", controller.signal);
+      const match = byName.candidates.find((item) => item.id === byName.automaticId && matchesDomain(item.website, hint));
+      const sources = logoSources(match);
+      if (!sources.length) return "";
+      const logo = await loadIcon(new Image(), sources, controller.signal);
+      controller.signal.throwIfAborted();
+      return logo?.url || "";
     } finally {
       clearTimeout(timer); signal.removeEventListener("abort", abort);
     }
@@ -173,104 +284,165 @@
     return progress;
   }
 
-  function createPicker({ form, panel, button }) {
-    const nameInput = form.elements.companyName;
-    const mypageInput = form.elements.mypageUrl;
-    const officialInput = form.elements.officialUrl;
-    const logoInput = form.elements.logoUrl;
+  function createPicker({ form, panel, button, queryInput, summary }) {
+    const { companyName, mypageUrl, officialUrl, logoUrl } = form.elements;
     let timer, controller, version = 0, automaticLogo = "";
-    const cache = new Map();
-    const signature = () => JSON.stringify([nameInput.value, mypageInput.value, officialInput.value]);
-    const status = (text) => { panel.textContent = text; };
-    function reset() {
-      clearTimeout(timer); controller?.abort(); version++; automaticLogo = "";
-      status(""); button.disabled = false;
+    const signature = () => JSON.stringify([companyName.value, mypageUrl.value, officialUrl.value, queryInput?.value]);
+    function summarize(text, imageUrl = "") {
+      if (!summary) return;
+      summary.textContent = text;
+      if (imageUrl) {
+        const preview = document.createElement("img");
+        preview.alt = ""; preview.referrerPolicy = "no-referrer"; preview.src = imageUrl;
+        preview.onerror = () => { preview.hidden = true; };
+        summary.append(preview);
+      }
     }
-    function schedule() {
+    function cancel() {
       clearTimeout(timer); controller?.abort(); version++;
-      if (automaticLogo && logoInput.value === automaticLogo) logoInput.value = "";
+      panel.textContent = "";
+      button.disabled = false;
+      summarize(logoUrl.value.trim() ? "設定済み" : "");
+    }
+    function reset() {
+      cancel(); automaticLogo = "";
+      if (queryInput) queryInput.value = "";
+      summarize("");
+    }
+    function schedule(savedPreview = "") {
+      if (automaticLogo && logoUrl.value === automaticLogo) logoUrl.value = "";
       automaticLogo = "";
-      status(""); button.disabled = false;
-      if (logoInput.value.trim() || companyKey(nameInput.value).length < 2) return;
+      if (queryInput) queryInput.value = "";
+      cancel();
+      if (savedPreview && savedPreview === logoUrl.value) summarize("設定済み", savedPreview);
+      if (logoUrl.value.trim() || companyKey(companyName.value).length < 2) return;
       timer = setTimeout(() => search(false), 800);
     }
-    async function search(force = false) {
-      clearTimeout(timer); controller?.abort();
-      const requestId = ++version;
-      const snapshot = signature();
-      const originalLogo = logoInput.value;
-      const current = () => version === requestId && snapshot === signature();
-      const name = nameInput.value.trim();
-      if (companyKey(name).length < 2 || Array.from(name).length > 120) { status("企業名を2〜120文字で入力してください。"); return; }
-      if (!force && originalLogo) return;
-      button.disabled = true;
-      status("企業名とURLの手がかりからアイコンを探しています…");
-      controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 18000);
-      try {
-        const official = publicSite(officialInput.value);
-        const hint = domainHint(official || mypageInput.value);
-        const tenant = recruitingTenant(mypageInput.value);
-        const key = JSON.stringify([name, hint, official, tenant]);
-        let result = cache.get(key);
-        if (!result) {
-          result = await lookupCandidates({ companyName: name, officialUrl: officialInput.value, mypageUrl: mypageInput.value }, controller.signal);
-          if (!current()) return;
-          if (cache.size >= 30) cache.delete(cache.keys().next().value);
-          cache.set(key, result);
-        }
+
+    function display(result, current, signal, allowAuto) {
+      panel.textContent = "";
+      const message = document.createElement("p");
+      panel.append(message);
+      const options = [];
+      let pending = 0, selected = false;
+      function apply(option, automatic) {
+        if (!current() || !option.image) return;
+        selected = true;
+        logoUrl.value = option.image.url;
+        automaticLogo = automatic ? option.image.url : "";
+        for (const item of options) item.choose.setAttribute("aria-pressed", String(item === option));
+        summarize(automatic ? "自動選択" : "選択済み", logoUrl.value);
+        message.textContent = automatic
+          ? "アイコンを自動選択しました。企業情報を保存すると反映されます。"
+          : "アイコンを選択しました。企業情報を保存すると反映されます。";
+      }
+      function update() {
         if (!current()) return;
-        panel.textContent = "";
-        const message = document.createElement("p");
-        message.textContent = result.candidates?.length ? "画像を確認しています。候補が違う場合は公式サイトURLを入力してください。" : "候補が見つかりませんでした。公式サイトURLがあれば、そのサイトのアイコンを探せます。";
-        panel.append(message);
-        for (const candidate of (Array.isArray(result.candidates) ? result.candidates : []).slice(0, 3)) {
-          const sources = iconSources(candidate.website);
-          if (!sources.length) continue;
-          const row = document.createElement("div"); row.className = "company-icon-candidate";
-          const img = document.createElement("img"); img.alt = ""; img.referrerPolicy = "no-referrer"; img.width = 32; img.height = 32;
-          const info = document.createElement("div");
-          const title = document.createElement("strong"); title.textContent = candidate.name;
-          const domain = document.createElement("span"); domain.textContent = new URL(sources[0]).hostname;
-          const description = document.createElement("span"); description.textContent = candidate.description || "";
-          info.append(title, domain, description);
-          const choose = document.createElement("button"); choose.type = "button"; choose.className = "secondary-button small-button"; choose.textContent = "この候補を使う"; choose.disabled = true;
-          const apply = () => {
-            if (!current() || !img.naturalWidth) return;
-            logoInput.value = img.src; automaticLogo = img.src;
-            message.textContent = "アイコンを設定しました。このまま企業情報を保存してください。";
-            row.dataset.selected = "true";
-          };
-          choose.addEventListener("click", apply);
-          let index = 0;
-          img.addEventListener("load", () => {
-            if (!current()) return;
-            choose.disabled = false;
-            if (candidate.id === result.automaticId && !originalLogo && !logoInput.value) apply();
-            else if (!automaticLogo) message.textContent = "企業名・ドメインを確認して候補を選んでください。";
-          });
-          img.addEventListener("error", () => {
-            if (!current()) return;
-            if (++index < sources.length) img.src = sources[index];
-            else { img.hidden = true; choose.textContent = "画像なし"; if (!automaticLogo) message.textContent = "画像が見つからない候補は設定できません。画像URLの手動指定も使えます。"; }
-          });
-          row.append(img, info, choose); panel.append(row); img.src = sources[0];
+        const ready = options.filter((item) => item.image);
+        if (allowAuto && (!selected || automaticLogo)) {
+          const matches = ready.filter((item) => item.id === result.automaticId);
+          const best = bestImage(matches.map((item) => item.image));
+          if (best && best !== logoUrl.value) apply(matches.find((item) => item.image.url === best), true);
         }
-        if (result.candidates?.length && !official) {
-          const source = document.createElement("a"); source.href = "https://www.wikidata.org/"; source.target = "_blank"; source.rel = "noopener noreferrer"; source.textContent = "企業情報: Wikidata"; panel.append(source);
+        if (selected) return;
+        if (ready.length) {
+          message.textContent = "企業名とドメインを確認し、使う画像を選んでください。";
+          summarize("候補あり");
+        } else if (pending) {
+          message.textContent = "画像を確認しています…";
+        } else {
+          message.textContent = result.candidates.length === 1 && result.candidates[0].id === "official"
+            ? "公式サイトのアイコンを取得できませんでした。別名や英語名で検索するか、画像URLを指定してください。"
+            : (options.length ? "画像を読み込めませんでした。" : "候補が見つかりませんでした。")
+              + "別の社名で再検索するか、公式サイトURL・画像URLを入力してください。";
+          summarize(logoUrl.value ? "設定済み" : "候補なし");
         }
+      }
+
+      for (const candidate of result.candidates.slice(0, 5)) {
+        const choices = imageChoices(candidate);
+        if (!choices.length) continue;
+        const row = document.createElement("div"); row.className = "company-icon-candidate";
+        const info = document.createElement("div");
+        const title = document.createElement("strong"); title.textContent = candidate.name;
+        const site = publicSite(candidate.website);
+        const link = document.createElement("a");
+        link.href = site || "https://www.wikidata.org/wiki/" + encodeURIComponent(candidate.id);
+        link.target = "_blank"; link.rel = "noopener noreferrer";
+        link.textContent = site ? new URL(site).hostname : "Wikidataで確認";
+        const description = document.createElement("span"); description.textContent = candidate.description || "";
+        info.append(title, link, description);
+        const images = document.createElement("div"); images.className = "company-icon-options";
+        row.append(info, images); panel.append(row);
+        let remaining = choices.length, loaded = 0;
+        for (const choice of choices) {
+          const choose = document.createElement("button");
+          choose.type = "button"; choose.disabled = true;
+          choose.setAttribute("aria-pressed", "false");
+          choose.setAttribute("aria-label", candidate.name + "の" + choice.label + "を使う");
+          const img = document.createElement("img"); img.alt = ""; img.width = 36; img.height = 36;
+          const label = document.createElement("span"); label.textContent = choice.label;
+          choose.append(img, label); images.append(choose);
+          const option = { id: candidate.id, choose, image: null };
+          options.push(option);
+          choose.addEventListener("click", () => apply(option, false));
+          pending++;
+          loadIcon(img, choice.sources, signal).then((image) => {
+            if (!current()) return;
+            pending--; remaining--;
+            option.image = image;
+            if (image) {
+              loaded++; choose.disabled = false;
+              choose.setAttribute("aria-pressed", String(logoUrl.value === image.url));
+            }
+            else choose.hidden = true;
+            if (!remaining && !loaded) row.hidden = true;
+            update();
+          });
+        }
+      }
+      update();
+    }
+
+    async function search(manual) {
+      cancel();
+      const requestId = version, snapshot = signature();
+      const current = () => version === requestId && snapshot === signature();
+      const alternate = queryInput?.value.trim();
+      const name = alternate || companyName.value.trim();
+      if (companyKey(name).length < 2 || Array.from(name).length > 120) {
+        panel.textContent = "企業名を2〜120文字で入力してください。"; return;
+      }
+      const allowAuto = !alternate && !logoUrl.value.trim();
+      button.disabled = true;
+      panel.textContent = "アイコンを探しています…";
+      summarize("検索中…");
+      const request = controller = new AbortController();
+      const timeout = setTimeout(() => request.abort(), 16000);
+      try {
+        const result = await lookupCandidates({ companyName: name, officialUrl: alternate ? "" : officialUrl.value,
+          mypageUrl: mypageUrl.value }, request.signal, manual);
+        if (current()) display(result, current, request.signal, allowAuto);
       } catch (error) {
-        if (current()) status(error.name === "AbortError" ? "検索に時間がかかっています。あとで再度お試しください。" : error.message);
+        if (!current()) return;
+        summarize(logoUrl.value ? "設定済み" : "検索できません");
+        panel.textContent = error.name === "AbortError" ? "検索がタイムアウトしました。再度お試しください。"
+          : error.name === "TypeError" || error.name === "SyntaxError" ? "検索に接続できません。公式サイトURLからも探せます。" : error.message;
       } finally {
         clearTimeout(timeout); if (current()) button.disabled = false;
       }
     }
-    for (const input of [nameInput, mypageInput, officialInput]) input.addEventListener("input", schedule);
-    logoInput.addEventListener("input", () => { clearTimeout(timer); controller?.abort(); version++; automaticLogo = ""; status(""); button.disabled = false; });
+    for (const input of [companyName, mypageUrl, officialUrl]) input.addEventListener("input", () => schedule());
+    logoUrl.addEventListener("input", () => { automaticLogo = ""; cancel(); });
+    queryInput?.addEventListener("input", cancel);
+    queryInput?.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" && !event.isComposing) { event.preventDefault(); search(true); }
+    });
     button.addEventListener("click", () => search(true));
     return { reset, schedule };
   }
 
-  global.SHUKATSU_ICONS = { companyKey, publicSite, domainHint, recruitingTenant, matchesDomain, makeCandidates, iconSources, createPicker, needsIcon, findAutomaticIcon, fillMissingIcons };
+  global.SHUKATSU_ICONS = { searchName, companyKey, publicSite, domainHint, recruitingTenant, matchesDomain, companyRecords,
+    rankCandidates, makeCandidates, iconSources, imageChoices, createPicker, needsIcon, findAutomaticIcon, fillMissingIcons };
   if (typeof module !== "undefined" && module.exports) module.exports = global.SHUKATSU_ICONS;
 })(typeof window !== "undefined" ? window : globalThis);

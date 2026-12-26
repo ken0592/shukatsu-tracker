@@ -66,17 +66,71 @@ test("実画像の読み込みを確認し、候補が曖昧なら保存用URL�
   const loaded = [];
   global.Image = class {
     removeAttribute() {}
-    set src(url) { loaded.push(url); queueMicrotask(() => { this.naturalWidth = 32; url.endsWith(".svg") ? this.onload?.() : this.onerror?.(); }); }
+    set src(url) { loaded.push(url); queueMicrotask(() => {
+      this.naturalWidth = this.naturalHeight = 32;
+      url.endsWith(".ico") ? this.onload?.() : this.onerror?.();
+    }); }
   };
   try {
     global.fetch = async () => { throw new Error("公式URLでは検索不要"); };
-    assert.equal(await icons.findAutomaticIcon(entry("a", { officialUrl: "https://verified.example/path?token=SECRET" }), { signal: new AbortController().signal }), "https://verified.example/favicon.svg");
-    assert.deepEqual(loaded, ["https://verified.example/favicon.ico", "https://verified.example/favicon.svg"]);
+    assert.equal(await icons.findAutomaticIcon(entry("a", { officialUrl: "https://verified.example/path?token=SECRET" }), { signal: new AbortController().signal }), "https://verified.example/favicon.ico");
+    assert.deepEqual(loaded, ["https://verified.example/favicon.svg", "https://verified.example/apple-touch-icon.png", "https://verified.example/favicon.ico"]);
     global.fetch = async () => Response.json({ candidates: [{ id: "Q1", website: "https://verified.example" }], automaticId: "" });
     assert.equal(await icons.findAutomaticIcon(entry("b"), { signal: new AbortController().signal }), "");
-    assert.equal(loaded.length, 2);
+    assert.equal(loaded.length, 3);
     global.fetch = async () => new Response("", { status: 429 });
     await assert.rejects(icons.findAutomaticIcon(entry("c"), { signal: new AbortController().signal }), { stopBatch: true });
+  } finally { global.Image = originalImage; global.fetch = originalFetch; }
+});
+
+test("公式サイトに画像がない場合は同一ドメインの企業ロゴだけを使う", async () => {
+  const originalImage = global.Image, originalFetch = global.fetch;
+  const loaded = [];
+  global.Image = class {
+    removeAttribute() {}
+    set src(url) {
+      loaded.push(url);
+      queueMicrotask(() => {
+        this.naturalWidth = this.naturalHeight = 64;
+        url.startsWith("https://commons.wikimedia.org/") ? this.onload?.() : this.onerror?.();
+      });
+    }
+  };
+  try {
+    const request = entry("a", { officialUrl: "https://verified.example/private?token=SECRET" });
+    for (const website of ["https://verified.example/", "https://unrelated.example/"]) {
+      let body;
+      global.fetch = async (_url, options) => {
+        body = JSON.parse(options.body);
+        return Response.json({ candidates: [{ id: "Q1", website, logos: ["Verified logo.svg"] }], automaticId: "Q1" });
+      };
+      const url = await icons.findAutomaticIcon(request, { signal: new AbortController().signal });
+      assert.equal(body.hint, "verified.example");
+      assert.equal(JSON.stringify(body).includes("SECRET"), false);
+      if (website.includes("verified")) assert.match(url, /Verified_logo\.svg$/u);
+      else assert.equal(url, "");
+    }
+    assert.equal(loaded.filter((url) => url.startsWith("https://commons.wikimedia.org/")).length, 1);
+  } finally { global.Image = originalImage; global.fetch = originalFetch; }
+});
+
+test("一括設定は大きく正方形に近い画像を選ぶ", async () => {
+  const originalImage = global.Image, originalFetch = global.fetch;
+  global.Image = class {
+    removeAttribute() {}
+    set src(url) {
+      queueMicrotask(() => {
+        this.naturalWidth = url.includes("commons.wikimedia.org") ? 240 : 48;
+        this.naturalHeight = url.includes("commons.wikimedia.org") ? 24 : 48;
+        this.onload?.();
+      });
+    }
+  };
+  global.fetch = async () => Response.json({ candidates: [
+    { id: "Q1", website: "https://verified.example/", logos: ["Wide logo.svg"] }
+  ], automaticId: "Q1" });
+  try {
+    assert.equal(await icons.findAutomaticIcon(entry("a"), { signal: new AbortController().signal }), "https://verified.example/favicon.svg");
   } finally { global.Image = originalImage; global.fetch = originalFetch; }
 });
 

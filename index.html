@@ -216,6 +216,7 @@
                 <button class="view-button active" data-view-mode="normal" type="button"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><rect x="2" y="3" width="16" height="14" rx="2"/><path d="M2 8h16"/></svg>通常</button>
                 <button class="view-button" data-view-mode="medium" type="button"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><rect x="2" y="3" width="6" height="14" rx="1"/><rect x="12" y="3" width="6" height="14" rx="1"/></svg>中型</button>
                 <button class="view-button" data-view-mode="compact" type="button"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><rect x="2" y="2" width="6" height="6" rx="1"/><rect x="12" y="2" width="6" height="6" rx="1"/><rect x="2" y="12" width="6" height="6" rx="1"/><rect x="12" y="12" width="6" height="6" rx="1"/></svg>コンパクト</button>
+                <button class="view-button" data-view-mode="ultra-compact" type="button"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><rect x="2" y="3" width="4" height="4" rx=".7"/><rect x="8" y="3" width="4" height="4" rx=".7"/><rect x="14" y="3" width="4" height="4" rx=".7"/><rect x="2" y="10" width="4" height="4" rx=".7"/><rect x="8" y="10" width="4" height="4" rx=".7"/><rect x="14" y="10" width="4" height="4" rx=".7"/></svg>超コンパクト</button>
               </div>
             </div>
             <div class="company-search">
@@ -448,7 +449,7 @@
         <label>
           企業名
           <input id="companyNameInput" name="companyName" aria-label="企業名" required placeholder="例: 株式会社サンプル" />
-          <span class="field-hint">企業名でWikidataを検索し、アイコンを自動で探します。</span>
+          <span class="field-hint">Wikidataでアイコンを探します。「公式サイト・企業アイコン」で選び直せます。</span>
         </label>
 
         <div class="field-grid">
@@ -530,21 +531,24 @@
           </label>
         </div>
         <details class="entry-icons">
-          <summary>公式サイト・企業アイコン</summary>
+          <summary>公式サイト・企業アイコン<span id="companyIconSummary"></span></summary>
           <label>
             企業公式サイトURL
             <input id="officialUrlInput" name="officialUrl" type="url" placeholder="https://www.example.co.jp" />
           </label>
+          <div class="company-icon-picker">
+            <div class="company-icon-search">
+              <input id="companyIconQuery" type="search" aria-label="検索用の別名" placeholder="別名・英語名でも検索できます" autocomplete="off" maxlength="120" />
+              <button class="secondary-button small-button" id="findCompanyIconButton" type="button">アイコンを探す</button>
+            </div>
+            <p class="field-hint">空欄なら登録する企業名で検索します。画像は候補サイトやWikimedia Commonsから取得します。マイページのID・パスワード・クエリは送りません。</p>
+            <div id="companyIconCandidates" role="status" aria-live="polite"></div>
+          </div>
           <label>
             企業アイコン画像URL（任意）
             <input id="logoUrlInput" name="logoUrl" type="url" placeholder="https://www.example.co.jp/logo.png" />
-            <span class="field-hint">企業名から候補を探し、マイページURLを手がかりに照合します。手入力した画像URLを優先します。</span>
+            <span class="field-hint">画像URLを直接指定することもできます。手入力したURLは自動で上書きしません。</span>
           </label>
-          <div class="company-icon-picker">
-            <button class="secondary-button small-button" id="findCompanyIconButton" type="button">企業名からアイコンを探す</button>
-            <p class="field-hint">企業名はWikidataで検索し、候補の公式サイトから画像を読み込みます。マイページのID・パスワード・URLのクエリは送りません。</p>
-            <div id="companyIconCandidates" role="status" aria-live="polite"></div>
-          </div>
         </details>
 
         <label>

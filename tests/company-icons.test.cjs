@@ -16,7 +16,43 @@ test("公開ドメインだけを使い、認証URL・IP・ローカルホスト
   assert.equal(icons.recruitingTenant("https://job.axol.jp/hy/s/corp_27/entry?id=PRIVATE"), "corp");
   assert.equal(icons.recruitingTenant("https://hrmos.co/pages/corp/jobs/123?token=PRIVATE"), "corp");
   assert.equal(icons.recruitingTenant("https://unknown.example/SECRET"), "");
-  assert.deepEqual(icons.iconSources("http://corp.example/path?token=PRIVATE"), ["https://corp.example/favicon.ico", "https://corp.example/favicon.svg", "https://corp.example/apple-touch-icon.png"]);
+  assert.deepEqual(icons.iconSources("http://corp.example/path?token=PRIVATE").slice(0, 3), ["https://corp.example/favicon.svg", "https://corp.example/apple-touch-icon.png", "https://corp.example/favicon.ico"]);
+  assert.deepEqual(icons.iconSources("https://hrmos.co/pages/corp"), []);
+  assert.deepEqual(icons.iconSources("https://bad-.example"), []);
+});
+
+test("法人格、表記幅、選考名、正式名称と別名を照合する", () => {
+  assert.equal(icons.companyKey("㈱ サンプル　夏インターン"), icons.companyKey("サンプル株式会社"));
+  assert.equal(icons.companyKey("Example Co., Ltd."), icons.companyKey("EXAMPLE"));
+  assert.equal(icons.searchName("Ｅｘａｍｐｌｅ， Ｉｎｃ．（夏インターン）"), "Example");
+  const alias = { ...entity("Q3", "別表記", "https://alias.example"),
+    aliases: { ja: [{ value: "サンプル" }] },
+    claims: { P856: [{ mainsnak: { datavalue: { value: "https://alias.example" } } }],
+      P1448: [{ mainsnak: { datavalue: { value: { text: "正式サンプル株式会社" } } } }] } };
+  assert.equal(icons.makeCandidates({ Q3: alias }, "サンプル").automaticId, "Q3");
+  assert.equal(icons.makeCandidates({ Q3: alias }, "正式サンプル").automaticId, "Q3");
+});
+
+test("終了済みの公式サイトとロゴを除外し、画像名の安全性を確認する", () => {
+  const claim = (value, extra = {}) => ({ mainsnak: { datavalue: { value } }, ...extra });
+  const record = { id: "Q8", labels: { ja: { value: "サンプル" } }, claims: {
+    P856: [claim("https://old.example", { qualifiers: { P582: [{}] } }), claim("https://current.example", { rank: "preferred" })],
+    P154: [claim("Old.svg", { qualifiers: { P582: [{}] } }), claim("Current logo.svg")],
+    P8972: [claim("../private.svg")] } };
+  const [candidate] = icons.makeCandidates({ Q8: record }, "サンプル").candidates;
+  assert.equal(candidate.website, "https://current.example/");
+  assert.deepEqual(candidate.logos, ["Current logo.svg"]);
+  assert.match(icons.imageChoices(candidate)[0].sources[0], /Current_logo\.svg$/u);
+  assert.equal(icons.makeCandidates({ Q8: { ...record, claims: { ...record.claims, P576: [claim("2020")] } } }, "サンプル").candidates.length, 0);
+});
+
+test("同名候補を表示件数で切り捨てる前に曖昧さを判定する", () => {
+  const entities = Object.fromEntries(Array.from({ length: 6 }, (_, i) => [
+    "Q" + (i + 1), entity("Q" + (i + 1), "サンプル", "https://sample" + i + ".example")]));
+  const result = icons.makeCandidates(entities, "サンプル");
+  assert.equal(result.candidates.length, 4);
+  assert.equal(result.automaticId, "");
+  assert.equal(icons.makeCandidates(entities, "サンプル", "sample5.example").automaticId, "Q6");
 });
 
 test("社名を基本に照合し、同名企業はURLの手がかりで絞る", () => {
@@ -65,10 +101,48 @@ test("検索APIはWikidataだけを参照し、同じ企業の検索を再利用
   } finally { global.fetch = original; }
 });
 
-function pickerHarness() {
+test("片方の言語の検索が失敗した場合は手動候補だけを返す", async () => {
+  const original = global.fetch;
+  global.fetch = async (url) => {
+    const params = new URL(url).searchParams;
+    if (params.get("language") === "en") return new Response("", { status: 503 });
+    return Response.json(params.get("action") === "wbsearchentities"
+      ? { search: [{ id: "Q45" }] } : { entities: { Q45: entity("Q45", "Incomplete", "https://sample.example") } });
+  };
+  try {
+    const response = responseObject();
+    await handler({ method: "POST", headers: { "content-type": "application/json" }, body: { name: "Incomplete" } }, response);
+    assert.equal(response.body.candidates[0].id, "Q45");
+    assert.equal(response.body.automaticId, "");
+  } finally { global.fetch = original; }
+});
+
+test("英語名は日本語と英語の検索結果を合わせ、詳細をまとめて取得する", async () => {
+  const original = global.fetch, calls = [];
+  global.fetch = async (url) => {
+    const params = new URL(url).searchParams; calls.push(params);
+    if (params.get("action") === "wbsearchentities")
+      return Response.json({ search: [{ id: params.get("language") === "ja" ? "Q41" : "Q42" }] });
+    return Response.json({ entities: { Q41: entity("Q41", "Example Test", "https://first.example"),
+      Q42: entity("Q42", "Example Test", "https://second.example") } });
+  };
+  try {
+    const response = responseObject();
+    await handler({ method: "POST", headers: { "content-type": "application/json" },
+      body: { name: "Example Test Inc.", hint: "second.example" } }, response);
+    assert.equal(response.code, 200);
+    assert.equal(response.body.automaticId, "Q42");
+    assert.deepEqual(calls.filter((p) => p.get("action") === "wbsearchentities").map((p) => p.get("language")), ["ja", "en"]);
+    assert.equal(calls.filter((p) => p.get("action") === "wbgetentities").length, 1);
+  } finally { global.fetch = original; }
+});
+
+function pickerHarness(candidates = [{ id: "Q1", name: "サンプル", website: "https://sample.example/", description: "企業", logos: ["Sample logo.svg"] }], automaticId = "Q1") {
   class Element {
-    constructor(tag) { this.tag = tag; this.children = []; this.handlers = {}; this.dataset = {}; this.value = ""; this.naturalWidth = 0; }
+    constructor(tag) { this.tag = tag; this.children = []; this.handlers = {}; this.value = ""; this.attrs = {}; this.naturalWidth = 0; this.naturalHeight = 0; }
     addEventListener(name, fn) { this.handlers[name] = fn; }
+    setAttribute(name, value) { this.attrs[name] = value; }
+    removeAttribute(name) { delete this[name]; }
     append(...children) { this.children.push(...children); }
     set textContent(value) { this.text = value; this.children = []; }
     get textContent() { return this.text || ""; }
@@ -76,46 +150,98 @@ function pickerHarness() {
   const fields = Object.fromEntries(["companyName", "mypageUrl", "officialUrl", "logoUrl"].map((name) => [name, new Element("input")]));
   fields.companyName.value = "株式会社サンプル";
   fields.mypageUrl.value = "https://recruit.sample.example/login?id=SECRET";
-  const panel = new Element("panel"), button = new Element("button"), timers = [], bodies = [];
-  const candidate = { id: "Q1", name: "サンプル", website: "https://sample.example", description: "企業" };
+  const panel = new Element("panel"), button = new Element("button"), queryInput = new Element("input"), summary = new Element("summary"), timers = [], bodies = [];
   const context = vm.createContext({ URL, AbortController, document: { createElement: (tag) => new Element(tag) },
     setTimeout: (fn, delay) => { const timer = { fn, delay }; timers.push(timer); return timer; }, clearTimeout: (timer) => { if (timer) timer.cancelled = true; },
-    fetch: async (_url, options) => { bodies.push(JSON.parse(options.body)); return Response.json({ candidates: [candidate], automaticId: "Q1" }); }
+    fetch: async (_url, options) => { bodies.push(JSON.parse(options.body)); return Response.json({ candidates, automaticId }); }
   });
   vm.runInContext(fs.readFileSync(path.join(__dirname, "../company-icons.js"), "utf8"), context);
-  const picker = context.SHUKATSU_ICONS.createPicker({ form: { elements: fields }, panel, button });
-  const run = async () => { picker.schedule(); await timers.findLast((timer) => timer.delay === 800 && !timer.cancelled)?.fn(); };
-  const image = () => panel.children.find((child) => child.tag === "div").children.find((child) => child.tag === "img");
-  return { fields, panel, button, picker, run, image, bodies };
+  const picker = context.SHUKATSU_ICONS.createPicker({ form: { elements: fields }, panel, button, queryInput, summary });
+  const flush = () => new Promise((resolve) => setImmediate(resolve));
+  const run = async () => { picker.schedule(); await timers.findLast((timer) => timer.delay === 800 && !timer.cancelled)?.fn(); await flush(); };
+  const walk = (node) => [node, ...node.children.flatMap(walk)];
+  const options = () => walk(panel).filter((node) => node.tag === "button");
+  const images = () => options().map((option) => option.children[0]);
+  const load = async (image, width, height = width) => { image.naturalWidth = width; image.naturalHeight = height; image.onload?.(); await flush(); };
+  const fail = async (image) => { image.onerror?.(); await flush(); };
+  return { fields, panel, button, queryInput, summary, picker, run, options, images, load, fail, bodies, flush };
 }
 
-test("読み込めた画像だけ自動設定し、URLの秘密部分を送らない", async () => {
+test("読み込めた画像から解像度を比較し、URLの秘密部分を送らない", async () => {
   const h = pickerHarness(); await h.run();
   assert.equal(h.fields.logoUrl.value, "");
-  const image = h.image(); image.naturalWidth = 32; image.handlers.load();
-  assert.equal(h.fields.logoUrl.value, "https://sample.example/favicon.ico");
+  const [logo, site] = h.images();
+  await h.load(logo, 24);
+  assert.match(h.fields.logoUrl.value, /commons\.wikimedia\.org/);
+  await h.load(site, 64);
+  assert.equal(h.fields.logoUrl.value, "https://sample.example/favicon.svg");
+  assert.equal(h.options()[1].attrs["aria-pressed"], "true");
   assert.equal(JSON.stringify(h.bodies).includes("SECRET"), false);
-  h.fields.companyName.value = "別企業";
-  h.fields.companyName.handlers.input();
+  h.fields.companyName.value = "別企業"; h.fields.companyName.handlers.input();
   assert.equal(h.fields.logoUrl.value, "");
 });
 
 test("手動URLを優先し、閉じた画面への遅い画像読み込みを無視する", async () => {
   const manual = pickerHarness(); manual.fields.logoUrl.value = "https://manual.example/logo.png"; await manual.run();
   assert.equal(manual.bodies.length, 0);
-  const stale = pickerHarness(); await stale.run(); const image = stale.image();
-  stale.picker.reset(); image.naturalWidth = 32; image.handlers.load();
+  const stale = pickerHarness(); await stale.run();
+  const image = stale.images()[0], late = image.onload;
+  stale.picker.reset(); image.naturalWidth = image.naturalHeight = 32; late(); await stale.flush();
   assert.equal(stale.fields.logoUrl.value, "");
-  const changed = pickerHarness(); await changed.run(); const late = changed.image();
+  const changed = pickerHarness(); await changed.run();
+  const other = changed.images()[0], delayed = other.onload;
   changed.fields.logoUrl.value = "https://manual.example/logo.png"; changed.fields.logoUrl.handlers.input();
-  late.naturalWidth = 32; late.handlers.load();
+  other.naturalWidth = other.naturalHeight = 32; delayed(); await changed.flush();
   assert.equal(changed.fields.logoUrl.value, "https://manual.example/logo.png");
 });
 
-test("画像の取得失敗では別形式を試し、壊れたURLを保存しない", async () => {
-  const h = pickerHarness(); await h.run(); const image = h.image();
-  image.handlers.error(); assert.match(image.src, /favicon\.svg$/);
-  image.handlers.error(); assert.match(image.src, /apple-touch-icon\.png$/);
-  image.handlers.error(); assert.equal(image.hidden, true);
+test("小さすぎる画像と取得失敗では次の形式を試し、失敗候補は選択できない", async () => {
+  const h = pickerHarness([{ id: "Q1", name: "サンプル", website: "https://sample.example/" }], "");
+  await h.run(); const [image] = h.images();
+  assert.match(image.src, /favicon\.svg$/);
+  await h.load(image, 1); assert.match(image.src, /apple-touch-icon\.png$/);
+  await h.fail(image); assert.match(image.src, /favicon\.ico$/);
+  await h.fail(image); await h.fail(image); await h.fail(image);
+  assert.equal(h.options()[0].hidden, true);
   assert.equal(h.fields.logoUrl.value, "");
+});
+
+test("曖昧な候補は手動選択でき、別名検索でも既存の画像を維持する", async () => {
+  const h = pickerHarness([{ id: "Q1", name: "サンプル", website: "https://sample.example/", logos: ["Sample.svg"] }], "");
+  await h.run(); const [logo, site] = h.images();
+  await h.load(logo, 64); await h.load(site, 32);
+  assert.equal(h.fields.logoUrl.value, "");
+  h.options()[1].handlers.click();
+  assert.equal(h.fields.logoUrl.value, "https://sample.example/favicon.svg");
+  h.queryInput.value = "別名"; h.queryInput.handlers.input(); await h.button.handlers.click(); await h.flush();
+  assert.equal(h.bodies.at(-1).name, "別名");
+  await h.load(h.images()[0], 64);
+  assert.equal(h.fields.logoUrl.value, "https://sample.example/favicon.svg");
+});
+
+test("マイページしかないときは手動検索でのみ確認し、採用サービスの画像は使わない", async () => {
+  const h = pickerHarness([], "");
+  await h.run();
+  assert.equal(h.images().length, 0);
+  await h.button.handlers.click();
+  const [image] = h.images();
+  assert.equal(image.src, "https://recruit.sample.example/favicon.svg");
+  await h.load(image, 48);
+  assert.equal(h.fields.logoUrl.value, "");
+  h.fields.mypageUrl.value = "https://job.axol.jp/hy/s/sample_28/entry?token=SECRET";
+  await h.button.handlers.click();
+  assert.equal(h.images().length, 0);
+  assert.ok(!JSON.stringify(h.bodies).includes("SECRET"));
+});
+
+test("手動で選んだ画像は、後から高解像度の画像が届いても変わらない", async () => {
+  const h = pickerHarness();
+  await h.run();
+  const [logo, site] = h.images();
+  await h.load(logo, 24);
+  h.options()[0].handlers.click();
+  await h.load(site, 128);
+  assert.match(h.fields.logoUrl.value, /Sample_logo\.svg$/u);
+  assert.equal(h.options()[0].attrs["aria-pressed"], "true");
+  assert.equal(h.options()[1].attrs["aria-pressed"], "false");
 });

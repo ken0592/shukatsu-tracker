@@ -263,3 +263,50 @@
   :root[data-theme] .company-group-card[data-company-card]:not(.is-vacant) { border: 1px solid CanvasText; }
   :root[data-theme] .theme-preview .outfit-preview { border: 1px solid CanvasText; }
 }
+
+/* The illustrated card skins add padding. Keep the densest view compact
+   while retaining each theme's borders and selection controls. */
+#companyList.ultra-compact-view .company-group-card:not(.is-vacant) {
+  padding: 5px 6px;
+}
+:root[data-theme="seasonal"] #companyList.ultra-compact-view .company-group-card:not(.is-vacant)::before {
+  background-size: 45% auto;
+  background-position: right bottom 12px;
+  opacity: .27;
+}
+:root:is([data-theme="quest"],[data-theme="candy"],[data-theme="clockwork"]) #companyList.ultra-compact-view .company-group-card:not(.is-vacant) {
+  padding: 7px 6px;
+}
+#companyList.ultra-compact-view .company-group-open strong { line-height: 1.25; }
+#companyList.ultra-compact-view .company-icon { width: 22px; height: 22px; }
+#companyList.ultra-compact-view .company-result {
+  margin-bottom: 2px; gap: 2px; font-size: 10px; letter-spacing: 0;
+}
+#companyList.ultra-compact-view .company-result > span { padding: 2px 4px; gap: 2px; }
+#companyList.ultra-compact-view .company-result .ui-icon { width: 12px; height: 12px; }
+#companyList.ultra-compact-view .company-mypage-links:has(> :nth-child(3)) { display: contents; }
+
+:root:is([data-theme="quest"],[data-theme="candy"]) #companyList.ultra-compact-view .company-group-card:not(.is-vacant)::before {
+  border-width: 6px;
+  border-image-width: 8px;
+}
+:root[data-theme="quest"] #companyList.ultra-compact-view .company-group-card:not(.is-vacant)::after {
+  width: 15px; height: 17px;
+}
+:root[data-theme="candy"] #companyList.ultra-compact-view .company-group-card:not(.is-vacant)::after {
+  width: 44px; height: 11px;
+}
+:root[data-theme="clockwork"] #companyList.ultra-compact-view .company-group-card:not(.is-vacant)::after {
+  width: 16px; height: 16px;
+}
+:root[data-theme="clockwork"] #companyList.ultra-compact-view .company-group-heading::before { top: -5px; }
+:root[data-theme="quest"] #companyList.ultra-compact-view:not(:empty) { padding: 4px; margin-inline: -4px; }
+
+@container (max-width: 480px) {
+  .company-panel .view-toggle { flex-wrap: wrap; max-width: 100%; }
+  .company-panel .view-button { gap: 0; white-space: nowrap; }
+}
+@container (max-width: 326px) {
+  .company-panel .view-toggle { gap: 0; }
+  .company-panel .view-button { padding-inline: 4px; font-size: 11px; }
+}

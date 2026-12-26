@@ -7,7 +7,7 @@ const templateStoragePendingKey = `${templateStorageKey}-pending`;
 const mascotPositionKey = "shukatsu-tracker-mascot-position";
 const companyPinStoragePrefix = "shukatsu-tracker-company-pin:";
 const companyViewModeStorageKey = "shukatsu-tracker-company-view-mode";
-const companyViewModes = ["normal", "medium", "compact"];
+const companyViewModes = ["normal", "medium", "compact", "ultra-compact"];
 const detailTabs = ["basic", "es"];
 const detailEsModes = ["read", "edit"];
 const trashFilterValue = "trash";
@@ -440,6 +440,8 @@ function bindEvents() {
   state.iconPicker = window.SHUKATSU_ICONS?.createPicker({
     form: els.entryForm,
     panel: document.querySelector("#companyIconCandidates"),
+    queryInput: document.querySelector("#companyIconQuery"),
+    summary: document.querySelector("#companyIconSummary"),
     button: document.querySelector("#findCompanyIconButton")
   });
   document.querySelector("#openAiImage").addEventListener("click", () => {
@@ -4658,6 +4660,7 @@ function renderCompanyList() {
   const isTrashView = state.filter === trashFilterValue;
   const trashEntries = trashedEntries();
   const isCompact = !isTrashView && state.companyViewMode === "compact";
+  const isUltraCompact = !isTrashView && state.companyViewMode === "ultra-compact";
   const isMedium = !isTrashView && state.companyViewMode === "medium";
   const words = normalizeSearchText(state.searchQuery).split(/\s+/u);
   // Evaluate large ES answers only once per selection, including for the counts.
@@ -4671,6 +4674,7 @@ function renderCompanyList() {
   renderFilterSummary(isTrashView, count);
   arrangeCompanies.start.hidden = isTrashView || count < 2;
   els.companyList.classList.toggle("compact-view", isCompact);
+  els.companyList.classList.toggle("ultra-compact-view", isUltraCompact);
   els.companyList.classList.toggle("medium-view", isMedium);
   els.companyList.classList.toggle("trash-view", isTrashView);
   // Do not offer a bulk deletion of hidden records when the trash is filtered.
@@ -5435,7 +5439,7 @@ function fillEntryForm(entry) {
   setFormValue("interviewNotes", values.interviewNotes);
   document.querySelector("#entryInterviewField").hidden = !values.interviewNotes && !state.entryDraftKind?.startsWith("ai");
   setFormValue("memo", entry ? values.memo : "");
-  state.iconPicker?.schedule();
+  state.iconPicker?.schedule(normalizeExternalImageUrl(values.logoUrl));
 }
 
 function setFormValue(name, value) {
