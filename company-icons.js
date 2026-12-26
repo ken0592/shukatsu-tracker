@@ -19,13 +19,19 @@
   function searchName(value) {
     return typeof value === "string" ? value.normalize("NFKC")
       .replace(/株式[会會]社|有限会社|合同会社|\(\s*[株有]\s*\)/gu, " ")
-      .replace(/(?:\s+|[【(])(?:夏|秋|冬|春)?(?:インターン(?:シップ)?|本選考|早期選考|説明会)[】)]?\s*$/u, "")
+      .replace(/(?:(?:\s+|[【(「\[])\s*(?:(?:20)?\d{2}年?卒(?:向け)?|新卒採用|(?:夏|秋|冬|春)(?:季|期)?(?:インターン(?:シップ)?|選考)|インターン(?:シップ)?|本選考|早期選考|説明会)\s*[】)」\]]?)+\s*$/u, "")
       .replace(/(?:^|\s|,\s*)(?:incorporated|corporation|limited|co\.?\s*,?\s*ltd\.?|inc\.?|corp\.?|ltd\.?)\s*$/iu, "")
       .replace(/\s+/gu, " ").trim() : "";
   }
 
+  function expandGroupName(name) {
+    // Expand Japanese group abbreviations without stripping the group designation.
+    return name.replace(/([\p{Script=Han}\p{Script=Katakana}\p{Script=Hiragana}ー])\s*(ghd|hd|fg)$/iu,
+      (_, last, suffix) => last + ({ ghd: "グループホールディングス", hd: "ホールディングス", fg: "フィナンシャルグループ" })[suffix.toLowerCase()]);
+  }
+
   function companyKey(value) {
-    return searchName(value).toLowerCase().replace(/[\s・.,，。()（）]+/gu, "");
+    return expandGroupName(searchName(value)).toLowerCase().replace(/[\s・.,，。()（）]+/gu, "");
   }
 
   function verifiedCandidate(name, hint = "", tenant = "") {
@@ -101,13 +107,15 @@
     for (const entity of Object.values(entities || {}).slice(0, 12)) {
       if (!entity || !/^Q\d+$/u.test(entity.id || "")) continue;
       const names = [entity.labels?.ja?.value, entity.labels?.en?.value,
-        ...claims(entity, "P1448").map((item) => item?.text),
+        ...claims(entity, "P1448").map((item) => item?.text), ...claims(entity, "P1813").map((item) => item?.text),
         ...(entity.aliases?.ja || []).map((item) => item.value), ...(entity.aliases?.en || []).map((item) => item.value)].filter((item) => typeof item === "string");
       const descriptions = [entity.descriptions?.ja?.value, entity.descriptions?.en?.value].filter(Boolean);
       // A university journal can have a matching alias and URL but no description.
-      if (claims(entity, "P31").some((type) => type?.id === "Q11605103")) continue;
+      const types = claims(entity, "P31").map((type) => type?.id);
+      if (types.includes("Q11605103") || types.includes("Q4167410")) continue;
       if (claims(entity, "P576").length || descriptions.some((text) => /^(?:かつて存在した|かつての日本の企業|現存しない|defunct |former company)/iu.test(text))) continue;
-      if (descriptions.length && !/企業|会社|法人|メーカー|銀行|証券|信用|保険|出版|大学|学校|協会|機構|財団|研究所|機関|自治体|病院|事業者|商社|代理店|製造業|小売業|通信業|ゼネコン|百貨店|スタジオ|チェーン|新聞社|放送局|グループ|company|corporation|manufacturer|bank|university|business|firm|agency|organization|institution|conglomerate|publisher|studio|retailer|cooperative|hospital|enterprise|subsidiary|operator|airline/iu.test(descriptions.join(" "))) continue;
+      const business = types.some((id) => ["Q4830453", "Q783794", "Q891723", "Q6881511"].includes(id));
+      if (!business && descriptions.length && !/企業|会社|法人|メーカー|銀行|証券|信用|保険|出版|大学|学校|協会|機構|財団|研究所|機関|自治体|病院|事業者|商社|代理店|製造業|小売業|通信業|ゼネコン|百貨店|スタジオ|チェーン|新聞社|放送局|グループ|company|corporation|manufacturer|bank|university|business|firm|agency|organization|institution|conglomerate|publisher|studio|retailer|cooperative|hospital|enterprise|subsidiary|operator|airline/iu.test(descriptions.join(" "))) continue;
       const websites = [...new Set(claims(entity, "P856").map(publicSite).filter((site) => {
         const host = domainHint(site);
         return host && !/(?:^|\.)repo\.nii\.ac\.jp$/u.test(host);
@@ -123,21 +131,35 @@
     const candidates = [];
     const matchesTenant = (site) => Boolean(tenant && domainHint(site).split(".").includes(tenant));
     const siteScore = (site) => (matchesDomain(site, hint) ? 4 : 0) + (matchesTenant(site) ? 2 : 0) + Number(domainHint(site).endsWith(".jp"));
-    for (const { id, names, websites, logos, description } of records) {
+    for (const { id, names, websites, logos, description, articleMatch } of records) {
       const website = websites.slice().sort((a, b) => siteScore(b) - siteScore(a))[0] || "";
       const keys = names.map(companyKey).filter(Boolean);
-      const exact = Boolean(key && keys.includes(key));
+      const exact = Boolean(key && (keys.includes(key) || articleMatch));
       const domainMatch = matchesDomain(website, hint) || matchesTenant(website);
       if (!domainMatch && !exact && !keys.some((label) => label.includes(key) || (label.length >= 3 && key.includes(label)))) continue;
-      candidates.push({ id, name: (names[0] || name).slice(0, 120), description, website, logos,
+      candidates.push({ id, name: (names[0] || name).slice(0, 120), description, website, logos, articleMatch: Boolean(articleMatch),
         source: "https://www.wikidata.org/wiki/" + id, exact, domainMatch });
     }
     candidates.sort((a, b) => Number(b.domainMatch) - Number(a.domainMatch) || Number(b.exact) - Number(a.exact)
+      || Number(b.articleMatch) - Number(a.articleMatch) || Number(companyKey(b.name) === key) - Number(companyKey(a.name) === key)
       || Number(Boolean(b.logos.length)) - Number(Boolean(a.logos.length)));
     // Check ambiguity before trimming the displayed list. A domain alone can belong to an entire group.
     const matching = candidates.filter((item) => item.exact && (!hint || matchesDomain(item.website, hint)));
     const strong = matching.filter((item) => item.domainMatch);
-    const automatic = strong.length === 1 ? strong[0] : matching.length === 1 ? matching[0] : null;
+    const pool = strong.length ? strong : matching;
+    const primary = pool.filter((item) => companyKey(item.name) === key);
+    const articles = pool.filter((item) => item.articleMatch);
+    // A title + primary name (or an acronym corroborated by the company's domain)
+    // can resolve competing aliases. Never break a tie between identical primary names.
+    const article = articles.length === 1 ? articles[0] : null;
+    const parentOrSchool = (item) => {
+      const parent = companyKey(item.name).replace(/(?:ホールディングス|グループ|holdings|group)$/u, "");
+      return parent === key || domainHint(item.website).endsWith(".ac.jp");
+    };
+    const confirmed = article && (primary.length === 1 && primary[0] === article
+      && pool.every((item) => item === article || parentOrSchool(item))
+      || !primary.length && /^[a-z0-9-]{3,}$/u.test(key) && domainHint(article.website).split(".")[0] === key);
+    const automatic = pool.length === 1 ? pool[0] : confirmed ? articles[0] : null;
     const unique = candidates.filter((item, index) => !item.website || candidates.findIndex((other) =>
       domainHint(other.website) === domainHint(item.website)) === index).slice(0, 4);
     return { candidates: unique, automaticId: unique.includes(automatic) ? automatic.id : "" };
@@ -151,22 +173,54 @@
     const site = publicSite(website);
     if (!domainHint(site)) return [];
     const files = [preferredSiteIcons.get(site), "favicon.svg", "apple-touch-icon.png", "favicon.ico", "favicon.png", "favicon-32x32.png"];
-    return [...new Set(files.filter(Boolean))].map((file) => site + file);
+    const sources = [...new Set(files.filter(Boolean))].map((file) => site + file);
+    // Some corporate sites serve icons only on the www (or bare) host.
+    // Limit this to a plausible registered domain, never a recruiting subdomain.
+    const host = new URL(site).hostname;
+    const bare = host.replace(/^www\./u, "");
+    const parts = bare.split(".");
+    // Common country-code registry suffixes are not company domains.
+    const registryLabels = /^(?:ac|ad|asn|co|com|ed|edu|firm|gen|go|gov|gr|id|ind|lg|ne|net|or|org|sch)$/u;
+    const isApex = (parts.length === 2 && !(parts[1].length === 2 && registryLabels.test(parts[0])))
+      || (parts.length === 3 && parts[2].length === 2 && registryLabels.test(parts[1]));
+    // RFC 2606 reserves these top-level domains for examples and testing.
+    if (isApex && !/\.(?:example|test|invalid|localhost)$/u.test(bare)) {
+      const alternate = "https://" + (host.startsWith("www.") ? bare : "www." + bare) + "/";
+      for (const file of ["favicon.svg", "apple-touch-icon.png", "favicon.ico"]) sources.push(alternate + file);
+    }
+    return sources;
   }
 
   function logoSources(candidate) {
-    return (Array.isArray(candidate?.logos) ? candidate.logos : []).slice(0, 2).filter(commonsFile).flatMap((file) => {
+    return (Array.isArray(candidate?.logos) ? candidate.logos : []).slice(0, 2).flatMap((file, index) => {
+      if (!commonsFile(file)) return [];
       const link = "https://commons.wikimedia.org/wiki/Special:FilePath/" + encodeURIComponent(file.replace(/ /gu, "_"));
       const group = verifiedGroups.find((item) => item.logo === file);
-      return group ? ["https://upload.wikimedia.org/wikipedia/commons/" + group.file, link] : [link];
+      const supplied = candidate.logoUrls?.[index];
+      let direct = "";
+      if (typeof supplied === "string") {
+        const match = supplied.match(/^https:\/\/upload\.wikimedia\.org\/wikipedia\/commons\/([0-9a-f])\/([0-9a-f]{2})\/([^/?#]+)$/u);
+        try {
+          if (match && match[1] === match[2][0] && decodeURIComponent(match[3]) === file.replace(/ /gu, "_")) direct = supplied;
+        } catch { /* Ignore malformed URLs. */ }
+      }
+      if (!direct && group) direct = "https://upload.wikimedia.org/wikipedia/commons/" + group.file;
+      return direct ? [direct, link] : [link];
     });
   }
 
-  function imageChoices(candidate) {
+  function declaredIcons(candidate) {
+    const site = publicSite(candidate?.website);
+    if (!domainHint(site) || !Array.isArray(candidate.siteIcons)) return [];
+    return candidate.siteIcons.slice(0, 3).filter((url) => typeof url === "string" && url.startsWith(site)
+      && publicSite(url) === site && /^[^?#\\\s]+\.(?:ico|png|svg|webp|jpe?g)$/iu.test(url));
+  }
+
+  function imageChoices(candidate, includeCommon = true) {
     const logos = logoSources(candidate);
     const choices = [];
     if (logos.length) choices.push({ label: "企業ロゴ", sources: logos });
-    const sources = iconSources(candidate?.website);
+    const sources = [...new Set([...declaredIcons(candidate), ...(includeCommon ? iconSources(candidate?.website) : [])])];
     if (sources.length) choices.push({ label: "サイトアイコン", sources });
     return choices;
   }
@@ -214,6 +268,8 @@
       const sameSite = candidates.find((item) => item.id === result.automaticId && matchesDomain(item.website, hint));
       if (sameSite) {
         registered.logos = sameSite.logos;
+        registered.logoUrls = sameSite.logoUrls;
+        if (sameSite.website === registered.website) registered.siteIcons = sameSite.siteIcons;
         registered.source = sameSite.source;
         candidates.splice(candidates.indexOf(sameSite), 1);
       }
@@ -262,6 +318,13 @@
     return images.filter(Boolean).sort((a, b) => b.score - a.score)[0]?.url || "";
   }
 
+  async function officialFallback(name, website, signal) {
+    const hint = domainHint(website);
+    const result = await searchByName(name, hint, "", signal);
+    const match = result.candidates.find((item) => item.id === result.automaticId && matchesDomain(item.website, hint));
+    return imageChoices(match, false).length ? match : null;
+  }
+
   async function findAutomaticIcon(entry, { signal }) {
     if (companyKey(entry.companyName).length < 2 || Array.from(entry.companyName).length > 120) return "";
     const controller = new AbortController();
@@ -277,15 +340,10 @@
       const best = bestImage(images);
       if (best || candidate?.id !== "official" || candidate.logos?.length) return best;
 
-      // A registered site may have no root icon. Only use its verified company logo as a fallback.
-      const hint = domainHint(candidate.website);
-      const byName = await searchByName(entry.companyName.trim(), hint, "", controller.signal);
-      const match = byName.candidates.find((item) => item.id === byName.automaticId && matchesDomain(item.website, hint));
-      const sources = logoSources(match);
-      if (!sources.length) return "";
-      const logo = await loadIcon(new Image(), sources, controller.signal);
+      const match = await officialFallback(entry.companyName.trim(), candidate.website, controller.signal);
+      const extra = await Promise.all(imageChoices(match, false).map(({ sources }) => loadIcon(new Image(), sources, controller.signal)));
       controller.signal.throwIfAborted();
-      return logo?.url || "";
+      return bestImage(extra);
     } finally {
       clearTimeout(timer); signal.removeEventListener("abort", abort);
     }
@@ -366,7 +424,7 @@
       timer = setTimeout(() => search(false), 800);
     }
 
-    function display(result, current, signal, allowAuto) {
+    function display(result, current, signal, allowAuto, { retryOfficial = false, includeCommon = true } = {}) {
       panel.textContent = "";
       const message = document.createElement("p");
       panel.append(message);
@@ -407,7 +465,7 @@
       }
 
       for (const candidate of result.candidates.slice(0, 5)) {
-        const choices = imageChoices(candidate);
+        const choices = imageChoices(candidate, includeCommon);
         if (!choices.length) continue;
         const row = document.createElement("div"); row.className = "company-icon-candidate";
         const info = document.createElement("div");
@@ -434,7 +492,7 @@
           options.push(option);
           choose.addEventListener("click", () => apply(option, false));
           pending++;
-          loadIcon(img, choice.sources, signal).then((image) => {
+          loadIcon(img, choice.sources, signal).then(async (image) => {
             if (!current()) return;
             pending--; remaining--;
             option.image = image;
@@ -444,6 +502,17 @@
             }
             else choose.hidden = true;
             if (!remaining && !loaded) row.hidden = true;
+            if (!pending && !loaded && retryOfficial && candidate.id === "official" && !candidate.logos?.length) {
+              message.textContent = "公式サイトに対応するロゴを探しています…";
+              try {
+                const match = await officialFallback(candidate.name, candidate.website, signal);
+                if (current() && match) {
+                  display({ candidates: [match], automaticId: match.id }, current, signal, allowAuto, { includeCommon: false });
+                  return;
+                }
+              } catch { /* The registered site is still available for manual correction. */ }
+              if (!current()) return;
+            }
             update();
           });
         }
@@ -469,7 +538,7 @@
       try {
         const result = await lookupCandidates({ companyName: name, officialUrl: alternate ? "" : officialUrl.value,
           mypageUrl: mypageUrl.value }, request.signal, manual);
-        if (current()) display(result, current, request.signal, allowAuto);
+        if (current()) display(result, current, request.signal, allowAuto, { retryOfficial: !manual });
       } catch (error) {
         if (!current()) return;
         summarize(logoUrl.value ? "設定済み" : "検索できません");
@@ -489,7 +558,7 @@
     return { reset, schedule };
   }
 
-  global.SHUKATSU_ICONS = { searchName, companyKey, verifiedCandidate, publicSite, domainHint, recruitingTenant, matchesDomain, companyRecords,
+  global.SHUKATSU_ICONS = { searchName, expandGroupName, companyKey, verifiedCandidate, publicSite, domainHint, recruitingTenant, matchesDomain, commonsFile, companyRecords,
     rankCandidates, makeCandidates, iconSources, imageChoices, createPicker, needsIcon, findAutomaticIcon, fillMissingIcons };
   if (typeof module !== "undefined" && module.exports) module.exports = global.SHUKATSU_ICONS;
 })(typeof window !== "undefined" ? window : globalThis);

@@ -1,0 +1,165 @@
+"use strict";
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+const icons = require("../company-icons.js");
+const { articleTitles, companyArticles, applyArticles } = require("../lib/company-articles.js");
+const handler = require("../api/company-icons.js");
+
+const claim = (value, extra = {}) => ({ mainsnak: { datavalue: { value } }, ...extra });
+const entity = (id, name, website, extra = {}) => ({
+  id, labels: { ja: { value: name } },
+  claims: { P856: [claim(website)] }, ...extra
+});
+const page = (title, id, content, extra = {}) => ({
+  ns: 0, title, pageprops: { wikibase_item: id },
+  revisions: [{ slots: { main: { content } } }], ...extra
+});
+const infobox = (name, logo = "Example logo.svg") =>
+  "{{基礎情報 会社\n| 社名 = " + name + "\n| ロゴ = [[ファイル:" + logo + "|200px]]\n| 本社所在地 = 東京\n}}";
+const response = () => ({
+  headers: {}, setHeader(key, value) { this.headers[key] = value; },
+  status(code) { this.code = code; return this; }, json(body) { this.body = body; return this; }
+});
+const request = (name, extra = {}) => ({
+  method: "POST", headers: { "content-type": "application/json" }, body: { name, ...extra }
+});
+
+test("卒年・選考表記とグループ略称を照合し、子会社名は維持する", () => {
+  for (const [input, expected] of [
+    ["株式会社東雲 27卒", "東雲"],
+    ["東雲株式会社（2027年卒向け）", "東雲"],
+    ["東雲【夏インターンシップ】", "東雲"],
+    ["東雲（本選考）", "東雲"],
+    ["東雲HD", "東雲ホールディングス"],
+    ["東雲GHD", "東雲グループホールディングス"],
+    ["東雲FG", "東雲フィナンシャルグループ"]
+  ]) assert.equal(icons.companyKey(input), icons.companyKey(expected), input);
+  assert.notEqual(icons.companyKey("東雲食品"), icons.companyKey("東雲ホールディングス"));
+});
+
+test("短い名称と法人種別の Wikidata 情報を利用し、曖昧さページと終了済み組織は除く", () => {
+  const base = entity("Q1", "東雲産業", "https://shinonome.example", { descriptions: { ja: { value: "事業体" } } });
+  base.claims.P1813 = [claim({ text: "東雲", language: "ja" })];
+  base.claims.P31 = [claim({ id: "Q4830453" })];
+  const disambig = { ...base, id: "Q2", claims: { ...base.claims, P31: [claim({ id: "Q4167410" })] } };
+  const former = { ...base, id: "Q3", claims: { ...base.claims, P576: [claim("2020")] } };
+  const found = icons.makeCandidates({ Q1: base, Q2: disambig, Q3: former }, "東雲");
+  assert.equal(found.automaticId, "Q1");
+  assert.deepEqual(found.candidates.map(item => item.id), ["Q1"]);
+});
+
+test("日本語版の企業記事だけからロゴを抽出し、正規化と通常の転送を追跡する", () => {
+  const titles = articleTitles("ACME");
+  assert.ok(titles.includes("ACME (企業)"));
+  assert.deepEqual(articleTitles("社名|別の記事"), []);
+  const data = { query: {
+    normalized: [{ from: "ACME (企業)", to: "ACME (企業)" }],
+    redirects: [{ from: "ACME (企業)", to: "アクメ (会社)" }],
+    pages: [page("アクメ (会社)", "Q9", infobox("アクメ", "Acme logo.svg"))]
+  } };
+  const articles = companyArticles(data, titles);
+  assert.deepEqual(articles.get("Q9"), { title: "アクメ", logo: "Acme logo.svg" });
+  const record = { id: "Q9", names: ["アクメ", "ACME"], websites: ["https://acme.example/"], logos: [] };
+  const enriched = applyArticles([record], articles, "ACME");
+  assert.equal(enriched[0].articleMatch, true);
+  assert.deepEqual(enriched[0].logos, ["Acme logo.svg"]);
+  assert.equal(icons.rankCandidates(enriched, "ACME").automaticId, "Q9");
+});
+
+test("節への転送・曖昧さページ・非企業記事・記事本文のロゴは採用しない", () => {
+  const titles = articleTitles("東雲");
+  const data = { query: {
+    redirects: [{ from: "東雲", to: "東雲の歴史", tofragment: "企業" }],
+    pages: [
+      page("東雲の歴史", "Q1", infobox("東雲")),
+      page("東雲 (企業)", "Q2", infobox("東雲"), { pageprops: { wikibase_item: "Q2", disambiguation: "" } }),
+      page("東雲 (会社)", "Q3", "{{基礎情報 国|社名=東雲}}\n[[ファイル:Other.svg]]"),
+      page("東雲", "Q4", "{{基礎情報 会社\n| 社名 = 東雲\n}}\n| ロゴ = [[ファイル:Subsidiary.svg]]")
+    ]
+  } };
+  const articles = companyArticles(data, titles);
+  assert.deepEqual([...articles.keys()], ["Q4"]);
+  assert.equal(articles.get("Q4").logo, "");
+  assert.equal(companyArticles({ query: { pages: [page("東雲", "Q5", infobox("東雲", "../bad.svg"))] } }, titles).get("Q5").logo, "");
+});
+
+test("記事の転送先が製品名など別名でも、企業名の裏付けがなければ採用しない", () => {
+  const articles = new Map([["Q6", { title: "別製品", logo: "Other.svg" }]]);
+  const record = { id: "Q6", names: ["別会社"], websites: ["https://other.example"], logos: [] };
+  assert.deepEqual(applyArticles([record], articles, "東雲"), [record]);
+});
+
+test("略称の一致でも同名企業を勝手に確定せず、ドメインの手がかりを優先する", () => {
+  const records = [
+    { id: "Q1", names: ["東雲"], websites: ["https://one.example"], logos: [] },
+    { id: "Q2", names: ["東雲"], websites: ["https://two.example"], logos: [] }
+  ];
+  assert.equal(icons.rankCandidates(records, "東雲").automaticId, "");
+  assert.equal(icons.rankCandidates(records, "東雲", "recruit.two.example").automaticId, "Q2");
+  assert.equal(icons.rankCandidates(records, "東雲", "unrelated.example").automaticId, "");
+});
+
+test("本体の正式名と親グループまたは大学の別名を区別する", () => {
+  const primary = { id: "Q1", names: ["東雲"], websites: ["https://shinonome.example"], logos: [], articleMatch: true };
+  const parent = { id: "Q2", names: ["東雲ホールディングス", "東雲"], websites: ["https://group.example"], logos: [] };
+  const university = { id: "Q3", names: ["東雲大学", "東雲"], websites: ["https://shinonome.ac.jp"], logos: [] };
+  assert.equal(icons.rankCandidates([primary, parent, university], "東雲").automaticId, "Q1");
+  const otherBusiness = { id: "Q4", names: ["東雲食品", "東雲"], websites: ["https://food.example"], logos: [] };
+  assert.equal(icons.rankCandidates([primary, otherBusiness], "東雲").automaticId, "");
+});
+
+test("記事と公式ドメインが略称を裏付けても競合するドメインでは自動選択しない", () => {
+  const records = [
+    { id: "Q1", names: ["アクメ株式会社"], websites: ["https://acme.example"], logos: [], articleMatch: true },
+    { id: "Q2", names: ["アクメホールディングス", "ACME"], websites: ["https://group.example"], logos: [] }
+  ];
+  assert.equal(icons.rankCandidates(records, "ACME").automaticId, "Q1");
+  assert.equal(icons.rankCandidates(records, "ACME", "unrelated.example").automaticId, "");
+});
+
+test("検索候補になかった企業記事の QID を取得し、検索入力以外の秘密 URL を送らない", async () => {
+  const original = global.fetch, calls = [];
+  global.fetch = async (url) => {
+    const parsed = new URL(url), p = parsed.searchParams;
+    calls.push(parsed);
+    if (parsed.hostname === "ja.wikipedia.org") return Response.json({ query: {
+      redirects: [{ from: "茜工業", to: "茜工業 (会社)" }],
+      pages: [page("茜工業 (会社)", "Q90001", infobox("茜工業", "Akane logo.svg"))]
+    } });
+    assert.equal(parsed.hostname, "www.wikidata.org");
+    if (p.get("action") === "wbsearchentities") return Response.json({ search: [] });
+    assert.equal(p.get("ids"), "Q90001");
+    return Response.json({ entities: { Q90001: entity("Q90001", "茜工業", "https://akane.example") } });
+  };
+  try {
+    const res = response();
+    await handler(request("茜工業", { hint: "https://user:SECRET@evil.example/private?token=SECRET", tenant: "SECRET/PRIVATE" }), res);
+    assert.equal(res.code, 200);
+    assert.equal(res.body.automaticId, "Q90001");
+    assert.deepEqual(res.body.candidates[0].logos, ["Akane logo.svg"]);
+    assert.match(res.body.candidates[0].logoUrls[0], /^https:\/\/upload\.wikimedia\.org\/wikipedia\/commons\//u);
+    assert.ok(calls.some(url => url.hostname === "ja.wikipedia.org"));
+    assert.ok(calls.every(url => !/SECRET|PRIVATE|evil\.example/u.test(url.href)));
+    const n = calls.length;
+    const again = response(); await handler(request("茜工業"), again);
+    assert.equal(again.body.automaticId, "Q90001");
+    assert.equal(calls.length, n);
+  } finally { global.fetch = original; }
+});
+
+test("Wikipedia の障害時も取得済み Wikidata 候補を返す", async () => {
+  const original = global.fetch;
+  global.fetch = async (url) => {
+    const parsed = new URL(url), p = parsed.searchParams;
+    if (parsed.hostname === "ja.wikipedia.org") return new Response("", { status: 503 });
+    assert.equal(parsed.hostname, "www.wikidata.org");
+    if (p.get("action") === "wbsearchentities") return Response.json({ search: [{ id: "Q90002" }] });
+    return Response.json({ entities: { Q90002: entity("Q90002", "青空製作所", "https://aozora.example") } });
+  };
+  try {
+    const res = response(); await handler(request("青空製作所"), res);
+    assert.equal(res.code, 200);
+    assert.equal(res.body.automaticId, "Q90002");
+    assert.equal(res.body.candidates[0].website, "https://aozora.example/");
+  } finally { global.fetch = original; }
+});

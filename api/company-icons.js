@@ -1,23 +1,52 @@
 "use strict";
 const icons = require("../company-icons.js");
+const { addCommonsIconUrls } = require("../lib/commons-icon.js");
+const { articleTitles, companyArticles, applyArticles } = require("../lib/company-articles.js");
+const { findSiteIcons } = require("../lib/site-icons.js");
 const cache = new Map();
 const pending = new Map();
 let coolingUntil = 0;
+let articleCoolingUntil = 0;
 const userAgent = "ShukatsuTracker/1.0 (https://github.com/ken0592/shukatsu-tracker)";
 
-async function wikidata(parameters) {
+async function wikimedia(parameters, { articles = false, timeout = 5000 } = {}) {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 6500);
+  const timer = setTimeout(() => controller.abort(), timeout);
+  const api = articles ? "https://ja.wikipedia.org/w/api.php" : "https://www.wikidata.org/w/api.php";
   try {
-    const response = await fetch(`https://www.wikidata.org/w/api.php?${new URLSearchParams({ format: "json", ...parameters })}`, {
+    const response = await fetch(api + "?" + new URLSearchParams({ format: "json", ...parameters }), {
       headers: { "User-Agent": userAgent, Accept: "application/json" }, signal: controller.signal, redirect: "error"
     });
-    if (response.status === 429) coolingUntil = Date.now() + Math.min(300, Math.max(60, Number(response.headers.get("Retry-After")) || 60)) * 1000;
+    if (response.status === 429) {
+      const until = Date.now() + Math.min(300, Math.max(60, Number(response.headers.get("Retry-After")) || 60)) * 1000;
+      if (articles) articleCoolingUntil = until;
+      else coolingUntil = until;
+    }
     if (!response.ok) throw new Error("upstream unavailable");
     const value = await response.json();
     if (value.error) throw new Error("upstream error");
     return value;
   } finally { clearTimeout(timer); }
+}
+
+async function details(ids, timeout) {
+  if (!ids.length) return [];
+  const data = await wikimedia({ action: "wbgetentities", ids: ids.join("|"), props: "claims|labels|aliases|descriptions", languages: "ja|en" }, { timeout });
+  if (!data.entities || typeof data.entities !== "object" || Array.isArray(data.entities)) throw new Error("invalid result");
+  return icons.companyRecords(data.entities);
+}
+
+async function supplement(records, query, ids) {
+  const titles = articleTitles(query);
+  if (!titles.length) return records;
+  const data = await wikimedia({
+    action: "query", formatversion: "2", titles: titles.join("|"), redirects: "1",
+    prop: "pageprops|revisions", ppprop: "wikibase_item|disambiguation", rvprop: "content", rvslots: "main", rvsection: "0"
+  }, { articles: true, timeout: 2400 });
+  const articles = companyArticles(data, titles);
+  const extra = [...articles.keys()].filter((id) => !ids.includes(id));
+  const additional = await details(extra, 2400);
+  return applyArticles([...records, ...additional], articles, query);
 }
 
 async function findRecords(name) {
@@ -31,7 +60,9 @@ async function findRecords(name) {
     const queries = [{ search: query, language: "ja" }];
     if (/^[\x20-\x7e]+$/u.test(query)) queries.push({ search: query, language: "en" });
     else if (/[\s・]/u.test(query)) queries.push({ search: query.replace(/[\s・]/gu, ""), language: "ja" });
-    const results = await Promise.allSettled(queries.map((parameters) => wikidata({
+    const expanded = icons.expandGroupName(query);
+    if (expanded !== query) queries.push({ search: expanded, language: "ja" });
+    const results = await Promise.allSettled(queries.map((parameters) => wikimedia({
       action: "wbsearchentities", ...parameters, uselang: "ja", limit: "10", type: "item"
     })));
     const searches = results.filter((result) => result.status === "fulfilled" && Array.isArray(result.value.search))
@@ -45,9 +76,20 @@ async function findRecords(name) {
         if (/^Q\d+$/u.test(id) && !ids.includes(id) && ids.length < 12) ids.push(id);
       }
     }
-    const data = ids.length ? await wikidata({ action: "wbgetentities", ids: ids.join("|"), props: "claims|labels|aliases|descriptions", languages: "ja|en" }) : { entities: {} };
-    if (!data.entities || typeof data.entities !== "object" || Array.isArray(data.entities)) throw new Error("invalid result");
-    const result = { records: icons.companyRecords(data.entities), complete: searches.length === queries.length, expires: Date.now() + 3600000 };
+    let records = await details(ids);
+    const ranked = icons.rankCandidates(records, query);
+    const match = ranked.candidates.find((item) => item.id === ranked.automaticId);
+    let ttl = 3600000;
+    // Keep the common path at two requests. An optional lookup failure should
+    // neither discard valid Wikidata matches nor cache an incomplete result for an hour.
+    if (!match?.logos.length || !match.website) {
+      if (articleCoolingUntil > Date.now()) ttl = 60000;
+      else {
+        try { records = await supplement(records, query, ids); }
+        catch { ttl = 60000; }
+      }
+    }
+    const result = { records, complete: searches.length === queries.length, expires: Date.now() + ttl };
     if (result.complete) {
       if (cache.size >= 200) cache.delete(cache.keys().next().value);
       cache.set(key, result);
@@ -75,12 +117,17 @@ module.exports = async function handler(request, response) {
   const hint = rawHint.length <= 253 && /^[a-z0-9.-]*$/iu.test(rawHint) ? icons.domainHint(`https://${rawHint}`) : "";
   const tenant = typeof body?.tenant === "string" && /^[a-z][a-z0-9-]{2,30}$/u.test(body.tenant) ? body.tenant : "";
   const verified = icons.verifiedCandidate(name, hint, tenant);
-  if (verified) return response.status(200).json(verified);
+  if (verified) return response.status(200).json(addCommonsIconUrls(verified));
   try {
+    const started = Date.now();
     const { records, complete } = await findRecords(name);
     const result = icons.rankCandidates(records, name, hint, tenant);
     if (!complete) result.automaticId = "";
-    return response.status(200).json(result);
+    const candidate = result.candidates.find((item) => item.id === result.automaticId);
+    if (candidate?.website && !candidate.logos.length && Date.now() - started < 12500) {
+      candidate.siteIcons = await findSiteIcons(candidate.website, userAgent);
+    }
+    return response.status(200).json(addCommonsIconUrls(result));
   } catch (error) {
     if (error.message === "busy" || coolingUntil > Date.now()) { response.setHeader("Retry-After", "60"); return response.status(429).json({ error: "検索が混み合っています。" }); }
     return response.status(502).json({ error: "企業情報を取得できませんでした。" });

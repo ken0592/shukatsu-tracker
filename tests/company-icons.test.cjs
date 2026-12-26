@@ -111,13 +111,15 @@ test("サントリーとKIRINは略称・正式名を照合し、別会社や子
   } finally { global.fetch = original; }
 });
 
-test("検索APIはWikidataだけを参照し、同じ企業の検索を再利用する", async () => {
+test("ロゴ付きの企業が特定できればWikidataだけを参照し、同じ企業の検索を再利用する", async () => {
   const original = global.fetch;
   const calls = [];
+  const company = entity("Q10", "検証株式会社", "https://verified.example");
+  company.claims.P154 = [{ mainsnak: { datavalue: { value: "Verified Logo.svg" } } }];
   global.fetch = async (url) => {
     calls.push(String(url));
     return Response.json(new URL(url).searchParams.get("action") === "wbsearchentities"
-      ? { search: [{ id: "Q10" }] } : { entities: { Q10: entity("Q10", "検証株式会社", "https://verified.example") } });
+      ? { search: [{ id: "Q10" }] } : { entities: { Q10: company } });
   };
   try {
     const request = { method: "POST", headers: { "content-type": "application/json" }, body: { name: "検証株式会社", hint: "https://evil.example/private?token=SECRET", tenant: "verified" } };
@@ -280,6 +282,22 @@ test("手動で選んだ画像は、後から高解像度の画像が届いて�
   assert.match(h.fields.logoUrl.value, /Sample_logo\.svg$/u);
   assert.equal(h.options()[0].attrs["aria-pressed"], "true");
   assert.equal(h.options()[1].attrs["aria-pressed"], "false");
+});
+
+test("個別編集でも登録サイトの既定アイコンが失敗したら照合済みの画像で補う", async () => {
+  const site = "https://sample.example/";
+  const h = pickerHarness([{ id: "Q1", name: "サンプル", website: site, siteIcons: [site + "images/logo.png"] }]);
+  h.fields.officialUrl.value = site + "recruit?token=SECRET";
+  await h.run();
+  assert.equal(h.bodies.length, 0);
+  const [first] = h.images();
+  for (let i = 0; i < 5; i++) await h.fail(first);
+  assert.equal(h.bodies.length, 1);
+  assert.equal(JSON.stringify(h.bodies).includes("SECRET"), false);
+  const [extra] = h.images();
+  assert.equal(extra.src, site + "images/logo.png");
+  await h.load(extra, 180);
+  assert.equal(h.fields.logoUrl.value, extra.src);
 });
 
 test("採用マイページのドメインがあっても、公式サイトの画像が失敗しても企業ロゴを選べる", async () => {
