@@ -114,6 +114,30 @@ test("公式サイトに画像がない場合は同一ドメインの企業ロ�
   } finally { global.Image = originalImage; global.fetch = originalFetch; }
 });
 
+test("一括設定でもサントリーとKIRINの画像を確認し、直接URLが失敗すればCommonsに切り替える", async () => {
+  const originalImage = global.Image, originalFetch = global.fetch;
+  global.fetch = async () => { throw new Error("外部検索停止中"); };
+  global.Image = class {
+    removeAttribute() {}
+    set src(url) {
+      queueMicrotask(() => {
+        this.naturalWidth = url.endsWith(".svg") ? 300 : 192;
+        this.naturalHeight = url.endsWith(".svg") ? 44 : 192;
+        if (url.endsWith("/icon-192.png") || url.startsWith("https://commons.wikimedia.org/")) this.onload?.();
+        else this.onerror?.();
+      });
+    }
+  };
+  try {
+    const options = { signal: new AbortController().signal };
+    const suntory = entry("a", { companyName: "サントリー", officialUrl: "https://www.suntory.co.jp/recruit/" });
+    const kirin = entry("b", { companyName: "KIRIN", mypageUrl: "https://service.onecareercloud.jp/login" });
+    assert.equal(await icons.findAutomaticIcon(suntory, options), "https://commons.wikimedia.org/wiki/Special:FilePath/SUNTORY_logo.svg");
+    assert.equal(await icons.findAutomaticIcon(kirin, options), "https://www.kirinholdings.com/icon-192.png");
+    assert.equal(await icons.findAutomaticIcon({ ...kirin, mypageUrl: "https://unrelated.example/" }, options), "");
+  } finally { global.Image = originalImage; global.fetch = originalFetch; }
+});
+
 test("一括設定は大きく正方形に近い画像を選ぶ", async () => {
   const originalImage = global.Image, originalFetch = global.fetch;
   global.Image = class {

@@ -75,6 +75,42 @@ function responseObject() {
   return { headers: {}, setHeader(key, value) { this.headers[key] = value; }, status(code) { this.code = code; return this; }, json(body) { this.body = body; return this; } };
 }
 
+test("同名の紀要や大学のリポジトリは企業候補から除く", () => {
+  const company = entity("Q1", "Example", "https://example.co.jp/");
+  const journal = entity("Q2", "Example", "https://publication.example/");
+  journal.claims.P31 = [{ mainsnak: { datavalue: { value: { id: "Q11605103" } } } }];
+  const archive = entity("Q3", "Example", "https://university.repo.nii.ac.jp/search?q=1");
+  const result = icons.makeCandidates({ company, journal, archive }, "Example");
+  assert.deepEqual(result.candidates.map(item => item.id), ["Q1"]);
+  assert.equal(result.automaticId, "Q1");
+});
+
+test("サントリーとKIRINは略称・正式名を照合し、別会社や子会社は区別する", async () => {
+  const original = global.fetch;
+  global.fetch = async () => { throw new Error("外部検索停止中"); };
+  try {
+    for (const [names, host] of [
+      [["サントリー", "サントリーホールディングス株式会社", "サントリーHD", "SUNTORY"], "www.suntory.co.jp"],
+      [["KIRIN", "ＫＩＲＩＮ", "キリン", "キリンホールディングス", "Kirin Holdings Company, Limited"], "www.kirinholdings.com"]
+    ]) {
+      for (const name of names) {
+        const response = responseObject();
+        await handler({ method: "POST", headers: { "content-type": "application/json" }, body: { name } }, response);
+        const top = response.body.candidates[0];
+        assert.equal(response.code, 200);
+        assert.equal(new URL(top.website).hostname, host);
+        assert.equal(response.body.automaticId, top.id);
+        assert.ok(top.logos.length);
+      }
+    }
+    assert.equal(icons.verifiedCandidate("キリンビール"), null);
+    assert.equal(icons.verifiedCandidate("サントリー食品インターナショナル"), null);
+    assert.equal(icons.verifiedCandidate("KIRIN", "other.example").automaticId, "");
+    assert.equal(icons.verifiedCandidate("サントリー", "", "other").automaticId, "");
+    assert.ok(icons.verifiedCandidate("KIRIN", "www.kirin.co.jp").automaticId);
+  } finally { global.fetch = original; }
+});
+
 test("検索APIはWikidataだけを参照し、同じ企業の検索を再利用する", async () => {
   const original = global.fetch;
   const calls = [];
@@ -244,4 +280,26 @@ test("手動で選んだ画像は、後から高解像度の画像が届いて�
   assert.match(h.fields.logoUrl.value, /Sample_logo\.svg$/u);
   assert.equal(h.options()[0].attrs["aria-pressed"], "true");
   assert.equal(h.options()[1].attrs["aria-pressed"], "false");
+});
+
+test("採用マイページのドメインがあっても、公式サイトの画像が失敗しても企業ロゴを選べる", async () => {
+  for (const [name, page, file] of [
+    ["サントリー", "https://suntory.saiyo.jp/2028/login?id=SECRET", "SUNTORY_logo.svg"],
+    ["KIRIN", "https://service.onecareercloud.jp/login?id=SECRET", "Kirin_logo.svg"]
+  ]) {
+    const h = pickerHarness([], "");
+    h.fields.companyName.value = name;
+    h.fields.mypageUrl.value = page;
+    await h.run();
+    assert.equal(icons.domainHint(page), "");
+    assert.equal(h.bodies.length, 0);
+    const [logo, site] = h.images();
+    assert.equal(new URL(logo.src).hostname, "upload.wikimedia.org");
+    assert.ok(logo.src.endsWith(file));
+    assert.equal(site.src, name === "サントリー" ? "https://www.suntory.co.jp/favicon.ico" : "https://www.kirinholdings.com/icon-192.png");
+    for (let i = 0; i < 8 && site.onerror; i++) await h.fail(site);
+    await h.load(logo, 300, 44);
+    assert.equal(h.fields.logoUrl.value, logo.src);
+    assert.equal(h.options()[0].attrs["aria-pressed"], "true");
+  }
 });

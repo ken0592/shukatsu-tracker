@@ -74,6 +74,8 @@ module.exports = async function handler(request, response) {
   const rawHint = typeof body?.hint === "string" ? body.hint : "";
   const hint = rawHint.length <= 253 && /^[a-z0-9.-]*$/iu.test(rawHint) ? icons.domainHint(`https://${rawHint}`) : "";
   const tenant = typeof body?.tenant === "string" && /^[a-z][a-z0-9-]{2,30}$/u.test(body.tenant) ? body.tenant : "";
+  const verified = icons.verifiedCandidate(name, hint, tenant);
+  if (verified) return response.status(200).json(verified);
   try {
     const { records, complete } = await findRecords(name);
     const result = icons.rankCandidates(records, name, hint, tenant);

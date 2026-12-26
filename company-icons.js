@@ -1,7 +1,20 @@
 (function (global) {
   "use strict";
   const sharedRecruitingHosts = ["mynavi.jp", "rikunabi.com", "axol.jp", "i-web.jpn.com", "i-webs.jp", "e2r.jp", "snar.jp", "sonar-ats.jp", "hrmos.co", "jobcan.jp", "talent-p.net", "r-personal.com", "cloud-recruiting.net",
-    "onecareer.jp", "wantedly.com", "openwork.jp", "herp.careers", "recruitment.jp", "career-tasu.jp", "entryweb.jp", "i-webs.co.jp", "e-2r.jp", "job-matching.jp"];
+    "onecareer.jp", "onecareercloud.jp", "saiyo.jp", "wantedly.com", "openwork.jp", "herp.careers", "recruitment.jp", "career-tasu.jp", "entryweb.jp", "i-webs.co.jp", "e-2r.jp", "job-matching.jp"];
+
+  // Verified group names only. Do not infer a subsidiary from a shared prefix.
+  const verifiedGroups = [
+    { id: "Q1345267", name: "サントリー", aliases: ["サントリー", "suntory"],
+      domains: ["suntory.co.jp", "suntory.com"], logo: "SUNTORY logo.svg", file: "3/34/SUNTORY_logo.svg" },
+    { id: "Q13403399", name: "キリンホールディングス", aliases: ["キリン", "kirin"],
+      domains: ["kirinholdings.com", "kirin.co.jp"], logo: "Kirin logo.svg", file: "3/3b/Kirin_logo.svg" }
+  ];
+  const preferredSiteIcons = new Map([
+    ["https://www.suntory.co.jp/", "favicon.ico"],
+    ["https://www.kirinholdings.com/", "icon-192.png"],
+    ["https://www.kirin.co.jp/", "assets/images/icon-webicon.png"]
+  ]);
 
   function searchName(value) {
     return typeof value === "string" ? value.normalize("NFKC")
@@ -13,6 +26,20 @@
 
   function companyKey(value) {
     return searchName(value).toLowerCase().replace(/[\s・.,，。()（）]+/gu, "");
+  }
+
+  function verifiedCandidate(name, hint = "", tenant = "") {
+    const key = companyKey(name).replace(/(?:ホールディングス|グループ|hd|holdings(?:company)?|group)$/u, "");
+    const group = verifiedGroups.find((item) => item.aliases.includes(key));
+    if (!group) return null;
+    const domainMatch = group.domains.some((domain) => hint === domain || hint.endsWith("." + domain));
+    const tenantMatch = group.aliases.includes(tenant);
+    const website = "https://www." + group.domains[0] + "/";
+    const candidate = { id: group.id, name: group.name, website, logos: [group.logo], exact: true,
+      source: "https://www.wikidata.org/wiki/" + group.id, description: "企業グループの公式サイト",
+      domainMatch: domainMatch || tenantMatch };
+    const conflict = hint ? !domainMatch : tenant && !tenantMatch;
+    return { candidates: [candidate], automaticId: conflict ? "" : group.id };
   }
 
   function publicSite(value) {
@@ -46,6 +73,10 @@
     const url = new URL(value);
     const host = new URL(site).hostname;
     let slug = "";
+    if (host.endsWith(".saiyo.jp")) {
+      slug = host.split(".")[0];
+      if (["www", "entry", "mypage", "login"].includes(slug)) return "";
+    }
     if (host === "hrmos.co") slug = url.pathname.match(/^\/pages\/([a-z0-9_-]+)(?:\/|$)/iu)?.[1] || "";
     if (host === "job.axol.jp") slug = url.pathname.match(/^\/[a-z]{1,4}\/[sc]\/([a-z0-9_-]+)(?:\/|$)/iu)?.[1] || "";
     slug = slug.replace(/[_-]\d{2,4}$/u, "").toLowerCase();
@@ -73,9 +104,14 @@
         ...claims(entity, "P1448").map((item) => item?.text),
         ...(entity.aliases?.ja || []).map((item) => item.value), ...(entity.aliases?.en || []).map((item) => item.value)].filter((item) => typeof item === "string");
       const descriptions = [entity.descriptions?.ja?.value, entity.descriptions?.en?.value].filter(Boolean);
-      if (claims(entity, "P576").length || descriptions.some((text) => /^(?:かつて存在した|現存しない|defunct |former company)/iu.test(text))) continue;
+      // A university journal can have a matching alias and URL but no description.
+      if (claims(entity, "P31").some((type) => type?.id === "Q11605103")) continue;
+      if (claims(entity, "P576").length || descriptions.some((text) => /^(?:かつて存在した|かつての日本の企業|現存しない|defunct |former company)/iu.test(text))) continue;
       if (descriptions.length && !/企業|会社|法人|メーカー|銀行|証券|信用|保険|出版|大学|学校|協会|機構|財団|研究所|機関|自治体|病院|事業者|商社|代理店|製造業|小売業|通信業|ゼネコン|百貨店|スタジオ|チェーン|新聞社|放送局|グループ|company|corporation|manufacturer|bank|university|business|firm|agency|organization|institution|conglomerate|publisher|studio|retailer|cooperative|hospital|enterprise|subsidiary|operator|airline/iu.test(descriptions.join(" "))) continue;
-      const websites = [...new Set(claims(entity, "P856").map(publicSite).filter(domainHint))];
+      const websites = [...new Set(claims(entity, "P856").map(publicSite).filter((site) => {
+        const host = domainHint(site);
+        return host && !/(?:^|\.)repo\.nii\.ac\.jp$/u.test(host);
+      }))];
       const logos = [...new Set(["P8972", "P154"].map((key) => claims(entity, key).map(commonsFile).find(Boolean)).filter(Boolean))];
       if (websites.length || logos.length) records.push({ id: entity.id, names, websites, logos, description: (descriptions[0] || "").slice(0, 180) });
     }
@@ -113,13 +149,17 @@
 
   function iconSources(website) {
     const site = publicSite(website);
-    return site && domainHint(site)
-      ? ["favicon.svg", "apple-touch-icon.png", "favicon.ico", "favicon.png", "favicon-32x32.png"].map((file) => site + file) : [];
+    if (!domainHint(site)) return [];
+    const files = [preferredSiteIcons.get(site), "favicon.svg", "apple-touch-icon.png", "favicon.ico", "favicon.png", "favicon-32x32.png"];
+    return [...new Set(files.filter(Boolean))].map((file) => site + file);
   }
 
   function logoSources(candidate) {
-    return (Array.isArray(candidate?.logos) ? candidate.logos : []).slice(0, 2).filter(commonsFile).map((file) =>
-      "https://commons.wikimedia.org/wiki/Special:FilePath/" + encodeURIComponent(file.replace(/ /gu, "_")));
+    return (Array.isArray(candidate?.logos) ? candidate.logos : []).slice(0, 2).filter(commonsFile).flatMap((file) => {
+      const link = "https://commons.wikimedia.org/wiki/Special:FilePath/" + encodeURIComponent(file.replace(/ /gu, "_"));
+      const group = verifiedGroups.find((item) => item.logo === file);
+      return group ? ["https://upload.wikimedia.org/wikipedia/commons/" + group.file, link] : [link];
+    });
   }
 
   function imageChoices(candidate) {
@@ -150,10 +190,15 @@
     const hint = domainHint(official || entry.mypageUrl);
     const tenant = recruitingTenant(entry.mypageUrl);
     const registered = { id: "official", name, website: official, description: "登録した公式サイト" };
+    const verified = verifiedCandidate(name, hint, tenant);
+    if (verified?.automaticId) {
+      if (official) return { candidates: [{ ...registered, logos: verified.candidates[0].logos }], automaticId: registered.id };
+      return verified;
+    }
     if (official && !manual) return { candidates: [registered], automaticId: registered.id };
     let result;
     try {
-      result = await searchByName(name, hint, tenant, signal);
+      result = verified || await searchByName(name, hint, tenant, signal);
     } catch (error) {
       if (signal.aborted || !manual || !hint) throw error;
       result = { candidates: [], automaticId: "" };
@@ -195,7 +240,9 @@
         clearTimeout(timer);
         const url = sources[index++];
         if (!url || signal.aborted) return abort();
-        timer = setTimeout(next, 2600);
+        // Commons may redirect to the file server. Give that round trip time to finish.
+        const isLogo = /^https:\/\/(?:commons|upload)\.wikimedia\.org\//u.test(url);
+        timer = setTimeout(next, isLogo ? 8000 : 2600);
         img.onload = () => {
           const width = img.naturalWidth, height = img.naturalHeight;
           if (!(width >= 16 && height >= 16)) return next();
@@ -228,7 +275,7 @@
       const images = await Promise.all(imageChoices(candidate).map(({ sources }) => loadIcon(new Image(), sources, controller.signal)));
       controller.signal.throwIfAborted();
       const best = bestImage(images);
-      if (best || candidate?.id !== "official") return best;
+      if (best || candidate?.id !== "official" || candidate.logos?.length) return best;
 
       // A registered site may have no root icon. Only use its verified company logo as a fallback.
       const hint = domainHint(candidate.website);
@@ -442,7 +489,7 @@
     return { reset, schedule };
   }
 
-  global.SHUKATSU_ICONS = { searchName, companyKey, publicSite, domainHint, recruitingTenant, matchesDomain, companyRecords,
+  global.SHUKATSU_ICONS = { searchName, companyKey, verifiedCandidate, publicSite, domainHint, recruitingTenant, matchesDomain, companyRecords,
     rankCandidates, makeCandidates, iconSources, imageChoices, createPicker, needsIcon, findAutomaticIcon, fillMissingIcons };
   if (typeof module !== "undefined" && module.exports) module.exports = global.SHUKATSU_ICONS;
 })(typeof window !== "undefined" ? window : globalThis);
