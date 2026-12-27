@@ -127,26 +127,22 @@
         const next = !isPinned(key);
         pending.set(key, operation);
         revision++;
-        changed();
         const row = await write({ user_id: token.userId, company_key: key, pinned: next });
         if (!current(token) || pending.get(key) !== operation) return false;
         if (!row || row.company_key !== key || typeof row.pinned !== "boolean" || row.pinned !== next) {
           throw new Error("企業の固定状態を確認できませんでした。");
         }
         pins.set(key, row.pinned);
-        changed();
         return true;
       } catch (error) {
         if (current(token) && pending.get(key) === operation) report(error);
         return false;
       } finally {
-        if (current(token) && pending.get(key) === operation) {
-          pending.delete(key);
-          changed();
-        }
-        if (current(token) && toggleFlights.has(key)) {
-          toggleFlights.delete(key);
-          changed();
+        if (current(token)) {
+          if (pending.get(key) === operation) pending.delete(key);
+          // The pending set already includes toggleFlights. Notify once after
+          // both sets have been cleared and the confirmed pin is available.
+          if (toggleFlights.delete(key)) changed();
         }
       }
     }

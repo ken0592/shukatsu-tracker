@@ -120,7 +120,7 @@
       const impact = held ? -.65 * Math.min(1, length / 12) : .92 * Math.min(1, length / 75);
       const axis = compression(x, y, held ? -s.squash : s.squash);
       s.squash = clamp(s.squash + impact * axis, -1, 1);
-      if (!drawing) paint(card, s);
+      // Paint together on the next frame, even when a drop happens between frames.
     }
     function push(card, x, y, force = 0) {
       const prev = active.get(card);
@@ -300,10 +300,12 @@
       p.home = new Map(p.items.map((card, i) => [card, p.slots[i]]));
       p.fixed = pinned(p.card);
       p.bounds = list.getBoundingClientRect();
-      p.top = Math.max(0, document.querySelector(".app-header").getBoundingClientRect().bottom);
+      p.scrollY = window.scrollY;
+      measureHeader(p);
       p.bottom = bar.hidden ? null : bar.getBoundingClientRect().top;
       p.nearby = new Set();
       p.contacts = new Set();
+      p.rendered = new Map();
       p.size = { w: rect.width, h: rect.height };
       p.dx = p.origin.x - rect.left;
       p.dy = p.origin.y - rect.top;
@@ -338,6 +340,84 @@
       card.style.removeProperty("scale");
     }
 
+    function renderSlot(p, i) {
+      const card = p.order[i], home = p.home.get(card), box = p.slots[i];
+      const prior = p.rendered.get(card);
+      if (home === box) {
+        if (prior) { resetSlot(card); p.rendered.delete(card); }
+      } else if (prior?.box !== box) {
+        const dy = box.y - home.y + (box.h - home.h) / 2;
+        card.style.translate = (box.x - home.x) + "px " + dy + "px";
+        if (box.h !== home.h && home.h > 0) card.style.scale = "1 " + box.h / home.h;
+        else if (prior) card.style.removeProperty("scale");
+        p.rendered.set(card, { box, index: i });
+      }
+    }
+
+    // Preview only the viewport and a small buffer. The logical order remains
+    // complete so a card entering view after scrolling gets its correct slot.
+    function renderSlots(p, first = 0, last = p.order.length - 1, step = 0) {
+      const top = p.top - p.bounds.top - 180;
+      const bottom = (p.bottom ?? window.innerHeight ?? Infinity) - p.bounds.top + 180;
+      let lo = 0, hi = p.slots.length;
+      while (lo < hi) {
+        const mid = (lo + hi) >>> 1, box = p.slots[mid];
+        if (box.y + box.h < top) lo = mid + 1;
+        else hi = mid;
+      }
+      // A neighboring card can cross the viewport edge by one slot, even in a very tall row.
+      const start = Math.max(0, lo - 1);
+      while (lo < p.slots.length && p.slots[lo].y <= bottom) lo++;
+      const end = Math.min(p.slots.length, lo + 1);
+      for (const [card, entry] of p.rendered) {
+        if ((card !== p.card && (entry.index < start || entry.index >= end)) || p.order[entry.index] !== card) {
+          resetSlot(card);
+          p.rendered.delete(card);
+        }
+      }
+      for (let i = Math.max(first, start); i < Math.min(last + 1, end); i++) {
+        const card = p.order[i], box = p.slots[i];
+        renderSlot(p, i);
+        if (step && card !== p.card && box.y + box.h + p.bounds.top >= p.top
+          && (p.bottom === null || box.y + p.bounds.top <= p.bottom)) {
+          displace(card, p.slots[i + step], box);
+        }
+      }
+      // The drop space belongs at the destination even when the original card
+      // is on screen and the destination is far below it.
+      const target = p.index < 0 ? p.from : p.index;
+      if (target < start || target >= end) renderSlot(p, target);
+    }
+
+    function refreshBounds(p) {
+      p.scrolled = false;
+      const delta = window.scrollY - p.scrollY;
+      if (!p.measure && Number.isFinite(delta) && delta !== 0) {
+        const { left, right, top, bottom } = p.bounds;
+        p.bounds = { left, right, top: top - delta, bottom: bottom - delta };
+        const headerBottom = p.headerBottom - (window.scrollY - p.headerScrollY);
+        p.top = Math.max(0, p.headerSticky ? Math.max(p.headerHeight, headerBottom) : headerBottom);
+      } else {
+        // Resize and non-window scrolling can change the grid independently.
+        p.bounds = list.getBoundingClientRect();
+        measureHeader(p);
+        p.bottom = bar.getBoundingClientRect().top;
+      }
+      p.scrollY = window.scrollY;
+      p.measure = false;
+      renderSlots(p);
+    }
+
+    function measureHeader(p) {
+      const header = document.querySelector(".app-header");
+      const rect = header.getBoundingClientRect();
+      p.headerBottom = rect.bottom;
+      p.headerHeight = rect.height ?? rect.bottom - (rect.top || 0);
+      p.headerScrollY = window.scrollY;
+      p.headerSticky = window.getComputedStyle?.(header).position !== "static";
+      p.top = Math.max(0, rect.bottom);
+    }
+
     function previewOrder(p, index) {
       const previous = p.index < 0 ? p.from : p.index;
       p.index = index;
@@ -349,19 +429,7 @@
       p.order.splice(next, 0, p.card);
       // The grid and the original touch target stay put. CSS translate handles
       // the slot offset, leaving transform free for the elastic motion.
-      for (let i = first; i <= last; i++) {
-        const card = p.order[i], home = p.home.get(card), box = p.slots[i];
-        if (home === box) resetSlot(card);
-        else {
-          const dy = box.y - home.y + (box.h - home.h) / 2;
-          card.style.translate = (box.x - home.x) + "px " + dy + "px";
-          if (box.h !== home.h && home.h > 0) card.style.scale = "1 " + box.h / home.h;
-          else card.style.removeProperty("scale");
-        }
-        if (card === p.card || box.y + box.h + p.bounds.top < p.top
-          || (p.bottom !== null && box.y + p.bounds.top > p.bottom)) continue;
-        displace(card, p.slots[i + step], box);
-      }
+      renderSlots(p, first, last, step);
     }
 
     // Only a committed move across rows can resize the grid. Read the new
@@ -481,12 +549,7 @@
       const p = press;
       if (!p?.ghost) return;
       if (!p.keyboard && p.moved) scrollEdge(p);
-      if (p.scrolled) {
-        p.scrolled = false;
-        p.bounds = list.getBoundingClientRect();
-        p.top = Math.max(0, document.querySelector(".app-header").getBoundingClientRect().bottom);
-        p.bottom = bar.getBoundingClientRect().top;
-      }
+      if (p.scrolled) refreshBounds(p);
       preview();
     }
 
@@ -527,12 +590,9 @@
       motion.cancelDraw();
       motion.clear(p.copy);
       p.ghost.remove();
-      const targetIndex = p.index < 0 ? p.from : p.index;
-      const first = Math.min(p.from, targetIndex), last = Math.max(p.from, targetIndex);
-      for (let i = first; i <= last; i++) {
-        const card = p.order[i];
+      for (const [card, { box }] of p.rendered) {
         resetSlot(card);
-        if (!committed && card !== p.card) displace(card, p.slots[i], p.home.get(card));
+        if (!committed && card !== p.card) displace(card, box, p.home.get(card));
       }
       for (const card of p.nearby) motion.push(card, 0, 0);
       p.card.classList.remove("is-drop-space");
@@ -563,7 +623,7 @@
         // any scroll, without taking an extra automatic scroll step.
         p.pos = pos;
         p.moved = true;
-        if (p.scrolled) p.bounds = list.getBoundingClientRect();
+        if (p.scrolled) refreshBounds(p);
         preview(true);
       }
       if (!editing) return cancel();
@@ -703,11 +763,14 @@
     window.addEventListener("resize", () => {
       // Mobile browsers also resize when the address bar scrolls out of view.
       if (width !== window.innerWidth) cancel();
-      else viewChanged();
+      else {
+        if (press?.ghost) press.measure = true;
+        viewChanged();
+      }
       width = window.innerWidth;
     });
     document.addEventListener("visibilitychange", () => { if (document.hidden) end(); });
-    return { end, start, get busy() { return editing || Boolean(press); } };
+    return { end, start, get editing() { return editing; }, get busy() { return editing || Boolean(press); } };
   }
 
   const api = { mount, slotAt };

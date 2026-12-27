@@ -89,7 +89,7 @@ const state = {
   archive: { ids: new Set(), count: 0, rejected: [] },
   archivePrompt: null,
   archiveSaving: false,
-  archiveRefreshPending: false,
+  companyRefreshPending: false,
   searchQuery: "",
   statusFilter: "all",
   companySort: "name",
@@ -340,7 +340,7 @@ const arrangeCompanies = window.SHUKATSU_ARRANGE.mount({
   bar: document.querySelector("#arrangeBar"),
   save: saveCompanyPlacement,
   onEnd() {
-    if (state.archiveRefreshPending) render();
+    if (state.companyRefreshPending) render();
     renderCompanySortNote();
     void refreshCompanyLayout();
   }
@@ -381,7 +381,7 @@ const companyArchive = window.SHUKATSU_ARCHIVE.createStore({
   storage: () => window.localStorage,
   client: () => supabaseClient,
   onChange() {
-    if (arrangeCompanies.busy) state.archiveRefreshPending = true;
+    if (arrangeCompanies.editing) state.companyRefreshPending = true;
     else if (!state.loading) render();
   }
 });
@@ -391,7 +391,10 @@ const companyPins = window.SHUKATSU_PINS.createStore({
   read: readCloudCompanyPins,
   seed: seedCloudCompanyPins,
   write: writeCloudCompanyPin,
-  onChange: () => renderCompanyList(),
+  onChange() {
+    if (arrangeCompanies.editing) state.companyRefreshPending = true;
+    else if (!state.loading && state.session) renderCompanyList();
+  },
   onError: (error) => showToast(["42P01", "PGRST205"].includes(error?.code)
     ? "ピンの端末間同期にはSupabaseのSQL更新が必要です。今のピンはこの端末に残っています。"
     : "ピンを同期できませんでした。接続を確認して、もう一度お試しください。")
@@ -929,10 +932,12 @@ async function init() {
   }
 
   state.session = data?.session || null;
-  supabaseClient.auth.onAuthStateChange((_event, session) => {
+  supabaseClient.auth.onAuthStateChange((event, session) => {
     const previousUserId = state.session?.user?.id || "";
     const nextUserId = session?.user?.id || "";
     state.session = session;
+    // getSession() already starts the initial load below. A different account still needs a reset.
+    if (event === "INITIAL_SESSION" && previousUserId === nextUserId) return;
     if (previousUserId !== nextUserId) {
       clearUserScopedUiState({ loading: Boolean(session) });
       render();
@@ -4280,14 +4285,19 @@ async function loadCloudData() {
   companyArchive.setScope(companyOrderOwner());
   renderMode();
   try {
-    await refreshCloudEntryColumnSupport(scope, requestId);
-    if (!isCurrent()) return;
     const [entries, templates] = await Promise.all([
       supabaseClient.from("entries").select("*").order("created_at", { ascending: false }),
       supabaseClient.from("es_templates").select("*").order("updated_at", { ascending: false }),
       companyArchive.refresh()
     ]);
     if (!isCurrent()) return;
+    // A full row already proves that the trash column exists, including when its value is null.
+    if (!entries.error && entries.data?.[0] && Object.hasOwn(entries.data[0], "deleted_at")) {
+      state.cloudDeletedAtAvailable = true;
+    } else {
+      await refreshCloudEntryColumnSupport(scope, requestId);
+      if (!isCurrent()) return;
+    }
     // A failed read must never replace an already displayed collection with an empty one.
     const failed = [];
     if (entries.error) failed.push("企業データ");
@@ -4680,7 +4690,7 @@ async function updateCloudTemplate(template, scope = captureUserScope()) {
 function render() {
   companyArchive.setScope(companyOrderOwner());
   state.archive = collectCompanyArchive(state.entries, companyArchive);
-  state.archiveRefreshPending = false;
+  state.companyRefreshPending = false;
   renderMode();
   if (els.aiImportDialog.open) {
     // The import dialog can open before the first cloud read completes.
@@ -5181,7 +5191,7 @@ function renderCompanyGroups(visibleEntries, groups = window.SHUKATSU_GROUPS.gro
   if (state.companyUsageScores) state.companyUsageGroups = groups;
   const iconsOnly = state.companyViewMode === "icon";
   const visibleIds = iconsOnly ? null : new Set(visibleEntries.map((entry) => entry.id));
-  els.companyList.innerHTML = groups.map((group) => {
+  const renderCard = group => {
     const source = group.entries[0];
     const related = byCompany.get(group.key);
     if (iconsOnly) {
@@ -5220,12 +5230,81 @@ function renderCompanyGroups(visibleEntries, groups = window.SHUKATSU_GROUPS.gro
       </div>
       <div class="company-card-actions">
         ${companyMypageLinks(branches)}
-        <button class="company-pin-button" data-pin-company="${escapeAttribute(source.id)}" type="button" aria-pressed="${group.pinned}" aria-label="${escapeAttribute(source.companyName)}${group.pinned ? "の固定を解除" : "を先頭に固定"}" title="${group.pinned ? "固定を解除" : "先頭に固定"}" ${state.mode === "cloud" && companyPins.isPending(model.key(source) || source.id) ? "disabled" : ""}>
+        <button class="company-pin-button" data-pin-company="${escapeAttribute(source.id)}" type="button" aria-pressed="${group.pinned}" aria-label="${escapeAttribute(source.companyName)}${group.pinned ? "の固定を解除" : "を先頭に固定"}" title="${group.pinned ? "固定を解除" : "先頭に固定"}">
           <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path class="pin-head" d="M8 3h8l-1 7 3 3v2H6v-2l3-3-1-7Z"/><path d="M12 15v7"/></svg>
         </button>
       </div>
     </article>`;
-  }).join("");
+  };
+  updateCompanyCards(els.companyList, groups.map(group => {
+    const source = group.entries[0];
+    const pinPending = !iconsOnly && state.mode === "cloud" && companyPins.isPending(model.key(source) || source.id);
+    return { id: source.id, html: renderCard(group), pinPending };
+  }));
+}
+
+// Keep the longest run of cards that are already in the right relative order.
+// For example, moving the first card to the end should only move one DOM node.
+function stableCompanyCards(rows) {
+  const tails = [];
+  for (const row of rows) {
+    if (row.position === undefined) continue;
+    let lo = 0, hi = tails.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (tails[mid].position < row.position) lo = mid + 1;
+      else hi = mid;
+    }
+    row.previous = tails[lo - 1];
+    tails[lo] = row;
+  }
+  const stable = new Set();
+  for (let row = tails.at(-1); row; row = row.previous) stable.add(row.card);
+  return stable;
+}
+
+function updateCompanyCards(list, rows) {
+  // Compare the original markup, not the live DOM (which may already show a fallback logo).
+  // The weak keys also release filtered cards and their markup on sign-out.
+  const rendered = state.renderedCards ??= new WeakMap();
+  const previous = new Map(Array.from(list.children, (card, position) => [card.dataset.companyId, { card, position }]));
+  const fresh = [];
+  for (const row of rows) {
+    const item = previous.get(row.id);
+    if (item && rendered.get(item.card)?.html === row.html) {
+      row.card = item.card;
+      row.position = item.position;
+      previous.delete(row.id);
+    } else {
+      fresh.push(row);
+    }
+  }
+  if (fresh.length === rows.length) {
+    list.innerHTML = rows.map(row => row.html).join("");
+    rows.forEach((row, index) => { row.card = list.children[index]; });
+  } else {
+    for (const { card } of previous.values()) card.remove();
+    if (fresh.length) {
+      const template = list.ownerDocument.createElement("template");
+      template.innerHTML = fresh.map(row => row.html).join("");
+      fresh.forEach((row, index) => { row.card = template.content.children[index]; });
+    }
+    const stable = stableCompanyCards(rows);
+    let next = null;
+    for (let i = rows.length - 1; i >= 0; i--) {
+      const { card } = rows[i];
+      if (!stable.has(card)) {
+        if (card.parentNode === list && list.moveBefore) list.moveBefore(card, next);
+        else list.insertBefore(card, next);
+      }
+      next = card;
+    }
+  }
+  for (const { card, html, pinPending } of rows) {
+    const old = rendered.get(card);
+    if (Boolean(old?.pinPending) !== pinPending) card.querySelector("[data-pin-company]").disabled = pinPending;
+    if (!old || old.pinPending !== pinPending) rendered.set(card, { html, pinPending });
+  }
 }
 
 function companyIconTooltipMarkup(source) {
@@ -5332,7 +5411,8 @@ async function toggleCompanyPin(id) {
       return;
     }
   }
-  renderCompanyList();
+  // In cloud mode the pin store already notified the list when the write finished.
+  if (state.mode === "local") renderCompanyList();
   [...els.companyList.querySelectorAll("[data-pin-company]")].find(button => button.dataset.pinCompany === id)?.focus({ preventScroll: true });
   showToast(pinned ? "先頭に固定しました。" : "固定を解除しました。");
 }
@@ -5489,6 +5569,8 @@ async function handleCompanyStatusChange(control) {
     pending.delete(id);
     if (isCurrentUserScope(scope)) {
       const restoreFocus = document.activeElement === control || (wasFocused && document.activeElement === document.body);
+      // The select was changed in place. Discard it even if saving failed and the model stayed the same.
+      state.renderedCards?.delete(control.closest("[data-company-card]"));
       render();
       if (restoreFocus) Array.from(els.companyList.querySelectorAll("[data-company-status]"))
         .find((item) => item.dataset.companyStatus === id)?.focus({ preventScroll: true });
@@ -6840,6 +6922,10 @@ function priorityScore(priority) {
 
 function matchesSearchQuery(entry, words = normalizeSearchText(state.searchQuery).split(/\s+/u)) {
   if (!state.searchQuery) return true;
+  // Saves replace the entry object. Reuse its normalized ES answers while the query changes.
+  const cache = state.searchTextByEntry ??= new WeakMap();
+  const cached = cache.get(entry);
+  if (cached !== undefined) return words.every(word => cached.includes(word));
   const target = normalizeSearchText([
     entry.companyName, entry.industry, entry.trackType, entry.status, simpleStatus(entry.status),
     entry.priority, entry.mypageId, entry.officialUrl, entry.logoUrl, entry.mypageUrl,
@@ -6849,6 +6935,7 @@ function matchesSearchQuery(entry, words = normalizeSearchText(state.searchQuery
     ]),
     entry.interviewNotes, entry.memo
   ].join(" "));
+  cache.set(entry, target);
   return words.every(word => target.includes(word));
 }
 

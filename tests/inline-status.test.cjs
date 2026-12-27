@@ -39,6 +39,19 @@ test('カードの進捗変更は対象の選考だけ保存し、ES・メモと
   assert.equal(x.writes.length, 1);
   assert.equal(x.state.pendingStatusChanges.size, 0);
 });
+test('進捗を保存できなかった場合は操作中のカードだけを再描画する', async () => {
+  const x = harness();
+  const card = {}, neighbor = {};
+  const closest = x.control.closest;
+  x.control.closest = selector => selector === '[data-company-card]' ? card : closest(selector);
+  x.state.renderedCards = new WeakMap([[card, {}], [neighbor, {}]]);
+  x.h.saveLocalEntries = () => false;
+  await x.h.handleCompanyStatusChange(x.control);
+  assert.equal(x.state.renderedCards.has(card), false);
+  assert.equal(x.state.renderedCards.has(neighbor), true);
+  assert.equal(x.state.entries[0].status, original.status);
+});
+
 test('未変更・不正な値・端末保存失敗で元の進捗を失わない', async () => {
   for (const status of ['気になる', 'invalid']) {
     const x = harness(); x.control.value = status;

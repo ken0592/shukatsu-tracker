@@ -85,6 +85,7 @@ test("桜うさぎの待機中の動き、まばたき、ジャンプを画素�
 
 test("4画面でテーマ別ポスターを保ち、モーションの停止・再開と古いフレームを処理する", async () => {
   const { actionDuration, companions } = await catalogModule;
+  let rectReads = 0;
   const source = fs.readFileSync(path.join(root, "mascot-motion.js"), "utf8")
     .replace(/^import .*;\r?\n/gmu, "")
     .replace("new URL('./mascot-worker.js', import.meta.url)", "{ href: './mascot-worker.js' }");
@@ -104,6 +105,7 @@ test("4画面でテーマ別ポスターを保ち、モーションの停止・�
         contains(name) { return classes.has(name); }
       },
       querySelector(selector) { return selector === "img" ? image : null; },
+      getBoundingClientRect() { rectReads++; return { x: 0, y: 0, width: 100, height: 100 }; },
       prepend(node) { this.canvas = node; },
       addEventListener(name, handler) { this.listeners[name] = handler; },
       closest(selector) { return selector === ".celebration-overlay" ? (id === "celebration" ? {} : null) : null; }
@@ -150,9 +152,10 @@ test("4画面でテーマ別ポスターを保ち、モーションの停止・�
     addEventListener(name, handler) { documentListeners[name] = handler; }
   };
   let now = 100;
+  const windowListeners = {};
   const window = {
     matchMedia(query) { return query.includes("prefers-reduced-motion") ? reduced : { matches: false }; },
-    addEventListener() {},
+    addEventListener(name, handler) { windowListeners[name] = handler; },
     setTimeout(callback) { const id = ++nextId; scheduled.set(id, callback); return id; },
     clearTimeout(id) { scheduled.delete(id); }
   };
@@ -162,7 +165,7 @@ test("4画面でテーマ別ポスターを保ち、モーションの停止・�
     Uint8ClampedArray,
     ImageData: class { constructor(data, width, height) { Object.assign(this, { data, width, height }); } },
     actionDuration, companions,
-    createBlinkTimeline: () => ({ sample: () => 0 }),
+    createBlinkTimeline: () => ({ sample: () => 0, untilNextBlink: () => 5 }),
     Object, Math, Map, Set, Infinity
   });
   vm.runInContext(source, context, { filename: "mascot-motion.js" });
@@ -193,8 +196,37 @@ test("4画面でテーマ別ポスターを保ち、モーションの停止・�
   document.body.classList.contains = () => false;
   now += 80;
   flushTimer();
-  assert.equal(jobs.size, beforeDrag + 1, "rendering resumes on release");
+  assert.equal(jobs.size, beforeDrag + 1, "the entrance gesture resumes after release");
   worker.reply([...jobs.values()].at(-1).id);
+  hosts[0].listeners["mascot:motion"]({ detail: { action: "signature" } });
+  now += 50;
+  flushTimer();
+  assert.equal(jobs.size, beforeDrag + 2, "a gesture resumes rendering");
+  worker.reply([...jobs.values()].at(-1).id);
+  for (let step = 0; step < 5; step++) {
+    now += 2000;
+    flushTimer();
+    const latest = [...jobs.values()].at(-1);
+    worker.reply(latest.id);
+  }
+  const idleJobs = jobs.size;
+  now += 1000;
+  flushTimer();
+  assert.equal(jobs.size, idleJobs, "idle characters do not continuously render");
+
+  const previousFrame = [...jobs.values()].at(-1);
+  for (let x = 60; x <= 90; x++) {
+    windowListeners.pointermove({ pointerType: "mouse", clientX: x, clientY: 50 });
+  }
+  assert.equal(rectReads, 0, "pointer events do not read layout");
+  now += 50;
+  flushTimer();
+  const gazeFrame = [...jobs.values()].at(-1);
+  assert.equal(rectReads, 1, "the latest pointer position is measured once per tick");
+  assert.ok(gazeFrame.lookX > 0);
+  assert.ok(gazeFrame.time - previousFrame.time <= .08000001, "model time does not jump after idle");
+  worker.reply(gazeFrame.id);
+  windowListeners.blur();
 
   reduced.matches = true;
   reduced.listeners.change();

@@ -12,6 +12,7 @@ const blinkTimeline = createBlinkTimeline();
 let worker;
 let pending;
 let timer = 0;
+let timerDue = 0;
 let frameId = 0;
 let time = 0;
 let lastTick = null;
@@ -21,7 +22,14 @@ let action = 'idle';
 let actionStarted = 0;
 let generation = 0;
 let lastSent = -Infinity;
+let modelTime = 0;
+let lastModelTime = 0;
 let workerFailed = false;
+let needsFrame = true;
+let lastBlink = 0;
+let lastLookX = 0;
+let lastLookY = 0;
+let blinking = false;
 
 const still = () => reduced.matches || document.hidden || root.dataset.motion === 'off';
 const outfitKey = () => outfits.has(root.dataset.outfit) ? root.dataset.outfit : 'winter';
@@ -79,6 +87,7 @@ function refreshOutfit() {
   updateCompanion(key);
   if (changed) {
     generation++;
+    needsFrame = true;
     lastSent = -Infinity;
     if (preview?.open) play('signature');
     else if (!still()) play('dress');
@@ -88,9 +97,14 @@ function refreshOutfit() {
 
 function play(name) {
   if (!Object.hasOwn(actionDuration, name) || still()) return;
+  // A gesture can start between idle wake-ups. Anchor it to the event time.
+  const now = performance.now();
+  if (lastTick !== null) time += Math.min(2, Math.max(0, (now - lastTick) / 1000));
+  lastTick = now;
   action = name;
   actionStarted = time;
   generation++;
+  needsFrame = true;
   for (const player of players.values()) player.host.dataset.motionGesture = action;
   sync();
 }
@@ -136,7 +150,7 @@ function pickPlayer() {
   return available[0];
 }
 
-function queueFrame(now) {
+function queueFrame(now, blink) {
   if (pending || workerFailed || still() || now - lastSent < 40) return;
   const player = pickPlayer();
   if (!player) return;
@@ -148,6 +162,7 @@ function queueFrame(now) {
   }
   const id = ++frameId;
   const age = Math.max(0, time - actionStarted);
+  const nextModelTime = modelTime + Math.min(.08, Math.max(0, time - lastModelTime));
   pending = { id, key: player.key, generation, size: frameSize(player) };
   lastSent = now;
   try {
@@ -156,14 +171,20 @@ function queueFrame(now) {
       id,
       key: pending.key,
       size: pending.size,
-      time,
+      time: nextModelTime,
       action,
       age,
-      blink: blinkTimeline.sample(time),
+      blink,
       lookX,
       lookY,
       still: false
     });
+    needsFrame = false;
+    modelTime = nextModelTime;
+    lastModelTime = time;
+    lastBlink = blink;
+    lastLookX = lookX;
+    lastLookY = lookY;
   } catch {
     failWorker();
   }
@@ -202,9 +223,25 @@ function receiveFrame(event) {
   if (!still() && pickPlayer()) schedule();
 }
 
+function gazeMoving() {
+  return Math.abs(lookX - (pointer?.x || 0)) > .008
+    || Math.abs(lookY - (pointer?.y || 0)) > .008;
+}
+
 function schedule() {
-  if (timer || workerFailed || still() || !pickPlayer()) return;
-  const delay = Math.max(12, 42 - (performance.now() - lastSent));
+  if (workerFailed || still() || !pickPlayer()) return;
+  const now = performance.now();
+  const dragging = document.body?.classList.contains('arrange-dragging');
+  const moving = needsFrame || action !== 'idle' || blinking || lastBlink > 0 || pointerDirty || gazeMoving();
+  // Wake for the next blink while idle. The worker stays completely idle
+  // between visual changes, even when a mascot remains on screen.
+  const delay = dragging ? 100 : moving
+    ? Math.max(12, 42 - (now - lastSent))
+    : Math.max(12, Math.min(1000, blinkTimeline.untilNextBlink(time) * 1000));
+  const due = now + delay;
+  if (timer && timerDue <= due) return;
+  if (timer) window.clearTimeout(timer);
+  timerDue = due;
   timer = window.setTimeout(tick, delay);
 }
 
@@ -222,20 +259,43 @@ function tick() {
     return;
   }
   const now = performance.now();
-  const delta = lastTick === null ? 0 : Math.min(.08, Math.max(0, (now - lastTick) / 1000));
+  const delta = lastTick === null ? 0 : Math.min(2, Math.max(0, (now - lastTick) / 1000));
   lastTick = now;
   time += delta;
   if (action !== 'idle' && time - actionStarted >= (actionDuration[action] || 0)) {
     action = 'idle';
     generation++;
+    needsFrame = true;
     for (const player of players.values()) player.host.dataset.motionGesture = action;
   }
-  const smoothing = 1 - Math.exp(-delta * 7);
+  const smoothing = 1 - Math.exp(-Math.min(delta, .08) * 7);
+  if (pointerDirty) {
+    pointerDirty = false;
+    if (pointerPosition && players.get(pointerPosition.host)?.running
+        && !pointerPosition.host.classList.contains('is-dragging')) {
+      const { host, x, y } = pointerPosition;
+      const rect = host.getBoundingClientRect();
+      const clamp = value => Math.max(-1, Math.min(1, value));
+      pointer = {
+        x: clamp((x - rect.x - rect.width / 2) / Math.max(1, rect.width / 2)),
+        y: clamp((y - rect.y - rect.height / 2) / Math.max(1, rect.height / 2))
+      };
+    }
+  }
   const desiredX = pointer?.x || 0;
   const desiredY = pointer?.y || 0;
   lookX += (desiredX - lookX) * smoothing;
   lookY += (desiredY - lookY) * smoothing;
-  queueFrame(now);
+  if (!gazeMoving()) {
+    lookX = desiredX;
+    lookY = desiredY;
+  }
+  const blink = blinkTimeline.sample(time);
+  blinking = blinkTimeline.untilNextBlink(time) === 0;
+  const gazeChanged = Math.abs(lookX - lastLookX) > .008 || Math.abs(lookY - lastLookY) > .008;
+  if (needsFrame || action !== 'idle' || blinking || lastBlink > 0 || gazeChanged) {
+    queueFrame(now, blink);
+  }
   schedule();
 }
 
@@ -245,7 +305,9 @@ function sync() {
   let active = false;
   for (const player of players.values()) {
     const visible = player.visible && (!preview?.open || preview.contains(player.host));
+    const wasRunning = player.running;
     player.running = !paused && visible && !workerFailed;
+    if (player.running && !wasRunning) needsFrame = true;
     player.host.dataset.motionPlayback = player.running ? 'running' : 'paused';
     if (paused) fallbackFor(player);
     if (player.running) active = true;
@@ -254,6 +316,7 @@ function sync() {
     if (timer) window.clearTimeout(timer);
     timer = 0;
     lastTick = null;
+    needsFrame = true;
     generation++;
   } else if (active) {
     schedule();
@@ -261,6 +324,8 @@ function sync() {
 }
 
 let pointer = null;
+let pointerPosition = null;
+let pointerDirty = false;
 for (const host of document.querySelectorAll('[data-mascot-motion]')) {
   makePlayer(host);
 }
@@ -285,14 +350,16 @@ window.addEventListener('pointermove', event => {
   const host = preview?.open ? preview.querySelector('[data-mascot-motion]') : document.getElementById('mascot');
   const player = players.get(host);
   if (!player?.running || host.classList.contains('is-dragging')) return;
-  const rect = host.getBoundingClientRect();
-  const clamp = value => Math.max(-1, Math.min(1, value));
-  pointer = {
-    x: clamp((event.clientX - rect.x - rect.width / 2) / Math.max(1, rect.width / 2)),
-    y: clamp((event.clientY - rect.y - rect.height / 2) / Math.max(1, rect.height / 2))
-  };
+  pointerPosition = { host, x: event.clientX, y: event.clientY };
+  pointerDirty = true;
+  schedule();
 }, { passive: true });
-window.addEventListener('blur', () => { pointer = null; });
+window.addEventListener('blur', () => {
+  pointer = null;
+  pointerPosition = null;
+  pointerDirty = false;
+  schedule();
+});
 window.addEventListener('pagehide', event => {
   if (event.persisted) return;
   if (timer) window.clearTimeout(timer);

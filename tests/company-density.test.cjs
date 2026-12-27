@@ -118,6 +118,63 @@ test("保存されたアイコン表示を起動時に復元し、未知の値�
   }
 });
 
+test("一覧の再描画は表示内容が変わったカードだけを作り直し、ピン同期中も画像を保持する", () => {
+  const state = {};
+  const context = { state };
+  vm.runInNewContext(functionSource("stableCompanyCards") + "\n" + functionSource("updateCompanyCards"), context);
+  let created = 0, moves = 0;
+  function parse(html, parentNode) {
+    return Array.from(html.matchAll(/<article id="(\w+)">.*?<\/article>/g), ([, id]) => {
+      created++;
+      return {
+        dataset: { companyId: id }, parentNode, pin: { disabled: false },
+        querySelector(selector) { assert.equal(selector, "[data-pin-company]"); return this.pin; },
+        remove() { list.children.splice(list.children.indexOf(this), 1); }
+      };
+    });
+  }
+  const list = {
+    children: [],
+    set innerHTML(value) { this.children = parse(value, this); },
+    ownerDocument: {
+      createElement(tag) {
+        assert.equal(tag, "template");
+        return { content: {}, set innerHTML(value) { this.content.children = parse(value, this.content); } };
+      }
+    },
+    insertBefore(card, before) {
+      if (card.parentNode === this) { moves++; card.remove(); }
+      card.parentNode = this;
+      this.children.splice(before ? this.children.indexOf(before) : this.children.length, 0, card);
+    }
+  };
+  const draw = (ids, pending = false) => context.updateCompanyCards(list, ids.map(([id, status]) => ({
+    id, html: `<article id="${id}">${status || ""}</article>`, pinPending: pending
+  })));
+  draw(["a", "b", "c"], true);
+  const [a, b, c] = list.children;
+  assert.ok(a.pin.disabled);
+  draw(["b", "c", "a"]);
+  assert.equal(moves, 1, "先頭を末尾に送るときにほかのカードを動かさない");
+  assert.deepEqual(list.children, [b, c, a]);
+  draw(["c", "b", "a"]);
+  assert.equal(created, 3);
+  assert.equal(c.pin.disabled, false);
+  assert.deepEqual(list.children, [c, b, a]);
+  draw(["c", "b採", "a"]);
+  assert.equal(created, 4);
+  assert.notEqual(list.children[1], b);
+  assert.equal(list.children[0], c);
+  assert.equal(list.children[2], a);
+  draw(["a"]);
+  assert.equal(list.children.length, 1);
+  assert.equal(list.children[0], a);
+  draw(["c", "a", "d"]);
+  assert.equal(created, 6);
+  assert.deepEqual(list.children.map(card => card.dataset.companyId), ["c", "a", "d"]);
+  assert.equal(list.children[1], a);
+});
+
 test("アイコン表示は企業ごとの詳細ボタンだけを生成し、選考の描画処理を省く", () => {
   const entries = [
     { id: "a", companyName: "A", group: "A" },
@@ -132,6 +189,7 @@ test("アイコン表示は企業ごとの詳細ボタンだけを生成し、�
   const context = {
     state: { entries, companyViewMode: "icon", companySort: "name" },
     els: { companyList: {} },
+    updateCompanyCards(list, rows) { list.innerHTML = rows.map(row => row.html).join(""); },
     window: { SHUKATSU_GROUPS: {
       group, branches: trackCall("branches"), availableTracks: trackCall("available"),
       restorableBranches: trackCall("restorable"), resultSummary: trackCall("result")

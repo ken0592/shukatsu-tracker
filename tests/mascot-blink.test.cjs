@@ -83,3 +83,17 @@ test('reset suppresses an immediate blink after visibility resumes', async () =>
   assert.equal(timeline.sample(505.49), 0);
   assert.ok(timeline.sample(505.51) > 0);
 });
+
+test('idle wake timing follows primary and double blinks', async () => {
+  const { createBlinkTimeline } = await loadBlinkModule();
+  const timeline = createBlinkTimeline(sequence([0, 0, 0.5, 0.5]));
+  assert.equal(timeline.untilNextBlink(0), 4);
+  timeline.sample(4.03);
+  assert.equal(timeline.untilNextBlink(4.03), 0);
+  timeline.sample(4.3);
+  assert.ok(Math.abs(timeline.untilNextBlink(4.3) - .245) < 1e-8);
+  timeline.sample(4.56);
+  assert.equal(timeline.untilNextBlink(4.56), 0);
+  timeline.sample(4.8);
+  assert.ok(timeline.untilNextBlink(4.8) > 4);
+});

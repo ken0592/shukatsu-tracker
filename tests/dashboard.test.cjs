@@ -141,9 +141,18 @@ test("NFKC、大文字小文字、複数語検索で会社名とES本文を探�
     esItems: [{ question: "志望理由", variants: [{ label: "提出版", answer: "データ分析で社会を支える" }] }]
   });
   h.state.searchQuery = "abc 志望理由 社会";
+  let processed = 0;
+  const normalize = h.normalizeSearchText;
+  h.normalizeSearchText = value => {
+    if (value.includes("提出版")) processed++;
+    return normalize(value);
+  };
   assert.equal(h.matchesSearchQuery(candidate), true);
   h.state.searchQuery = "abc 志望理由 海外";
   assert.equal(h.matchesSearchQuery(candidate), false);
+  assert.equal(processed, 1, "入力のたびに同じES本文を処理しない");
+  assert.equal(h.matchesSearchQuery({ ...candidate, memo: "海外" }), true);
+  assert.equal(processed, 2, "編集後の選考は再度検索対象にする");
 });
 
 test("締切順は未来の昇順、過去の降順、締切なしの順に並ぶ", () => {

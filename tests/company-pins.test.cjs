@@ -117,6 +117,47 @@ test('pending key blocks repeated toggles and concurrent refreshes', async () =>
   assert.equal(writing.isPending('a社'), false);
 });
 
+test('a loaded toggle notifies once when pending and once with the confirmed value', async () => {
+  const cloud = makeCloud(), gate = deferred(), changes = [];
+  const pins = store({ ...cloud, write: async row => {
+    await gate.promise;
+    return cloud.write(row);
+  } }, memoryStorage(), { onChange: snapshot => {
+    changes.push({ pending: [...snapshot.pending], pinned: pins.isPinned('a社'), busy: pins.isPending('a社') });
+  } });
+  pins.setScope('u1', 1);
+  await pins.refresh([]);
+  changes.length = 0;
+  const result = pins.toggle('a社');
+  assert.deepEqual(changes, [{ pending: ['a社'], pinned: false, busy: true }]);
+  gate.resolve();
+  assert.equal(await result, true);
+  assert.deepEqual(changes, [
+    { pending: ['a社'], pinned: false, busy: true },
+    { pending: [], pinned: true, busy: false }
+  ]);
+});
+
+test('a failed toggle clears pending once and preserves the confirmed pin', async () => {
+  const cloud = makeCloud(), gate = deferred(), changes = [], errors = [];
+  const pins = store({ ...cloud, write: async () => {
+    await gate.promise;
+    throw Error('offline');
+  } }, memoryStorage(), {
+    onChange: snapshot => changes.push([...snapshot.pending]),
+    onError: error => errors.push(error.message)
+  });
+  pins.setScope('u1', 1);
+  await pins.refresh([]);
+  changes.length = 0;
+  const result = pins.toggle('a社');
+  gate.resolve();
+  assert.equal(await result, false);
+  assert.deepEqual(changes, [['a社'], []]);
+  assert.equal(pins.isPinned('a社'), false);
+  assert.deepEqual(errors, ['offline']);
+});
+
 test('a background read started before a toggle is discarded even before its write finishes', async () => {
   const cloud = makeCloud(), snapshot = deferred(), writeGate = deferred();
   let calls = 0;

@@ -430,6 +430,35 @@ test("scrolling updates cached bounds and an interrupted frame never moves a car
   assert.equal(h.frames.size, 0);
 });
 
+test("long drags render only nearby slots and reuse bounds while scrolling", () => {
+  const h = fixture(120, 0, true);
+  let boundsReads = 0;
+  h.window.innerHeight = 500;
+  h.bar.getBoundingClientRect = () => ({ top: 460 });
+  h.list.getBoundingClientRect = () => {
+    boundsReads++;
+    const top = 100 - h.window.scrollY;
+    return { left: 0, right: 700, top, bottom: top + 13200 };
+  };
+  const picked = h.cards[0].titleButton;
+  h.touch("touchstart", picked, 150, 95);
+  h.window.fireTimer(420);
+  h.touch("touchmove", picked, 470, 315);
+  h.window.advance();
+  h.window.scrollY += 11000;
+  h.window.fire("scroll");
+  h.window.advance();
+  assert.equal(boundsReads, 1, "document scrolling needs no new grid measurement");
+  assert.equal(h.cards[45].card.style.translate, undefined, "offscreen slots are not painted");
+  assert.equal(h.cards[45].card.style.willChange, undefined);
+  assert.ok(h.cards[100].card.style.translate, "newly visible slots show the insertion");
+  h.touch("touchend", picked, 470, 315);
+  h.window.advance(80);
+  assert.equal(h.saved.length, 1);
+  assert.equal(h.saved[0][103], "id-0");
+  assert.ok(h.list.children.every(card => !card.style.translate && !card.style.scale && !card.style.willChange));
+});
+
 test("reversing a drag or cancelling a preview leaves no partial order", () => {
   for (const stop of ["back", "touchcancel", "blur", "resize", "escape"]) {
     const h = fixture(5, 0, true);

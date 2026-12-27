@@ -23,6 +23,7 @@ function harness(mode = 'local') {
     window: { SHUKATSU_GROUPS: model },
     localStorage: { getItem: key => items.get(key) ?? null, setItem: (key, value) => items.set(key, value), removeItem: key => items.delete(key) },
     els: { companyList: { innerHTML: '', querySelectorAll: () => [] }, detailInfoSummary: { innerHTML: '' } },
+    updateCompanyCards(list, rows) { list.innerHTML = rows.map(row => row.html).join(''); },
     isTrashed: entry => Boolean(entry.deletedAt),
     companyIconMarkup: () => '', trackTag: track => track, companyStatusPicker: () => '', showToast: text => notices.push(text),
     companyPins: { isPending: () => false },

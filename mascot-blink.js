@@ -81,5 +81,13 @@ export function createBlinkTimeline(random = Math.random) {
     return blinkAmountAt(now - activeStart);
   };
 
-  return { sample, reset };
+  // Call after sample() to find when another visual update is needed.
+  const untilNextBlink = timeSeconds => {
+    const now = Number.isFinite(timeSeconds) ? timeSeconds : 0;
+    if (now >= activeStart && now < activeEnd) return 0;
+    const next = doubleBlinkStart ?? nextPrimaryStart;
+    return Math.max(0, next - now);
+  };
+
+  return { sample, reset, untilNextBlink };
 }
