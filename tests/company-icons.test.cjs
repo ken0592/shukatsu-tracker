@@ -155,6 +155,26 @@ test("片方の言語の検索が失敗した場合は手動候補だけを返�
   } finally { global.fetch = original; }
 });
 
+test("同じ別名検索でも、入力した元の社名が裏付けられるかは毎回独立に照合する", async (t) => {
+  const company = entity("Q787", "東雲工業", "https://shinonome.example");
+  company.aliases.ja = [{ value: "東雲工" }];
+  company.claims.P154 = [{ mainsnak: { datavalue: { value: "Shinonome.svg" } } }];
+  const calls = [];
+  t.mock.method(global, "fetch", async (url) => {
+    const p = new URL(url).searchParams;
+    calls.push(p);
+    return Response.json(p.get("action") === "wbsearchentities" ? { search: [{ id: "Q787" }] } : { entities: { Q787: company } });
+  });
+  for (const [original, id] of [["東雲工", "Q787"], ["全く別の企業", ""]]) {
+    const response = responseObject();
+    await handler({ method: "POST", headers: { "content-type": "application/json" }, body: { name: "東雲工業", original } }, response);
+    assert.equal(response.body.automaticId, "Q787");
+    assert.equal(response.body.originalId, id);
+  }
+  assert.equal(calls.length, 2);
+  assert.ok(calls.every((parameters) => !parameters.has("original")));
+});
+
 test("英語名は日本語と英語の検索結果を合わせ、詳細をまとめて取得する", async () => {
   const original = global.fetch, calls = [];
   global.fetch = async (url) => {
@@ -175,7 +195,7 @@ test("英語名は日本語と英語の検索結果を合わせ、詳細をま�
   } finally { global.fetch = original; }
 });
 
-function pickerHarness(candidates = [{ id: "Q1", name: "サンプル", website: "https://sample.example/", description: "企業", logos: ["Sample logo.svg"] }], automaticId = "Q1") {
+function pickerHarness(candidates = [{ id: "Q1", name: "サンプル", website: "https://sample.example/", description: "企業", logos: ["Sample logo.svg"] }], automaticId = "Q1", ai = {}) {
   class Element {
     constructor(tag) { this.tag = tag; this.children = []; this.handlers = {}; this.value = ""; this.attrs = {}; this.naturalWidth = 0; this.naturalHeight = 0; }
     addEventListener(name, fn) { this.handlers[name] = fn; }
@@ -189,12 +209,17 @@ function pickerHarness(candidates = [{ id: "Q1", name: "サンプル", website: 
   fields.companyName.value = "株式会社サンプル";
   fields.mypageUrl.value = "https://recruit.sample.example/login?id=SECRET";
   const panel = new Element("panel"), button = new Element("button"), queryInput = new Element("input"), summary = new Element("summary"), timers = [], bodies = [];
-  const context = vm.createContext({ URL, AbortController, document: { createElement: (tag) => new Element(tag) },
+  const aiPanel = new Element("div");
+  const context = vm.createContext({ URL, AbortController, SHUKATSU_ICON_AI_VALIDATION: require("../icon-ai-validation.js"), document: { createElement: (tag) => new Element(tag) },
     setTimeout: (fn, delay) => { const timer = { fn, delay }; timers.push(timer); return timer; }, clearTimeout: (timer) => { if (timer) timer.cancelled = true; },
-    fetch: async (_url, options) => { bodies.push(JSON.parse(options.body)); return Response.json({ candidates, automaticId }); }
+    fetch: async (_url, options) => {
+      const body = JSON.parse(options.body);
+      bodies.push(body);
+      return Response.json(body.original && ai.response ? ai.response : { candidates, automaticId });
+    }
   });
   vm.runInContext(fs.readFileSync(path.join(__dirname, "../company-icons.js"), "utf8"), context);
-  const picker = context.SHUKATSU_ICONS.createPicker({ form: { elements: fields }, panel, button, queryInput, summary });
+  const picker = context.SHUKATSU_ICONS.createPicker({ form: { elements: fields }, panel, button, queryInput, summary, aiPanel, getSuggestAliases: () => ai.suggest });
   const flush = () => new Promise((resolve) => setImmediate(resolve));
   const run = async () => { picker.schedule(); await timers.findLast((timer) => timer.delay === 800 && !timer.cancelled)?.fn(); await flush(); };
   const walk = (node) => [node, ...node.children.flatMap(walk)];
@@ -202,8 +227,87 @@ function pickerHarness(candidates = [{ id: "Q1", name: "サンプル", website: 
   const images = () => options().map((option) => option.children[0]);
   const load = async (image, width, height = width) => { image.naturalWidth = width; image.naturalHeight = height; image.onload?.(); await flush(); };
   const fail = async (image) => { image.onerror?.(); await flush(); };
-  return { fields, panel, button, queryInput, summary, picker, run, options, images, load, fail, bodies, flush };
+  const aiButtons = () => aiPanel.children.filter((item) => item.tag === "button" && !item.hidden);
+  return { fields, panel, button, queryInput, summary, picker, run, options, images, load, fail, bodies, flush, aiPanel, aiButtons };
 }
+
+test("通常の候補画像が読めるときはQwenを呼ばず、候補なしのときだけ操作で再検索する", async () => {
+  const calls = [];
+  const ai = {
+    suggest: async (names) => {
+      calls.push([...names]);
+      return { suggestions: [{ index: 0, aliases: ["別名商事"], domain: "" }], remainingToday: 29 };
+    },
+    response: { candidates: [{ id: "Q2", name: "別名商事", website: "https://sample.example/", exact: true }], automaticId: "Q2" }
+  };
+  const found = pickerHarness(undefined, "Q1", ai);
+  await found.run();
+  for (const image of found.images()) await found.load(image, 64);
+  assert.equal(found.aiPanel.hidden, true);
+  const h = pickerHarness([], "", ai);
+  h.fields.companyName.value = "株式会社サンプル【本選考】";
+  await h.run();
+  assert.equal(calls.length, 0);
+  assert.equal(h.summary.textContent, "Qwenで再検索可");
+  const [retry] = h.aiButtons();
+  assert.equal(retry.textContent, "Qwenで再検索");
+  await retry.handlers.click();
+  assert.deepEqual(calls, [["サンプル"]]);
+  assert.equal(h.bodies.at(-1).name, "別名商事");
+  assert.equal(h.bodies.at(-1).original, "サンプル");
+  assert.ok(!JSON.stringify(h.bodies).includes("SECRET"));
+  assert.match(h.aiPanel.children[0].textContent, /残り29回/u);
+  await h.load(h.images()[0], 128);
+  assert.equal(h.fields.logoUrl.value, "");
+  h.options()[0].handlers.click();
+  assert.equal(h.fields.logoUrl.value, "https://sample.example/favicon.svg");
+  assert.equal(h.fields.companyName.value, "株式会社サンプル【本選考】");
+});
+
+test("画像取得が全滅した場合の未確認ドメインは確認ボタンを押すまで読み込まない", async () => {
+  const h = pickerHarness([{ id: "Q1", name: "検証", website: "https://example.example/" }], "Q1", {
+    suggest: async () => ({ suggestions: [{ index: 0, aliases: [], domain: "new-corp.co.jp" }] })
+  });
+  await h.run();
+  const [broken] = h.images();
+  for (let i = 0; i < 5; i++) await h.fail(broken);
+  await h.aiButtons()[0].handlers.click();
+  assert.match(h.aiPanel.children[0].textContent, /new-corp\.co\.jp/u);
+  assert.ok(!h.images().some((img) => img.src?.includes("new-corp")));
+  const [check] = h.aiButtons();
+  assert.match(check.textContent, /ドメイン/u);
+  check.handlers.click();
+  assert.equal(h.images()[0].src, "https://new-corp.co.jp/favicon.svg");
+  await h.load(h.images()[0], 128);
+  assert.equal(h.fields.logoUrl.value, "");
+});
+
+test("ユーザーが編集した場合はQwenの古い回答を無視し、停止・未ログイン・利用枠切れにも対応する", async () => {
+  const guest = pickerHarness([], "");
+  await guest.run();
+  assert.equal(guest.aiButtons().length, 0);
+  assert.match(guest.aiPanel.children[0].textContent, /ログイン/u);
+  const exhausted = pickerHarness([], "", { suggest: async () => { throw Object.assign(Error("本日の上限です"), { status: 429 }); } });
+  await exhausted.run();
+  await exhausted.aiButtons()[0].handlers.click();
+  assert.equal(exhausted.aiButtons()[0].disabled, true);
+  assert.match(exhausted.aiPanel.children[0].textContent, /上限/u);
+  let finish, signal;
+  const h = pickerHarness([], "", { suggest: async (_, s) => {
+    signal = s;
+    return new Promise((resolve) => { finish = resolve; });
+  } });
+  await h.run();
+  const work = h.aiButtons()[0].handlers.click();
+  h.fields.logoUrl.value = "https://manual.example/icon.png";
+  h.fields.logoUrl.handlers.input();
+  assert.equal(signal.aborted, true);
+  finish({ suggestions: [{ index: 0, aliases: ["別会社"], domain: "" }] });
+  await work;
+  assert.equal(h.bodies.length, 1);
+  assert.equal(h.fields.logoUrl.value, "https://manual.example/icon.png");
+  assert.equal(h.aiPanel.hidden, true);
+});
 
 test("読み込めた画像から解像度を比較し、URLの秘密部分を送らない", async () => {
   const h = pickerHarness(); await h.run();

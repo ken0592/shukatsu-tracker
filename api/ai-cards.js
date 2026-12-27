@@ -51,15 +51,15 @@ module.exports = async function handler(request, response) {
   const payload = readPayload(request.body);
   if (!payload) return response.status(400).json({ error: "JSON形式の送信内容を確認してください。" });
   const task = payload.task || (typeof payload.memo === "string" ? "cards" : "");
-  if (!["cards", "image"].includes(task)) {
+  if (!["cards", "image", "icon-aliases"].includes(task)) {
     return response.status(400).json({ error: "AIの処理種類を確認してください。" });
   }
   let protectedInput;
   let base;
-  if (task === "image") {
+  if (task === "image" || task === "icon-aliases") {
     try {
       const result = tasks.prepareExtra(task, payload);
-      protectedInput = { total: result.total };
+      protectedInput = { total: result.total, names: result.names };
       base = result.request;
     } catch (error) {
       return response.status(400).json({ error: String(error?.message || "送信内容を確認してください。") });
@@ -125,7 +125,7 @@ module.exports = async function handler(request, response) {
       : "AIの応答に失敗しました。少し待ってから、内容を短くしてお試しください。" };
   } else {
     try {
-      result = tasks.parseResult(task, provider.payload, protectedInput?.text || "");
+      result = tasks.parseResult(task, provider.payload, protectedInput?.text || "", protectedInput?.names || []);
     } catch (error) {
       failure = {status: 422, message: error.message};
     }

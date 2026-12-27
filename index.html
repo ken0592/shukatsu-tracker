@@ -81,6 +81,10 @@
             <button class="secondary-button" id="resetMascotButton" type="button" hidden>マスコットを元の位置に戻す</button>
             <input id="importBackupInput" type="file" accept="application/json,.json" hidden />
             <div class="bulk-icon-controls" id="bulkIconControls" hidden>
+              <label id="bulkIconAiOption" class="bulk-icon-ai" hidden>
+                <input id="bulkIconAi" type="checkbox" autocomplete="off" />
+                <span>見つからない企業はQwenでも探す<small>企業名だけをCloudflareに送信。最大10社ごとにAI利用枠を1回使います。</small></span>
+              </label>
               <button class="secondary-button small-button" id="bulkIconButton" type="button" aria-describedby="bulkIconStatus">未設定アイコンを一括設定</button>
               <button class="secondary-button small-button" id="cancelBulkIconButton" type="button" hidden>途中で止める</button>
               <p id="bulkIconStatus" role="status" aria-live="polite"></p>
@@ -418,7 +422,7 @@
 
         <div data-ai-controls></div>
         <div class="ai-connection-row">
-          <strong>文章・画像はログイン後、合計1日30回まで</strong>
+          <strong>ログイン後、文章・画像の整理とQwenでのアイコン再検索を合わせて1日30回まで</strong>
           <span class="ai-connection-status" id="aiConnectionStatus" role="status">送信前</span>
         </div>
 
@@ -543,6 +547,7 @@
             </div>
             <p class="field-hint">空欄なら登録する企業名で検索します。画像は候補サイトやWikimedia Commonsから取得します。マイページのID・パスワード・クエリは送りません。</p>
             <div id="companyIconCandidates" role="status" aria-live="polite"></div>
+            <div id="companyIconAi" class="company-icon-ai" aria-live="polite" hidden></div>
           </div>
           <label>
             企業アイコン画像URL（任意）
@@ -761,6 +766,7 @@
     <script src="./ai.js"></script>
     <script src="./career-ai.js"></script>
     <script src="./ai-image.js"></script>
+    <script src="./icon-ai-validation.js"></script>
     <script src="./company-icons.js"></script>
     <script src="./company-groups.js"></script>
     <script src="./company-pins.js"></script>

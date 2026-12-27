@@ -225,9 +225,9 @@
     return choices;
   }
 
-  async function searchByName(name, hint, tenant, signal) {
+  async function searchByName(name, hint, tenant, signal, original) {
     const response = await fetch("/api/company-icons", { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name, hint, tenant }), signal });
+      body: JSON.stringify({ name, hint, tenant, original }), signal });
     if (!response.ok) {
       const error = new Error(response.status === 429 ? "検索が混み合っています。少し待って再度お試しください。" : "企業名で検索できませんでした。公式サイトURLを入力してお試しください。");
       error.stopBatch = response.status === 429;
@@ -236,6 +236,52 @@
     const result = await response.json();
     if (!Array.isArray(result?.candidates)) throw new Error("検索結果を取得できませんでした。");
     return result;
+  }
+
+  function aiValidation() {
+    return global.SHUKATSU_ICON_AI_VALIDATION || (typeof module !== "undefined" ? require("./icon-ai-validation.js") : null);
+  }
+
+  function aiName(value) {
+    if (typeof value !== "string" || /[\u0000-\u001f\u007f]/u.test(value) || Array.from(value).length > 120) return "";
+    const name = aiValidation()?.companyName(searchName(value));
+    return name && companyKey(name).length >= 2 ? name : "";
+  }
+
+  // Qwen suggests words, never image URLs. Only the normal lookup can establish
+  // an identity for bulk saving. Uncorroborated domains require a separate click.
+  async function lookupSuggestions(entry, suggestion, signal) {
+    const original = aiName(entry.companyName);
+    const hint = domainHint(entry.officialUrl) || domainHint(entry.mypageUrl);
+    const tenant = recruitingTenant(entry.mypageUrl);
+    const domain = aiValidation().corporateDomain(suggestion?.domain);
+    const aliases = [...new Set((Array.isArray(suggestion?.aliases) ? suggestion.aliases : [])
+      .map(aiName).filter((name) => name && name.toLowerCase() !== original.toLowerCase()))].slice(0, 2);
+    const candidates = new Map(), confirmed = new Set();
+    let failure;
+    for (const alias of aliases) {
+      signal.throwIfAborted();
+      let result;
+      try { result = await searchByName(alias, hint, tenant, signal, original); }
+      catch (error) {
+        signal.throwIfAborted();
+        if (error.stopBatch) throw error;
+        failure = error;
+        continue;
+      }
+      for (const item of result.candidates) {
+        if (!item.exact && !item.domainMatch) continue;
+        candidates.set(item.id, item);
+        if (item.id !== result.automaticId || !item.exact) continue;
+        const knownSite = hint ? matchesDomain(item.website, hint)
+          : tenant && domainHint(item.website).split(".").includes(tenant);
+        if (knownSite || (!hint && !tenant && item.id === result.originalId)) confirmed.add(item.id);
+      }
+    }
+    const sites = [...candidates.values()].sort((a, b) => Number(matchesDomain(b.website, domain)) - Number(matchesDomain(a.website, domain)));
+    const unverified = domain && domainHint("https://" + domain) && !sites.some((item) => matchesDomain(item.website, domain)) ? domain : "";
+    if (!sites.length && !unverified && failure) throw failure;
+    return { candidates: sites, aliases, unverified, automaticId: !failure && confirmed.size === 1 ? [...confirmed][0] : "" };
   }
 
   async function lookupCandidates(entry, signal, manual = false) {
@@ -325,7 +371,7 @@
     return imageChoices(match, false).length ? match : null;
   }
 
-  async function findAutomaticIcon(entry, { signal }) {
+  async function findAutomaticIcon(entry, { signal, suggestion, onAmbiguous }) {
     if (companyKey(entry.companyName).length < 2 || Array.from(entry.companyName).length > 120) return "";
     const controller = new AbortController();
     const abort = () => controller.abort();
@@ -333,7 +379,10 @@
     if (signal.aborted) abort();
     const timer = setTimeout(abort, 30000);
     try {
-      const result = await lookupCandidates(entry, controller.signal);
+      const result = suggestion
+        ? await lookupSuggestions(entry, suggestion, controller.signal)
+        : await lookupCandidates(entry, controller.signal);
+      if (!result.automaticId && result.candidates.filter((item) => item.exact).length > 1) onAmbiguous?.();
       const candidate = result.candidates.find((item) => item.id === result.automaticId);
       const images = await Promise.all(imageChoices(candidate).map(({ sources }) => loadIcon(new Image(), sources, controller.signal)));
       controller.signal.throwIfAborted();
@@ -352,10 +401,14 @@
   function needsIcon(entry) { return Boolean(entry && !entry.deletedAt && !String(entry.logoUrl || "").trim()); }
   function iconSearchKey(entry) { return JSON.stringify([entry.companyName, entry.officialUrl || "", entry.mypageUrl || ""]); }
 
-  async function fillMissingIcons({ entries, getEntry, save, signal, onProgress = () => {}, findIcon = findAutomaticIcon }) {
+  async function fillMissingIcons({ entries, getEntry, save, signal, onProgress = () => {}, findIcon = findAutomaticIcon, suggestAliases }) {
     const targets = entries.filter(needsIcon).map((entry) => ({ id: entry.id, key: iconSearchKey(entry) }));
     const progress = { total: targets.length, completed: 0, saved: 0, missing: 0, skipped: 0, failed: 0, currentName: "", stopped: false, reason: "" };
-    const cache = new Map();
+    const cache = new Map(), retry = [], ambiguous = new Set();
+    function unchanged(target) {
+      const entry = getEntry(target.id);
+      return needsIcon(entry) && iconSearchKey(entry) === target.key ? entry : null;
+    }
     for (const target of targets) {
       if (signal.aborted) break;
       const entry = getEntry(target.id);
@@ -365,13 +418,16 @@
         if (!needsIcon(entry) || iconSearchKey(entry) !== target.key) { progress.skipped++; continue; }
         let url = cache.get(target.key);
         if (url === undefined) {
-          url = await findIcon(entry, { signal });
+          url = await findIcon(entry, { signal, onAmbiguous: () => ambiguous.add(target.key) });
           if (signal.aborted) break;
           cache.set(target.key, url);
         }
         const latest = getEntry(target.id);
         if (!needsIcon(latest) || iconSearchKey(latest) !== target.key) { progress.skipped++; continue; }
-        if (!url) progress.missing++;
+        if (!url) {
+          progress.missing++;
+          if (suggestAliases && !ambiguous.has(target.key)) retry.push(target);
+        }
         else if (await save(latest, url) === "saved") progress.saved++;
         else progress.skipped++;
       } catch (error) {
@@ -383,15 +439,79 @@
         onProgress({ ...progress });
       }
     }
+    if (retry.length && !progress.stopped && !signal.aborted) {
+      // Run the ordinary pass first. Only unresolved, still-current company names
+      // leave the device for AI, once per name even across multiple tracks.
+      const groups = new Map();
+      for (const target of retry) {
+        const name = aiName(unchanged(target)?.companyName);
+        if (!name) continue;
+        const key = name.toLowerCase();
+        if (!groups.has(key)) groups.set(key, { name, targets: [] });
+        groups.get(key).targets.push(target);
+      }
+      const queue = [...groups.values()];
+      cache.clear();
+      progress.aiCalls = 0;
+      for (let i = 0; i < queue.length && !signal.aborted && !progress.stopped; i += 10) {
+        const batch = queue.slice(i, i + 10).filter((group) => group.targets.some(unchanged));
+        if (!batch.length) continue;
+        progress.currentName = "";
+        progress.aiSearching = true;
+        onProgress({ ...progress });
+        let result;
+        try {
+          if (signal.aborted) break;
+          result = await suggestAliases(batch.map((group) => group.name), signal);
+          if (signal.aborted) break;
+          progress.aiCalls++;
+          progress.remainingToday = result.remainingToday;
+        } catch (error) {
+          if (error.status === 422) continue;
+          if (!signal.aborted) progress.reason = "Qwenの再検索を終了しました。" + error.message;
+          break;
+        }
+        for (const [index, group] of batch.entries()) {
+          const suggestion = result.suggestions?.find((item) => item.index === index);
+          if (!suggestion || !suggestion.aliases?.length) continue;
+          for (const target of group.targets) {
+            if (signal.aborted || progress.stopped) break;
+            const entry = unchanged(target);
+            if (!entry) continue;
+            progress.currentName = group.name;
+            onProgress({ ...progress });
+            try {
+              if (!cache.has(target.key)) cache.set(target.key, await findAutomaticIcon(entry, { signal, suggestion }));
+              const url = cache.get(target.key), latest = unchanged(target);
+              if (!url || !latest || signal.aborted) continue;
+              if (await save(latest, url) === "saved") {
+                progress.saved++;
+                progress.missing--;
+              }
+            } catch (error) {
+              if (signal.aborted) break;
+              progress.failed++;
+              progress.missing--;
+              if (error.stopBatch) { progress.stopped = true; progress.reason = error.message; }
+            }
+          }
+        }
+        if (result.remainingToday === 0 && i + 10 < queue.length) {
+          progress.reason = "本日のAI利用枠を使い切りました。";
+          break;
+        }
+      }
+      progress.aiSearching = false;
+    }
     progress.stopped ||= signal.aborted;
     progress.currentName = "";
     onProgress({ ...progress });
     return progress;
   }
 
-  function createPicker({ form, panel, button, queryInput, summary }) {
+  function createPicker({ form, panel, button, queryInput, summary, aiPanel, getSuggestAliases }) {
     const { companyName, mypageUrl, officialUrl, logoUrl } = form.elements;
-    let timer, controller, version = 0, automaticLogo = "";
+    let timer, controller, aiController, version = 0, automaticLogo = "";
     const signature = () => JSON.stringify([companyName.value, mypageUrl.value, officialUrl.value, queryInput?.value]);
     function summarize(text, imageUrl = "") {
       if (!summary) return;
@@ -403,7 +523,13 @@
         summary.append(preview);
       }
     }
+    function clearAi() {
+      aiController?.abort();
+      aiController = null;
+      if (aiPanel) { aiPanel.hidden = true; aiPanel.textContent = ""; }
+    }
     function cancel() {
+      clearAi();
       clearTimeout(timer); controller?.abort(); version++;
       panel.textContent = "";
       button.disabled = false;
@@ -424,7 +550,78 @@
       timer = setTimeout(() => search(false), 800);
     }
 
-    function display(result, current, signal, allowAuto, { retryOfficial = false, includeCommon = true } = {}) {
+    function offerAi(previous, current) {
+      if (!aiPanel || !current() || !aiPanel.hidden) return;
+      const name = aiName(queryInput?.value.trim() || companyName.value);
+      if (!name) return;
+      aiPanel.hidden = false;
+      const note = document.createElement("p");
+      note.className = "field-hint";
+      aiPanel.append(note);
+      if (!getSuggestAliases?.()) {
+        note.textContent = "公開版にログインすると、Qwenで別名を調べて再検索できます。";
+        return;
+      }
+      const retry = document.createElement("button");
+      retry.className = "secondary-button small-button";
+      retry.type = "button";
+      retry.textContent = "Qwenで再検索";
+      note.textContent = "「" + name + "」だけをCloudflareに送ります。別名などの提案が返るとAI利用枠を1回使います。";
+      aiPanel.append(retry);
+      retry.addEventListener("click", async () => {
+        const suggest = getSuggestAliases?.();
+        if (!current() || !suggest || retry.disabled) return;
+        const request = aiController = new AbortController();
+        const active = () => current() && aiController === request && !request.signal.aborted;
+        retry.disabled = true;
+        note.textContent = "Qwenで「" + name + "」の正式名や英語名を調べています…";
+        let quota = "", timeout;
+        try {
+          const response = await suggest([name], request.signal);
+          if (!active()) return;
+          quota = Number.isInteger(response.remainingToday) ? " 本日のAI利用枠は残り" + response.remainingToday + "回です。" : "";
+          note.textContent = "企業情報と照合しています…";
+          timeout = setTimeout(() => {
+            if (!active()) return;
+            request.abort();
+            note.textContent = "企業情報の照合がタイムアウトしました。通常検索で再度お試しください。" + quota;
+          }, 34000);
+          const suggestion = response.suggestions?.find((item) => item.index === 0);
+          const entry = { companyName: name, officialUrl: officialUrl.value, mypageUrl: mypageUrl.value };
+          const result = await lookupSuggestions(entry, suggestion, request.signal);
+          if (!active()) return;
+          retry.hidden = true;
+          const found = result.candidates.length > 0;
+          const label = result.aliases.length ? "Qwenの提案「" + result.aliases.join("」「") + "」で再検索しました。" : "";
+          note.textContent = label + (found ? "企業名とドメインを確認して画像を選んでください。" : "別名で確認できる企業はありませんでした。") + quota;
+          const show = (items) => {
+            const candidates = [...new Map([...items, ...previous.candidates].map((item) => [item.id, item])).values()];
+            display({ candidates, automaticId: "" }, active, request.signal, false, { aiResult: true });
+          };
+          if (found) show(result.candidates);
+          if (result.unverified) {
+            const domain = result.unverified;
+            const check = document.createElement("button");
+            check.type = "button";
+            check.className = "secondary-button small-button";
+            check.textContent = "このドメインから画像を探す";
+            note.textContent += " Qwenの候補「" + domain + "」は未確認です。公式サイトと確認できた場合だけ接続してください。";
+            aiPanel.append(check);
+            check.addEventListener("click", () => {
+              if (!active() || check.disabled) return;
+              check.disabled = true;
+              show([{ id: "suggested", name, website: "https://" + domain + "/", description: "Qwenの候補（要確認）" }, ...result.candidates]);
+            });
+          }
+        } catch (error) {
+          if (!active()) return;
+          note.textContent = error.message + quota;
+          retry.disabled = Boolean(quota) || error.status === 429;
+        } finally { clearTimeout(timeout); }
+      });
+    }
+
+    function display(result, current, signal, allowAuto, { retryOfficial = false, includeCommon = true, aiResult = false } = {}) {
       panel.textContent = "";
       const message = document.createElement("p");
       panel.append(message);
@@ -432,6 +629,8 @@
       let pending = 0, selected = false;
       function apply(option, automatic) {
         if (!current() || !option.image) return;
+        if (!aiResult) clearAi();
+        else if (aiPanel) aiPanel.hidden = true;
         selected = true;
         logoUrl.value = option.image.url;
         automaticLogo = automatic ? option.image.url : "";
@@ -450,6 +649,7 @@
           if (best && best !== logoUrl.value) apply(matches.find((item) => item.image.url === best), true);
         }
         if (selected) return;
+        if (!pending && !aiResult && (!ready.length || !result.automaticId)) offerAi(result, current);
         if (ready.length) {
           message.textContent = "企業名とドメインを確認し、使う画像を選んでください。";
           summarize("候補あり");
@@ -460,7 +660,7 @@
             ? "公式サイトのアイコンを取得できませんでした。別名や英語名で検索するか、画像URLを指定してください。"
             : (options.length ? "画像を読み込めませんでした。" : "候補が見つかりませんでした。")
               + "別の社名で再検索するか、公式サイトURL・画像URLを入力してください。";
-          summarize(logoUrl.value ? "設定済み" : "候補なし");
+          summarize(logoUrl.value ? "設定済み" : !aiResult && aiPanel && !aiPanel.hidden && getSuggestAliases?.() ? "Qwenで再検索可" : "候補なし");
         }
       }
 
@@ -544,6 +744,7 @@
         summarize(logoUrl.value ? "設定済み" : "検索できません");
         panel.textContent = error.name === "AbortError" ? "検索がタイムアウトしました。再度お試しください。"
           : error.name === "TypeError" || error.name === "SyntaxError" ? "検索に接続できません。公式サイトURLからも探せます。" : error.message;
+        if (!error.stopBatch) offerAi({ candidates: [] }, current);
       } finally {
         clearTimeout(timeout); if (current()) button.disabled = false;
       }

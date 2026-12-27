@@ -77,7 +77,7 @@
       if (revision !== owner || controller.signal.aborted) throw Error("送信が中断されました。");
       ++lookup;
       update(data);
-      if (!response.ok) throw Error(data.error || "AIに接続できませんでした。");
+      if (!response.ok) throw Object.assign(Error(data.error || "AIに接続できませんでした。"), { status: response.status });
       return data;
     } catch (error) {
       if (controller.signal.aborted) throw Error(signal?.aborted ? "送信を中止しました。" : "応答に時間がかかっています。少し待って再度お試しください。");

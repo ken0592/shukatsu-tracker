@@ -2821,6 +2821,15 @@ textarea {
 .char-count.es-over-limit { color: var(--red); font-weight: 700; }
 .company-icon-picker { margin: -4px 0 16px; }
 .company-icon-picker > .field-hint { margin: 8px 0; }
+.company-icon-ai:not([hidden]) {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
+  padding: 12px; margin-top: 8px; border-radius: 10px; background: var(--soft);
+}
+.company-icon-ai .field-hint { flex: 1 1 220px; margin: 0; overflow-wrap: anywhere; }
+.company-icon-ai button { max-width: 100%; white-space: normal; }
+.bulk-icon-ai:not([hidden]) { display: flex; align-items: flex-start; gap: 8px; font-size: 13px; cursor: pointer; }
+.bulk-icon-ai input { width: 16px; height: 16px; min-height: 0; margin: 2px 0 0; flex: none; }
+.bulk-icon-ai small { display: block; margin-top: 3px; color: var(--muted); font-weight: 400; line-height: 1.5; }
 #companyIconSummary { display: inline-flex; align-items: center; vertical-align: middle; gap: 5px; margin-left: 10px; font-size: 12px; color: var(--muted); }
 #companyIconSummary img { width: 24px; height: 24px; object-fit: contain; border-radius: 5px; background: white; }
 .company-icon-search { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }

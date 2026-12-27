@@ -116,13 +116,22 @@ module.exports = async function handler(request, response) {
   const rawHint = typeof body?.hint === "string" ? body.hint : "";
   const hint = rawHint.length <= 253 && /^[a-z0-9.-]*$/iu.test(rawHint) ? icons.domainHint(`https://${rawHint}`) : "";
   const tenant = typeof body?.tenant === "string" && /^[a-z][a-z0-9-]{2,30}$/u.test(body.tenant) ? body.tenant : "";
+  // An AI-proposed alias is only a search term. Check the user's original name
+  // separately against Wikidata, without borrowing the alias's article redirect.
+  const original = typeof body?.original === "string" && body.original.length <= 240 ? body.original.trim() : "";
   const verified = icons.verifiedCandidate(name, hint, tenant);
-  if (verified) return response.status(200).json(addCommonsIconUrls(verified));
+  if (verified) {
+    if (original) verified.originalId = icons.verifiedCandidate(original, hint, tenant)?.automaticId || "";
+    return response.status(200).json(addCommonsIconUrls(verified));
+  }
   try {
     const started = Date.now();
     const { records, complete } = await findRecords(name);
     const result = icons.rankCandidates(records, name, hint, tenant);
     if (!complete) result.automaticId = "";
+    if (complete && original && icons.companyKey(original).length >= 2) {
+      result.originalId = icons.rankCandidates(records.map((item) => ({ ...item, articleMatch: false })), original, hint, tenant).automaticId;
+    }
     const candidate = result.candidates.find((item) => item.id === result.automaticId);
     if (candidate?.website && !candidate.logos.length && Date.now() - started < 12500) {
       candidate.siteIcons = await findSiteIcons(candidate.website, userAgent);

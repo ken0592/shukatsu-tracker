@@ -233,6 +233,8 @@ const els = {
   emptyTrashButton: document.querySelector("#emptyTrashButton"),
   bulkIconControls: document.querySelector("#bulkIconControls"),
   bulkIconButton: document.querySelector("#bulkIconButton"),
+  bulkIconAiOption: document.querySelector("#bulkIconAiOption"),
+  bulkIconAi: document.querySelector("#bulkIconAi"),
   cancelBulkIconButton: document.querySelector("#cancelBulkIconButton"),
   bulkIconStatus: document.querySelector("#bulkIconStatus"),
   companyList: document.querySelector("#companyList"),
@@ -442,6 +444,8 @@ function bindEvents() {
     panel: document.querySelector("#companyIconCandidates"),
     queryInput: document.querySelector("#companyIconQuery"),
     summary: document.querySelector("#companyIconSummary"),
+    aiPanel: document.querySelector("#companyIconAi"),
+    getSuggestAliases: iconAliasSearch,
     button: document.querySelector("#findCompanyIconButton")
   });
   document.querySelector("#openAiImage").addEventListener("click", () => {
@@ -897,6 +901,7 @@ function clearUserScopedUiState(options = {}) {
   if (els.moreActions) els.moreActions.open = false;
   state.bulkIcons?.controller.abort();
   state.bulkIcons = null;
+  if (els.bulkIconAi) els.bulkIconAi.checked = false;
   state.summerMigration = null;
   state.pendingStatusChanges = new Set();
   state.pendingSelectionChanges = new Set();
@@ -4586,6 +4591,11 @@ function matchesStandaloneListFilter(entry, filter) {
   return entry.trackType === filter;
 }
 
+function iconAliasSearch() {
+  if (state.mode !== "cloud" || !state.session?.access_token || !window.CareerAI?.send) return null;
+  return (names, signal) => window.CareerAI.send({ task: "icon-aliases", names }, { signal });
+}
+
 function renderBulkIcons() {
   const job = state.bulkIcons;
   const count = state.entries.filter(window.SHUKATSU_ICONS.needsIcon).length;
@@ -4593,13 +4603,18 @@ function renderBulkIcons() {
   if (els.moreActions) els.moreActions.dataset.busy = String(running);
   els.bulkIconControls.hidden = (!count && !job) || (state.mode === "cloud" && !state.session);
   els.bulkIconButton.disabled = running || !count || state.loading;
+  els.bulkIconAiOption.hidden = !iconAliasSearch() || !count;
+  els.bulkIconAi.disabled = running;
   els.bulkIconButton.textContent = running ? "アイコンを一括設定中…" : `未設定アイコンを一括設定（${count}件）`;
   els.cancelBulkIconButton.hidden = !running;
   els.cancelBulkIconButton.disabled = Boolean(job?.controller.signal.aborted);
   els.cancelBulkIconButton.textContent = job?.controller.signal.aborted ? "停止中…" : "途中で止める";
   const p = job?.progress;
+  const stage = p?.aiSearching ? "Qwenで再検索中" + (p.currentName ? "・" + p.currentName : "…")
+    : p ? p.completed + " / " + p.total + "件" + (p.currentName ? "・" + p.currentName + "を確認中" : "") : "";
+  const aiStatus = p?.aiCalls ? " AI利用 " + p.aiCalls + "回" + (Number.isInteger(p.remainingToday) ? "（本日残り" + p.remainingToday + "回）" : "") + "。" : "";
   els.bulkIconStatus.textContent = p
-    ? `${running ? `${p.completed} / ${p.total}件${p.currentName ? `・${p.currentName}を確認中` : ""}` : p.stopped ? "停止しました" : "一括設定が完了しました"}。設定 ${p.saved}件・候補なし／要確認 ${p.missing}件・変更済み ${p.skipped}件・失敗 ${p.failed}件。${p.reason || (!running && p.missing ? "見つからない企業は、企業の編集で公式サイトURLを追加できます。" : "")}`
+    ? `${running ? stage : p.stopped ? "停止しました" : "一括設定が完了しました"}。設定 ${p.saved}件・候補なし／要確認 ${p.missing}件・変更済み ${p.skipped}件・失敗 ${p.failed}件。${aiStatus}${p.reason || (!running && p.missing ? "見つからない企業は、企業の編集で公式サイトURLを追加できます。" : "")}`
     : "結果済みを含む全企業が対象です。見つかった分から自動保存します。";
 }
 
@@ -4630,12 +4645,14 @@ async function saveBulkIcon(entry, url, scope) {
 async function handleBulkIcons() {
   if (state.bulkIcons?.running || state.loading || (state.mode === "cloud" && !state.session)) return;
   const scope = captureUserScope();
+  const suggestAliases = els.bulkIconAi.checked ? iconAliasSearch() : null;
   const job = { controller: new AbortController(), running: true, progress: null };
   state.bulkIcons = job;
   renderBulkIcons();
   try {
     await window.SHUKATSU_ICONS.fillMissingIcons({
       entries: state.entries, signal: job.controller.signal,
+      suggestAliases,
       getEntry: (id) => isCurrentUserScope(scope) ? state.entries.find((item) => item.id === id) : null,
       save: (entry, url) => saveBulkIcon(entry, url, scope),
       onProgress: (progress) => {
@@ -4648,7 +4665,10 @@ async function handleBulkIcons() {
     if (isCurrentUserScope(scope)) showToast("一括設定を停止しました。保存済みのアイコンは残っています。");
   } finally {
     job.running = false;
-    if (state.bulkIcons === job && isCurrentUserScope(scope)) renderBulkIcons();
+    if (state.bulkIcons === job && isCurrentUserScope(scope)) {
+      els.bulkIconAi.checked = false;
+      renderBulkIcons();
+    }
   }
 }
 
