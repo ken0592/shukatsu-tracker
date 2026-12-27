@@ -66,6 +66,34 @@ test("日本語版の企業記事だけからロゴを抽出し、正規化と�
   assert.equal(icons.rankCandidates(enriched, "ACME").automaticId, "Q9");
 });
 
+test("英字・カナ混在の社名を英語の正式名で検索し、親会社を除外して日本語版のロゴを補う", async (t) => {
+  const parent = entity("Q91", "アクメ", "https://acme.example/");
+  parent.labels.en = { value: "Acme" };
+  const child = entity("Q92", "アクメITソリューションズ", "https://acme-its.example/");
+  child.labels.en = { value: "Acme IT Solutions" };
+  const input = "acmeITソリューションズ";
+  const searches = [];
+  t.mock.method(global, "fetch", async (url) => {
+    const p = new URL(url).searchParams;
+    if (p.get("action") === "wbsearchentities") {
+      searches.push(p.get("search"));
+      return Response.json({ search: p.get("search") === "acme IT Solutions" ? [{ id: "Q92" }, { id: "Q91" }] : [] });
+    }
+    if (p.get("action") === "wbgetentities") return Response.json({ entities: { parent, child } });
+    assert.ok(p.get("titles").split("|").includes(child.labels.ja.value));
+    return Response.json({ query: { pages: [page(child.labels.ja.value, "Q92", infobox(child.labels.ja.value, "Acme IT.svg"))] } });
+  });
+  const res = response();
+  await handler(request(input), res);
+  assert.deepEqual(searches, [input, "acme IT Solutions"]);
+  assert.equal(res.body.automaticId, "Q92");
+  assert.deepEqual(res.body.candidates[0].logos, ["Acme IT.svg"]);
+  assert.equal(icons.makeCandidates({ parent }, input).automaticId, "");
+  assert.equal(icons.makeCandidates({ parent, child }, input, "other.example").automaticId, "");
+  assert.equal(icons.makeCandidates({ child }, "AcmeITサービス").automaticId, "");
+  assert.equal(icons.englishVariant("ＡＣＭＥ ジャパン"), "ACME Japan");
+});
+
 test("節への転送・曖昧さページ・非企業記事・記事本文のロゴは採用しない", () => {
   const titles = articleTitles("東雲");
   const data = { query: {

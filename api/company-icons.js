@@ -22,16 +22,28 @@ async function wikimedia(parameters, { articles = false, timeout = 5000 } = {}) 
       if (articles) articleCoolingUntil = until;
       else coolingUntil = until;
     }
-    if (!response.ok) throw new Error("upstream unavailable");
+    if (!response.ok) throw Object.assign(new Error("upstream unavailable"), { retryable: response.status >= 500 });
     const value = await response.json();
     if (value.error) throw new Error("upstream error");
     return value;
   } finally { clearTimeout(timer); }
 }
 
+// Keep the original request budget. An early network or 5xx failure in
+// either language would otherwise suppress an otherwise valid auto match.
+async function lookup(parameters, timeout = 5000) {
+  const started = Date.now();
+  try { return await wikimedia(parameters, { timeout }); }
+  catch (error) {
+    const remaining = timeout - (Date.now() - started);
+    if (coolingUntil > Date.now() || remaining < 1200 || !error.retryable && !(error instanceof TypeError)) throw error;
+    return wikimedia(parameters, { timeout: remaining });
+  }
+}
+
 async function details(ids, timeout) {
   if (!ids.length) return [];
-  const data = await wikimedia({ action: "wbgetentities", ids: ids.join("|"), props: "claims|labels|aliases|descriptions", languages: "ja|en" }, { timeout });
+  const data = await lookup({ action: "wbgetentities", ids: ids.join("|"), props: "claims|labels|aliases|descriptions", languages: "ja|en" }, timeout);
   if (!data.entities || typeof data.entities !== "object" || Array.isArray(data.entities)) throw new Error("invalid result");
   // A company with no site or logo can still acquire a verified infobox
   // logo below. Ranking ignores it until it actually has an image source.
@@ -66,9 +78,11 @@ async function findRecords(name, { prefix = false } = {}) {
     else if (!prefix && /[\s・]/u.test(query)) queries.push({ search: query.replace(/[\s・]/gu, ""), language: "ja" });
     const expanded = icons.expandGroupName(query);
     if (expanded !== query) queries.push({ search: expanded, language: "ja" });
-    const results = await Promise.allSettled(queries.map((parameters) => wikimedia({
+    const variant = icons.englishVariant(query);
+    if (variant) queries.push({ search: variant, language: "en" });
+    const results = await Promise.allSettled(queries.map((parameters) => lookup({
       action: "wbsearchentities", ...parameters, uselang: "ja", limit: prefix ? "12" : "10", type: "item"
-    }, { timeout: prefix ? 2400 : 5000 })));
+    }, prefix ? 2400 : 5000)));
     const searches = results.filter((result) => result.status === "fulfilled" && Array.isArray(result.value.search))
       .map((result) => result.value.search);
     if (!searches.length || coolingUntil > Date.now()) throw new Error("upstream unavailable");

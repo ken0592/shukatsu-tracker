@@ -158,6 +158,34 @@ test("一括設定は大きく正方形に近い画像を選ぶ", async () => {
   } finally { global.Image = originalImage; global.fetch = originalFetch; }
 });
 
+test("一括検索で片方の画像だけタイムアウトしても読込済みのロゴを使い、手動停止では破棄する", async (t) => {
+  const original = global.Image;
+  let finish;
+  t.mock.method(global, "fetch", async () => Response.json({ candidates: [
+    { id: "Q1", website: "https://verified.example/", logos: ["Example.svg"] }
+  ], automaticId: "Q1" }));
+  const originalTimer = global.setTimeout;
+  t.mock.method(global, "setTimeout", (callback, ms, ...args) => {
+    if (ms === 30000) { finish = callback; return; }
+    return originalTimer(callback, ms, ...args);
+  });
+  global.Image = class {
+    removeAttribute() {}
+    set src(url) {
+      if (!url.startsWith("https://commons.wikimedia.org/")) return;
+      this.naturalWidth = this.naturalHeight = 64;
+      queueMicrotask(() => { this.onload(); finish(); });
+    }
+  };
+  t.after(() => { global.Image = original; });
+  const run = (controller) => icons.findAutomaticIcon(entry("a"), { signal: controller.signal });
+  assert.match(await run(new AbortController()), /Example\.svg$/u);
+  const stop = new AbortController();
+  const stopped = run(stop);
+  finish = () => stop.abort();
+  await assert.rejects(stopped, { name: "AbortError" });
+});
+
 function saveHarness(mode = "cloud") {
   const source = fs.readFileSync(require.resolve("../app.js"), "utf8");
   const body = source.slice(source.indexOf("async function saveBulkIcon("), source.indexOf("async function handleBulkIcons("));

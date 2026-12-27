@@ -33,6 +33,48 @@ test("法人格、表記幅、選考名、正式名称と別名を照合する",
   assert.equal(icons.makeCandidates({ Q3: alias }, "正式サンプル").automaticId, "Q3");
 });
 
+test("共有採用サイトは公式サイトの判定・アイコン・AI候補に使用しない", async () => {
+  const { corporateDomain } = require("../icon-ai-validation.js");
+  for (const host of ["career50.sapsf.com", "mypage.0000.i-webs.jp", "jobs.myworkdayjobs.com",
+    "career.successfactors.eu", "example.taleo.net", "boards.greenhouse.io"]) {
+    const page = "https://" + host + "/login?token=SECRET";
+    assert.equal(icons.domainHint(page), "");
+    assert.equal(corporateDomain(host), "");
+    assert.deepEqual(icons.iconSources(page), []);
+    const h = pickerHarness();
+    h.fields.mypageUrl.value = page;
+    await h.run();
+    assert.deepEqual(h.bodies, [{ name: "株式会社サンプル", hint: "", tenant: "" }]);
+    await h.load(h.images()[0], 250, 150);
+    assert.ok(h.fields.logoUrl.value.endsWith("Sample_logo.svg"));
+  }
+  for (const host of ["careers.company.co.jp", "not-sapsf.com", "sapsf.com.example"]) {
+    assert.equal(icons.domainHint("https://" + host), host);
+  }
+});
+
+test("英字の社名で片方の言語だけ一時的なエラーになっても再試行後に自動選択する", async (t) => {
+  const company = entity("Q81", "BIPROGY", "https://www.biprogy.com/");
+  company.claims.P154 = [{ mainsnak: { datavalue: { value: "BIPROGY logo.svg" } } }];
+  const calls = [];
+  t.mock.method(global, "fetch", async (url) => {
+    const p = new URL(url).searchParams;
+    const language = p.get("language");
+    if (!language) return Response.json({ entities: { company } });
+    if (language === "en" && !calls.includes(language)) {
+      calls.push(language);
+      return new Response("", { status: 503 });
+    }
+    calls.push(language);
+    return Response.json({ search: [{ id: company.id }] });
+  });
+  const res = responseObject();
+  await handler({ method: "POST", headers: { "content-type": "application/json" },
+    body: { name: "BIPROGY", hint: "mypage.0000.i-webs.jp" } }, res);
+  assert.equal(res.body.automaticId, "Q81");
+  assert.deepEqual(calls, ["ja", "en", "en"]);
+});
+
 test("終了済みの公式サイトとロゴを除外し、画像名の安全性を確認する", () => {
   const claim = (value, extra = {}) => ({ mainsnak: { datavalue: { value } }, ...extra });
   const record = { id: "Q8", labels: { ja: { value: "サンプル" } }, claims: {

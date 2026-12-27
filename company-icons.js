@@ -1,7 +1,5 @@
 (function (global) {
   "use strict";
-  const sharedRecruitingHosts = ["mynavi.jp", "rikunabi.com", "axol.jp", "i-web.jpn.com", "i-webs.jp", "e2r.jp", "snar.jp", "sonar-ats.jp", "hrmos.co", "jobcan.jp", "talent-p.net", "r-personal.com", "cloud-recruiting.net",
-    "onecareer.jp", "onecareercloud.jp", "saiyo.jp", "wantedly.com", "openwork.jp", "herp.careers", "recruitment.jp", "career-tasu.jp", "entryweb.jp", "i-webs.co.jp", "e-2r.jp", "job-matching.jp"];
 
   // Verified group names only. Do not infer a subsidiary from a shared prefix.
   const verifiedGroups = [
@@ -32,6 +30,24 @@
 
   function companyKey(value) {
     return expandGroupName(searchName(value)).toLowerCase().replace(/[\s・.,，。()（）]+/gu, "");
+  }
+
+  const englishEndings = new Map([
+    ["ソリューションズ", "Solutions"], ["ソリューション", "Solution"],
+    ["システムズ", "Systems"], ["システム", "System"], ["サービス", "Services"],
+    ["テクノロジーズ", "Technologies"], ["テクノロジー", "Technology"],
+    ["コンサルティング", "Consulting"], ["ホールディングス", "Holdings"],
+    ["グループ", "Group"], ["ジャパン", "Japan"]
+  ]);
+
+  // Keep the entire brand and suffix. A parent brand alone is never a
+  // match for a subsidiary with a mixed Latin / katakana name.
+  function englishVariant(name) {
+    const match = searchName(name).match(/^([a-zA-Z][a-zA-Z0-9&. -]+?)[ ・]*([ァ-ヶー]+)$/u);
+    const ending = match && englishEndings.get(match[2]);
+    if (!ending) return "";
+    const brand = match[1].trim().replace(/([a-z])([A-Z])/gu, "$1 $2");
+    return brand.length >= 2 ? brand + " " + ending : "";
   }
 
   function verifiedCandidate(name, hint = "", tenant = "") {
@@ -65,7 +81,7 @@
     const site = publicSite(value);
     if (!site) return "";
     const host = new URL(site).hostname.replace(/^www\./u, "");
-    return sharedRecruitingHosts.some((shared) => host === shared || host.endsWith(`.${shared}`)) ? "" : host;
+    return aiValidation()?.isRecruitingHost?.(host) === false ? host : "";
   }
 
   function matchesDomain(website, hint) {
@@ -171,6 +187,7 @@
 
   function rankCandidates(records, name, hint = "", tenant = "") {
     const key = companyKey(name);
+    const englishKey = companyKey(englishVariant(name));
     const brand = recruitingBrand(name, hint);
     const candidates = [];
     const matchesTenant = (site) => Boolean(tenant && domainHint(site).split(".").includes(tenant));
@@ -181,7 +198,7 @@
       const website = websites.slice().sort((a, b) => siteScore(b) - siteScore(a))[0] || "";
       const keys = names.map(companyKey).filter(Boolean);
       const groupMatch = matchesGroupInitials(names, website, brand, key);
-      const exact = Boolean(key && (keys.includes(key) || articleMatch || groupMatch));
+      const exact = Boolean(key && (keys.includes(key) || articleMatch || groupMatch || (englishKey && keys.includes(englishKey))));
       const domainMatch = matchesDomain(website, hint) || matchesTenant(website) || groupMatch;
       if (!domainMatch && !exact && !keys.some((label) => label.includes(key) || (label.length >= 3 && key.includes(label)))) continue;
       candidates.push({ id, name: (names[0] || name).slice(0, 120), description, website, logos, articleMatch: Boolean(articleMatch),
@@ -470,21 +487,27 @@
     signal.addEventListener("abort", abort, { once: true });
     if (signal.aborted) abort();
     const timer = setTimeout(abort, 30000);
+    async function pick(candidate, includeCommon) {
+      const choices = imageChoices(candidate, includeCommon);
+      const images = await Promise.all(choices.map(({ sources }) => loadIcon(new Image(), sources, controller.signal)));
+      // Stopping the batch must discard results. When only the per-company
+      // deadline elapsed, keep a loaded image even if another source hung.
+      signal.throwIfAborted();
+      const best = bestImage(images);
+      if (!best) controller.signal.throwIfAborted();
+      return best;
+    }
     try {
       const result = suggestion
         ? await lookupSuggestions(entry, suggestion, controller.signal)
         : await lookupCandidates(entry, controller.signal);
       if (!result.automaticId && result.candidates.filter((item) => item.exact).length > 1) onAmbiguous?.();
       const candidate = result.candidates.find((item) => item.id === result.automaticId);
-      const images = await Promise.all(imageChoices(candidate).map(({ sources }) => loadIcon(new Image(), sources, controller.signal)));
-      controller.signal.throwIfAborted();
-      const best = bestImage(images);
+      const best = await pick(candidate, true);
       if (best || candidate?.id !== "official" || candidate.logos?.length) return best;
 
       const match = await officialFallback(entry.companyName.trim(), candidate.website, controller.signal);
-      const extra = await Promise.all(imageChoices(match, false).map(({ sources }) => loadIcon(new Image(), sources, controller.signal)));
-      controller.signal.throwIfAborted();
-      return bestImage(extra);
+      return await pick(match, false);
     } finally {
       clearTimeout(timer); signal.removeEventListener("abort", abort);
     }
@@ -893,7 +916,7 @@
     return { reset, schedule };
   }
 
-  global.SHUKATSU_ICONS = { searchName, expandGroupName, companyKey, verifiedCandidate, publicSite, domainHint, recruitingTenant, recruitingBrand, matchesDomain, commonsFile, companyRecords, resetAiCache,
+  global.SHUKATSU_ICONS = { searchName, expandGroupName, companyKey, englishVariant, verifiedCandidate, publicSite, domainHint, recruitingTenant, recruitingBrand, matchesDomain, commonsFile, companyRecords, resetAiCache,
     rankCandidates, makeCandidates, iconSources, imageChoices, createPicker, needsIcon, findAutomaticIcon, fillMissingIcons };
   if (typeof module !== "undefined" && module.exports) module.exports = global.SHUKATSU_ICONS;
 })(typeof window !== "undefined" ? window : globalThis);
