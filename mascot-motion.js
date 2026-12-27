@@ -274,7 +274,7 @@ tryGesture?.addEventListener('click', () => play('signature'));
 document.addEventListener('visibilitychange', sync);
 reduced.addEventListener('change', sync);
 window.addEventListener('pointermove', event => {
-  if (event.pointerType !== 'mouse' || still()) return;
+  if (event.pointerType !== 'mouse' || still() || document.body.classList.contains('arrange-dragging')) return;
   const host = preview?.open ? preview.querySelector('[data-mascot-motion]') : document.getElementById('mascot');
   const player = players.get(host);
   if (!player?.running || host.classList.contains('is-dragging')) return;

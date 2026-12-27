@@ -199,8 +199,10 @@ test("long pressing inserts a card in real time, shifts intervening cards, then 
   assert.ok(picked.card.classList.contains("is-drop-space"));
   assert.ok(h.body.children.some(node => node.className.includes("arrange-ghost")));
   h.touch("touchmove", picked.titleButton, ...center(h.cards[2]));
+  h.window.advance();
   assert.deepEqual(h.order(), ["id-0", "id-1", "id-4", "id-2", "id-3"]);
   h.touch("touchmove", picked.titleButton, targetX, targetY);
+  h.window.advance();
   assert.deepEqual(h.order(), ["id-0", "id-4", "id-1", "id-2", "id-3"]);
   assert.deepEqual(h.list.children.map(card => card.dataset.companyId), ["id-0", "id-1", "id-2", "id-3", "id-4"], "original touch target stays in the DOM");
   assert.equal(h.saved.length, 0);
@@ -222,12 +224,15 @@ test("direct mouse drag flexes nearby cards before insertion and settles after a
   h.list.fire("pointerdown", { ...mouse(150, 95), target: picked.titleButton, pointerType: "mouse", button: 0, isPrimary: true });
   h.window.fire("pointermove", mouse(278, 95));
   assert.equal(h.timers.size, 0);
+  h.window.advance();
   assert.match(h.body.children[0].child.style.transform, /scale\(/);
   h.window.advance(5);
   assert.match(peer.style.transform, /translate3d\([1-9].+scale\(0\./, "peer compresses in the direction of pressure");
   h.window.fire("pointermove", mouse(470, 535));
+  h.window.advance();
   assert.deepEqual(h.order(), ["id-0", "id-1", "id-2", "id-3"], "an empty row does not commit the insertion");
   h.window.fire("pointermove", mouse(470, 315));
+  h.window.advance();
   assert.deepEqual(h.order(), ["id-1", "id-2", "id-3", "id-0"]);
   h.window.advance(3);
   h.window.fire("pointerup", mouse(470, 315));
@@ -239,6 +244,77 @@ test("direct mouse drag flexes nearby cards before insertion and settles after a
   assert.deepEqual(h.order(), ["id-0", "id-1", "id-2", "id-3"]);
 });
 
+test("contact squashes the pressed axis, widens the other, shears corners and springs past rest", () => {
+  const scale = card => card.style.transform.match(/scale\(([^,]+),([^)]+)\)/).slice(1).map(Number);
+  for (const [x, y, peer, axis] of [[284, 95, 1, 0], [150, 187, 2, 1]]) {
+    const h = fixture(4, 0, true);
+    const picked = h.cards[0], card = h.cards[peer].card;
+    h.touch("touchstart", picked.titleButton, 150, 95);
+    h.window.fireTimer(420);
+    h.touch("touchmove", picked.titleButton, x, y);
+    h.window.advance(70);
+    const shape = scale(card);
+    assert.ok(shape[axis] < .82 && shape[1 - axis] > 1.1, "contact visibly flattens and widens");
+    assert.equal(h.frames.size, 0, "a held, settled card stops rendering");
+    h.list.fire("touchcancel");
+    h.window.advance(9);
+    assert.ok(scale(card)[axis] > 1, "released side rebounds");
+    h.window.advance(60);
+    assert.equal(card.style.transform, undefined);
+  }
+  const h = fixture(4, 0, true);
+  h.touch("touchstart", h.cards[0].titleButton, 150, 95);
+  h.window.fireTimer(420);
+  h.touch("touchmove", h.cards[0].titleButton, 290, 185);
+  h.window.advance(10);
+  assert.match(h.cards[3].card.style.transform, /skew\(-[1-9]/);
+});
+
+test("many pointer events use one preview per frame without rescanning distant cards", () => {
+  const h = fixture(120, 0, true);
+  const target = h.cards[0].titleButton;
+  h.touch("touchstart", target, 150, 95);
+  h.window.fireTimer(420);
+  let scans = 0;
+  for (const { card } of h.cards.slice(30)) {
+    const contains = card.classList.contains;
+    card.classList.contains = name => { if (name === "is-pinned") scans++; return contains(name); };
+  }
+  for (let i = 0; i < 80; i++) h.touch("touchmove", target, i % 2 ? 470 : 150, 95);
+  assert.equal(h.frames.size, 1);
+  assert.equal(h.cards[0].card.style.order, "");
+  h.window.advance();
+  assert.deepEqual(h.order().slice(0, 3), ["id-1", "id-0", "id-2"]);
+  assert.equal(scans, 0);
+  assert.equal(h.saved.length, 0);
+  h.touch("touchmove", target, 150, 315);
+  h.touch("touchend", target, 470, 315);
+  h.window.advance(80);
+  assert.equal(h.saved.length, 1);
+  assert.deepEqual(h.order().slice(0, 4), ["id-1", "id-2", "id-3", "id-0"], "release uses the final position");
+  assert.equal(h.frames.size, 0);
+  assert.equal(h.body.children.length, 0);
+});
+
+test("scrolling updates cached bounds and an interrupted frame never moves a card", () => {
+  const h = fixture(6, 0, true);
+  const target = h.cards[0].titleButton;
+  h.touch("touchstart", target, 150, 95);
+  h.window.fireTimer(420);
+  h.touch("touchmove", target, 470, 95);
+  h.window.advance();
+  h.list.getBoundingClientRect = () => ({ left: 0, top: -220, bottom: 680, right: 700 });
+  h.window.fire("scroll");
+  h.window.advance();
+  assert.deepEqual(h.order().slice(0, 4), ["id-1", "id-2", "id-3", "id-0"]);
+  h.touch("touchmove", target, 470, 315);
+  h.list.fire("touchcancel");
+  h.window.advance(80);
+  assert.equal(h.saved.length, 0);
+  assert.deepEqual(h.order(), h.cards.map(({ card }) => card.dataset.companyId));
+  assert.equal(h.frames.size, 0);
+});
+
 test("reversing a drag or cancelling a preview leaves no partial order", () => {
   for (const stop of ["back", "touchcancel", "blur", "resize", "escape"]) {
     const h = fixture(5, 0, true);
@@ -248,6 +324,7 @@ test("reversing a drag or cancelling a preview leaves no partial order", () => {
     h.touch("touchmove", picked.titleButton, 150, 535);
     h.window.advance(2);
     h.touch("touchmove", picked.titleButton, 470, 95);
+    h.window.advance();
     assert.deepEqual(h.order(), ["id-1", "id-0", "id-2", "id-3", "id-4"]);
     if (stop === "back") h.touch("touchend", picked.titleButton, 150, 95);
     if (stop === "touchcancel") h.list.fire("touchcancel");
@@ -351,6 +428,7 @@ test("dropping onto a pinned card cancels without saving", () => {
   h.touch("touchstart", picked.titleButton, startX, startY);
   h.window.fireTimer(420);
   h.touch("touchmove", picked.titleButton, targetX, targetY);
+  h.window.advance();
   assert.deepEqual(h.order(), ["id-0", "id-1", "id-2", "id-3", "id-4"]);
   h.touch("touchend", picked.titleButton, targetX, targetY);
   assert.deepEqual(h.saved, []);
@@ -365,6 +443,7 @@ test("dropping a long-pressed card in an empty grid cell cancels without saving"
   h.touch("touchstart", picked.titleButton, startX, startY);
   h.window.fireTimer(420);
   h.touch("touchmove", picked.titleButton, 470, 315);
+  h.window.advance();
   assert.deepEqual(h.order(), ["id-0", "id-1", "id-2"]);
   h.touch("touchend", picked.titleButton, 470, 315);
   assert.deepEqual(h.saved, []);

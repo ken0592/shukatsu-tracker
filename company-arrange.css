@@ -57,18 +57,20 @@
   }
 }
 @keyframes company-lift {
-  from { scale: .97 1; }
-  48% { scale: 1.07 1.01; }
+  from { scale: .95 1.04; }
+  48% { scale: 1.10 .99; }
   to { scale: 1.045; }
 }
 
-.arrange-dragging, .arrange-dragging * { cursor: grabbing !important; -webkit-user-select: none; user-select: none; }
+.arrange-dragging #companyList.is-arranging,
+.arrange-dragging #companyList.is-arranging .company-group-card { cursor: grabbing; }
 .company-list.arrange-ghost:not(.trash-view) {
   position: fixed; inset: 0 auto auto 0; margin: 0; z-index: 85; pointer-events: none;
   display: grid; grid-template-columns: minmax(0,1fr); grid-template-rows: minmax(0,1fr); will-change: transform; opacity: .94;
 }
 .arrange-ghost > .company-group-card {
   min-height: 0;
+  transition: none;
   border-color: var(--accent) !important;
   box-shadow: 0 15px 32px #091c4330, 0 4px 9px #091c431c, 0 0 0 2px var(--accent-line) !important;
 }

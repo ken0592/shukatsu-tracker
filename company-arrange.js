@@ -8,8 +8,20 @@
   const clamp = (n, min, max) => Math.max(min, Math.min(n, max));
   const point = e => ({ x: e.clientX, y: e.clientY });
 
-  function slotAt(slots, x, y) {
-    return slots.findIndex(slot => x >= slot.x && x < slot.x + slot.w && y >= slot.y && y < slot.y + slot.h);
+  function slotAt(slots, x, y, gap = 0) {
+    // Grid cells in each row stretch to the same height. Skip whole rows
+    // above the pointer, including when scrolling a long board.
+    let lo = 0, hi = slots.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (slots[mid].y + slots[mid].h + gap <= y) lo = mid + 1;
+      else hi = mid;
+    }
+    for (let i = lo; i < slots.length && slots[i].y - gap <= y; i++) {
+      const slot = slots[i];
+      if (x >= slot.x - gap && x < slot.x + slot.w + gap) return i;
+    }
+    return -1;
   }
 
   function inserted(items, from, to) {
@@ -36,12 +48,17 @@
       frame = last = 0;
       for (const card of active.keys()) clear(card);
     }
+    // The shape springs rebound independently of position. A push on the
+    // side flattens that axis, while a corner push also shears the card.
     function paint(card, s) {
-      const stretch = clamp((Math.abs(s.x) - Math.abs(s.y)) / 16, -1, 1);
-      const squeeze = stretch * (s.held ? -.085 : .082);
-      const tilt = clamp(s.x * (s.held ? .32 : -.14), -2.4, 2.4);
+      const q = clamp(s.squash, -1, 1), shear = clamp(s.shear, -1, 1) * -9;
+      const sx = 1 - q * (q > 0 ? .235 : .135);
+      const sy = 1 + q * (q < 0 ? .235 : .135);
+      const tilt = clamp(s.x * (s.held ? .33 : -.17), -3.5, 3.5);
+      const bendX = clamp(-s.y * .65, -12, 12), bendY = clamp(s.x * .65, -12, 12);
       card.style.transform = "translate3d(" + s.x + "px," + s.y + "px,0) rotate(" + tilt
-        + "deg) scale(" + (1 - squeeze) + "," + (1 + squeeze * .76) + ")";
+        + "deg) scale(" + sx + "," + sy + ") perspective(750px) rotateX(" + bendX
+        + "deg) rotateY(" + bendY + "deg) skew(" + shear + "deg," + shear + "deg)";
     }
     function tick(now) {
       frame = 0;
@@ -51,38 +68,58 @@
       const steps = Math.ceil(elapsed / 8), dt = elapsed / (steps * 1000);
       let moving = false;
       for (const [card, s] of active) {
+        if (s.resting) continue;
         for (let i = 0; i < steps; i++) {
-          s.vx += ((s.tx - s.x) * 540 - s.vx * 32) * dt;
-          s.vy += ((s.ty - s.y) * 540 - s.vy * 32) * dt;
+          s.vx += ((s.tx - s.x) * 620 - s.vx * 32) * dt;
+          s.vy += ((s.ty - s.y) * 620 - s.vy * 32) * dt;
+          s.vq += ((s.tq - s.squash) * 580 - s.vq * 19) * dt;
+          s.vs += ((s.ts - s.shear) * 580 - s.vs * 19) * dt;
           s.x += s.vx * dt;
           s.y += s.vy * dt;
+          s.squash += s.vq * dt;
+          s.shear += s.vs * dt;
         }
-        if (Math.abs(s.x - s.tx) + Math.abs(s.y - s.ty) < .1 && Math.abs(s.vx) + Math.abs(s.vy) < 2) {
-          if (!s.tx && !s.ty) { clear(card); continue; }
-          s.x = s.tx; s.y = s.ty; s.vx = s.vy = 0;
+        if (Math.abs(s.x - s.tx) + Math.abs(s.y - s.ty) < .1 && Math.abs(s.vx) + Math.abs(s.vy) < 2
+          && Math.abs(s.squash - s.tq) + Math.abs(s.shear - s.ts) < .004 && Math.abs(s.vq) + Math.abs(s.vs) < .08) {
+          if (!s.tx && !s.ty && !s.tq && !s.ts) { clear(card); continue; }
+          s.x = s.tx; s.y = s.ty; s.squash = s.tq; s.shear = s.ts;
+          s.vx = s.vy = s.vq = s.vs = 0;
+          s.resting = true;
         } else moving = true;
         paint(card, s);
       }
       if (moving) frame = requestAnimationFrame(tick);
       else last = 0;
     }
-    function state(card) {
-      if (!active.has(card)) active.set(card, { x: 0, y: 0, vx: 0, vy: 0, tx: 0, ty: 0 });
+    function wake(card) {
+      if (!active.has(card)) active.set(card, {
+        x: 0, y: 0, vx: 0, vy: 0, tx: 0, ty: 0, squash: 0, shear: 0, vq: 0, vs: 0, tq: 0, ts: 0
+      });
+      const s = active.get(card);
+      s.resting = false;
       if (!frame) frame = requestAnimationFrame(tick);
-      return active.get(card);
+      return s;
     }
     function shift(card, x, y, held = false) {
-      if (!enabled() || (!x && !y)) return;
-      const s = state(card);
+      if ((!x && !y) || !enabled()) return;
+      const s = wake(card);
       s.held = held;
-      s.x = held ? clamp(s.x + x, -14, 14) : s.x + x;
-      s.y = held ? clamp(s.y + y, -14, 14) : s.y + y;
+      s.x = held ? clamp(s.x + x, -10, 10) : s.x + x;
+      s.y = held ? clamp(s.y + y, -10, 10) : s.y + y;
+      // A fast swipe can cross a whole cell in one frame. Give the displaced
+      // card a squeeze even if there wasn't a slow approach beforehand.
+      const length = Math.hypot(x, y);
+      const impact = held ? -.65 * Math.min(1, length / 12) : .92 * Math.min(1, length / 75);
+      s.squash = clamp(s.squash + impact * (x * x - y * y) / (length * length), -1, 1);
+      s.shear = clamp(s.shear + impact * 2 * x * y / (length * length), -1, 1);
       paint(card, s);
     }
-    function push(card, x, y) {
-      if (!enabled() || (!x && !y && !active.has(card))) return;
-      const s = state(card);
-      s.tx = x; s.ty = y;
+    function push(card, x, y, squash = 0, shear = 0) {
+      const prev = active.get(card);
+      if (!prev && !x && !y && !squash && !shear) return;
+      if (prev && prev.tx === x && prev.ty === y && prev.tq === squash && prev.ts === shear) return;
+      const s = wake(card);
+      s.tx = x; s.ty = y; s.tq = squash; s.ts = shear;
     }
     return { shift, push, clear, stop };
   }
@@ -153,6 +190,13 @@
       return items.map(card => ({ x: card.offsetLeft, y: card.offsetTop, w: card.offsetWidth, h: card.offsetHeight }));
     }
 
+    function displace(card, before, after) {
+      const x = before.x - after.x, y = before.y - after.y;
+      // Wrap in from the edge instead of flying across the row.
+      const wrap = y && Math.abs(x) > after.w * 1.5;
+      motion.shift(card, wrap ? -Math.sign(x) * after.w * .25 : x, wrap ? y * .3 : y);
+    }
+
     function slide(items, update) {
       const animate = canAnimate();
       const before = animate && layout(items);
@@ -160,11 +204,7 @@
       if (!animate) return;
       const after = layout(items);
       items.forEach((card, i) => {
-        const x = before[i].x - after[i].x, y = before[i].y - after[i].y;
-        if (card === press?.card) return;
-        // At a row wrap, tuck in from the edge instead of flying across the row.
-        const wrap = y && Math.abs(x) > after[i].w * 1.5;
-        motion.shift(card, wrap ? -Math.sign(x) * after[i].w * .25 : x, wrap ? y * .3 : y);
+        if (card !== press?.card) displace(card, before[i], after[i]);
       });
     }
 
@@ -222,7 +262,8 @@
       p.items = cards();
       p.from = p.items.indexOf(p.card);
       p.index = p.from;
-      p.order = p.items;
+      p.order = p.items.slice();
+      p.nearby = new Set();
       p.size = { w: rect.width, h: rect.height };
       p.dx = p.origin.x - rect.left;
       p.dy = p.origin.y - rect.top;
@@ -243,41 +284,101 @@
       begin();
       select(null);
       p.card.classList.add("is-drop-space");
-      p.slots = layout(p.order);
       document.body.classList.add("arrange-dragging");
       if (!p.touch && !p.keyboard) {
         try { list.setPointerCapture(p.id); } catch { /* Window listeners also track the drag. */ }
       }
       message(nameOf(p.card), p.keyboard ? "矢印で移動、スペースで確定"
         : pinned(p.card) ? "固定したカードの間で移動" : "入れたい位置までドラッグ");
+      p.slots = layout(p.order);
+      p.columns = p.slots.findIndex(slot => slot.y !== p.slots[0].y);
+      if (p.columns < 0) p.columns = p.slots.length;
+      p.bounds = list.getBoundingClientRect();
+      p.top = Math.max(0, document.querySelector(".app-header").getBoundingClientRect().bottom);
+      p.bottom = bar.getBoundingClientRect().top;
       preview();
     }
 
+    // Only crossing a row can change its height. Read one stretched cell per
+    // affected row and reuse the column geometry and all unaffected rows.
+    function refreshRows(p, first, last) {
+      const columns = p.columns;
+      const start = first - first % columns;
+      if (last < start + columns) return;
+      const slots = p.slots.slice();
+      for (let i = start; i < slots.length; i += columns) {
+        const y = p.order[i].offsetTop, h = p.order[i].offsetHeight;
+        if (y === slots[i].y && h === slots[i].h) {
+          if (i > last) break;
+          continue;
+        }
+        for (let j = i; j < Math.min(i + columns, slots.length); j++) {
+          slots[j] = { ...slots[j], y, h };
+        }
+      }
+      p.slots = slots;
+      p.bounds = list.getBoundingClientRect();
+    }
+
     function previewOrder(p, index) {
+      const previous = p.index < 0 ? p.from : p.index;
       p.index = index;
       const next = index < 0 ? p.from : index;
-      if (p.order[next] === p.card) return;
-      p.order = inserted(p.items, p.from, next);
-      // CSS order keeps the original touch target attached on iOS. The grid
-      // can resize rows for taller cards without changing the saved order.
-      slide(p.items, () => {
-        p.order.forEach((card, i) => { card.style.order = String(i); });
-      });
-      p.slots = layout(p.order);
+      if (previous === next) return;
+      const first = Math.min(previous, next), last = Math.max(previous, next);
+      const before = p.slots;
+      p.order.splice(previous, 1);
+      p.order.splice(next, 0, p.card);
+      // Keep the iOS touch target attached. Leave a gap between ranks so
+      // only the placeholder's CSS order changes on subsequent moves.
+      if (!p.ranked) {
+        p.items.forEach((card, i) => { if (card !== p.card) card.style.order = String(i * 2); });
+        p.ranked = true;
+      }
+      p.card.style.order = String(next * 2 + Math.sign(next - p.from));
+      refreshRows(p, first, last);
+      if (!canAnimate()) return;
+      const step = Math.sign(next - previous);
+      const start = before === p.slots ? first : first - first % p.columns;
+      const end = before === p.slots ? last : p.order.length - 1;
+      for (let i = start; i <= end; i++) {
+        if (i === next) continue;
+        const old = before[i >= first && i <= last ? i + step : i], box = p.slots[i];
+        if (box.y + box.h + p.bounds.top < p.top || box.y + p.bounds.top > p.bottom) continue;
+        displace(p.order[i], old, box);
+      }
     }
 
     function pressure(p, x, y) {
       if (!canAnimate()) return;
       const cx = x - p.dx + p.size.w / 2, cy = y - p.dy + p.size.h / 2;
-      p.order.forEach((card, i) => {
-        if (card === p.card || pinned(card) !== pinned(p.card)) return;
-        const box = p.slots[i];
-        const dx = (box.x + box.w / 2 - cx) / ((box.w + p.size.w) / 2);
-        const dy = (box.y + box.h / 2 - cy) / ((box.h + p.size.h) / 2);
-        const distance = Math.hypot(dx, dy);
-        const force = p.index < 0 ? 0 : clamp((1.24 - distance) * 1.5, 0, 1) / Math.max(.25, distance);
-        motion.push(card, dx * force * Math.min(16, box.w * .085), dy * force * Math.min(14, box.h * .09));
-      });
+      const nearby = new Set();
+      // Bound the contact search to the immediate neighborhood, even for a
+      // board with hundreds of companies. Release previous contacts once.
+      if (p.index >= 0) {
+        const column = p.index % p.columns;
+        const start = Math.max(0, p.index - column - 2 * p.columns);
+        const end = Math.min(p.order.length, p.index - column + 3 * p.columns);
+        for (let row = start; row < end; row += p.columns) {
+          const limit = Math.min(end, row + Math.min(p.columns, column + 3));
+          for (let i = row + Math.max(0, column - 2); i < limit; i++) {
+            const card = p.order[i];
+            if (card === p.card || pinned(card) !== pinned(p.card)) continue;
+            const box = p.slots[i];
+            const dx = (box.x + box.w / 2 - cx) / ((box.w + p.size.w) / 2);
+            const dy = (box.y + box.h / 2 - cy) / ((box.h + p.size.h) / 2);
+            const distance = Math.hypot(dx, dy);
+            if (distance >= 1.13 || !distance) continue;
+            const force = Math.min(1, (1.13 - distance) * 1.9);
+            const nx = dx / distance, ny = dy / distance;
+            motion.push(card, nx * force * Math.min(26, box.w * .13), ny * force * Math.min(23, box.h * .14),
+              (nx * nx - ny * ny) * force, 2 * nx * ny * force);
+            nearby.add(card);
+          }
+        }
+      }
+      for (const card of p.nearby) if (!nearby.has(card)) motion.push(card, 0, 0);
+      p.nearby = nearby;
     }
 
     function preview() {
@@ -288,12 +389,14 @@
         p.pos = { x: slot.left + p.dx, y: slot.top + p.dy };
       }
       const { x, y } = p.pos;
-      p.ghost.style.transform = `translate3d(${x - p.dx}px, ${y - p.dy}px, 0)`;
-      const last = p.last || p.origin;
-      motion.shift(p.copy, (last.x - x) * .42, (last.y - y) * .42, true);
-      p.last = p.pos;
+      if (!p.last || x !== p.last.x || y !== p.last.y) {
+        p.ghost.style.transform = `translate3d(${x - p.dx}px, ${y - p.dy}px, 0)`;
+        const last = p.last || p.origin;
+        motion.shift(p.copy, (last.x - x) * .35, (last.y - y) * .35, true);
+        p.last = p.pos;
+      }
       if (!p.moved) return;
-      const rect = list.getBoundingClientRect();
+      const rect = p.bounds;
       const localX = x - rect.left, localY = y - rect.top;
       const inside = x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom;
       // A taller card can move a row boundary under a stationary finger.
@@ -302,8 +405,7 @@
         let index = inside ? slotAt(p.slots, localX, localY) : -1;
         if (index < 0 && inside) {
           // Bridge narrow grid gutters without accepting an empty last cell.
-          index = p.slots.findIndex(s => localX >= s.x - 7 && localX < s.x + s.w + 7
-            && localY >= s.y - 7 && localY < s.y + s.h + 7);
+          index = slotAt(p.slots, localX, localY, 7);
         }
         const blocked = index >= 0 && pinned(p.order[index]) !== pinned(p.card);
         if (blocked) index = -1;
@@ -317,23 +419,34 @@
       pressure(p, localX, localY);
     }
 
-    function scrollEdge() {
-      const p = press;
-      if (!p?.ghost) return;
-      p.frame = 0;
+    function scrollEdge(p) {
       const y = p.pos.y;
-      const top = Math.max(0, document.querySelector(".app-header").getBoundingClientRect().bottom);
-      const bottom = bar.getBoundingClientRect().top;
+      const { top, bottom, bounds } = p;
       const edge = Math.min(80, (bottom - top) / 4);
       if (edge <= 0) return;
       const step = clamp((y - bottom + edge) / edge, 0, 1) - clamp((top + edge - y) / edge, 0, 1);
-      const bounds = list.getBoundingClientRect();
       if (!step || (step < 0 && bounds.top >= top) || (step > 0 && bounds.bottom <= bottom)) return;
       const last = window.scrollY;
       window.scrollBy(0, Math.sign(step) * Math.ceil(14 * step * step));
-      if (last === window.scrollY) return;
+      if (last !== window.scrollY) p.scrolled = true;
+    }
+
+    function drawDrag() {
+      const p = press;
+      if (!p?.ghost) return;
+      p.frame = 0;
+      if (!p.keyboard && p.moved) scrollEdge(p);
+      if (p.scrolled) {
+        p.scrolled = false;
+        p.bounds = list.getBoundingClientRect();
+        p.top = Math.max(0, document.querySelector(".app-header").getBoundingClientRect().bottom);
+        p.bottom = bar.getBoundingClientRect().top;
+      }
       preview();
-      p.frame = requestAnimationFrame(scrollEdge);
+    }
+
+    function queueDrag(p) {
+      if (!p.frame) p.frame = requestAnimationFrame(drawDrag);
     }
 
     function down(event, id, pos, touch) {
@@ -358,8 +471,7 @@
       if (!p.ghost) lift();
       if (!p.ghost) return;
       p.moved = true;
-      preview();
-      if (!p.frame) p.frame = requestAnimationFrame(scrollEdge);
+      queueDrag(p);
     }
 
     function cancel(committed = false) {
@@ -371,13 +483,11 @@
       motion.clear(p.copy);
       p.ghost.remove();
       const reset = () => {
-        p.items.forEach(card => {
-          card.style.removeProperty("order");
-          motion.push(card, 0, 0);
-        });
+        if (p.ranked) for (const card of p.items) card.style.removeProperty("order");
+        for (const card of p.nearby) motion.push(card, 0, 0);
         p.card.classList.remove("is-drop-space");
       };
-      if (committed) reset();
+      if (committed || !p.ranked || p.index < 0 || p.index === p.from) reset();
       else slide(p.items, reset);
       press = null;
       document.body.classList.remove("arrange-dragging");
@@ -385,15 +495,23 @@
       if (committed && canAnimate()) {
         const target = p.card.getBoundingClientRect();
         motion.shift(p.card, p.pos.x - p.dx - target.left, p.pos.y - p.dy - target.top);
-        p.card.animate?.([{ scale: "1.045" }, { scale: ".954 1.036", offset: .38 },
-          { scale: "1.015 .985", offset: .68 }, { scale: "1" }], { duration: 330, easing: "ease-out" });
+        p.card.animate?.([{ scale: "1.045" }, { scale: "1.08 .9", offset: .28 },
+          { scale: ".96 1.045", offset: .55 }, { scale: "1.015 .985", offset: .78 },
+          { scale: "1" }], { duration: 360, easing: "ease-out" });
       }
       if (!committed) message();
     }
 
     function release(event, pos) {
       const p = press;
-      if (p.ghost && !p.keyboard && (p.moved || Math.hypot(pos.x - p.origin.x, pos.y - p.origin.y) >= 5)) move(event, pos);
+      if (p.ghost && !p.keyboard && (p.moved || Math.hypot(pos.x - p.origin.x, pos.y - p.origin.y) >= 5)) {
+        // Release can beat the queued frame. Use the final contact, including
+        // any scroll, without taking an extra automatic scroll step.
+        p.pos = pos;
+        p.moved = true;
+        if (p.scrolled) p.bounds = list.getBoundingClientRect();
+        preview();
+      }
       if (!editing) return cancel();
       if (event.cancelable) event.preventDefault();
       if (p.moved || p.keyboard) {
@@ -441,7 +559,12 @@
     list.addEventListener("touchmove", trackTouch(move), { passive: false });
     list.addEventListener("touchend", trackTouch(release), { passive: false });
     list.addEventListener("touchcancel", () => cancel());
-    window.addEventListener("scroll", () => { if (press?.ghost) preview(); }, { passive: true });
+    function viewChanged() {
+      if (!press?.ghost) return;
+      press.scrolled = true;
+      queueDrag(press);
+    }
+    window.addEventListener("scroll", viewChanged, { passive: true });
     for (const type of ["contextmenu", "dragstart"]) {
       list.addEventListener(type, event => {
         if (event.target.closest(cardSelector) && (editing || !event.target.closest(controls))) event.preventDefault();
@@ -525,6 +648,7 @@
     window.addEventListener("resize", () => {
       // Mobile browsers also resize when the address bar scrolls out of view.
       if (width !== window.innerWidth) cancel();
+      else viewChanged();
       width = window.innerWidth;
     });
     document.addEventListener("visibilitychange", () => { if (document.hidden) end(); });
