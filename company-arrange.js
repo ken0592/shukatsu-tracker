@@ -49,13 +49,19 @@
       pending = null;
       for (const card of active.keys()) clear(card);
     }
-    // Keep the card face parallel to the board. A side push compresses one
-    // axis, and a corner push shears both axes within the same plane.
+    // At a corner, stay on the same compression axis until the other one
+    // clearly dominates. Keep the lettering and borders level throughout.
+    function compression(x, y, previous) {
+      if (!x && !y) return 0;
+      const bias = (x * x - y * y) / (x * x + y * y);
+      const axis = Math.abs(bias) < .18 && previous ? Math.sign(previous) : bias < 0 ? -1 : 1;
+      return axis * (.55 + .45 * Math.abs(bias));
+    }
     function paint(card, s) {
-      const q = clamp(s.squash, -1, 1), shear = clamp(s.shear, -1, 1) * -9;
+      const q = clamp(s.squash, -1, 1);
       const sx = 1 - q * (q > 0 ? .235 : .135);
       const sy = 1 + q * (q < 0 ? .235 : .135);
-      card.style.transform = `translate(${s.x}px,${s.y}px) scale(${sx},${sy}) skew(${shear}deg,${shear}deg)`;
+      card.style.transform = `translate(${s.x}px,${s.y}px) scale(${sx},${sy})`;
     }
     function tick(now) {
       frame = 0;
@@ -74,17 +80,15 @@
           s.vx += ((s.tx - s.x) * 620 - s.vx * 32) * dt;
           s.vy += ((s.ty - s.y) * 620 - s.vy * 32) * dt;
           s.vq += ((s.tq - s.squash) * 580 - s.vq * 19) * dt;
-          s.vs += ((s.ts - s.shear) * 580 - s.vs * 19) * dt;
           s.x += s.vx * dt;
           s.y += s.vy * dt;
           s.squash += s.vq * dt;
-          s.shear += s.vs * dt;
         }
         if (Math.abs(s.x - s.tx) + Math.abs(s.y - s.ty) < .1 && Math.abs(s.vx) + Math.abs(s.vy) < 2
-          && Math.abs(s.squash - s.tq) + Math.abs(s.shear - s.ts) < .004 && Math.abs(s.vq) + Math.abs(s.vs) < .08) {
-          if (!s.tx && !s.ty && !s.tq && !s.ts) { clear(card); continue; }
-          s.x = s.tx; s.y = s.ty; s.squash = s.tq; s.shear = s.ts;
-          s.vx = s.vy = s.vq = s.vs = 0;
+          && Math.abs(s.squash - s.tq) < .004 && Math.abs(s.vq) < .08) {
+          if (!s.tx && !s.ty && !s.tq) { clear(card); continue; }
+          s.x = s.tx; s.y = s.ty; s.squash = s.tq;
+          s.vx = s.vy = s.vq = 0;
           s.resting = true;
         } else moving = true;
         paint(card, s);
@@ -97,7 +101,7 @@
         // Keep only actively deforming cards on their own compositor layers.
         card.style.willChange = "transform";
         active.set(card, {
-          x: 0, y: 0, vx: 0, vy: 0, tx: 0, ty: 0, squash: 0, shear: 0, vq: 0, vs: 0, tq: 0, ts: 0
+          x: 0, y: 0, vx: 0, vy: 0, tx: 0, ty: 0, squash: 0, vq: 0, tq: 0
         });
       }
       const s = active.get(card);
@@ -114,16 +118,17 @@
       // card a squeeze even if there wasn't a slow approach beforehand.
       const length = Math.hypot(x, y);
       const impact = held ? -.65 * Math.min(1, length / 12) : .92 * Math.min(1, length / 75);
-      s.squash = clamp(s.squash + impact * (x * x - y * y) / (length * length), -1, 1);
-      s.shear = clamp(s.shear + impact * 2 * x * y / (length * length), -1, 1);
+      const axis = compression(x, y, held ? -s.squash : s.squash);
+      s.squash = clamp(s.squash + impact * axis, -1, 1);
       if (!drawing) paint(card, s);
     }
-    function push(card, x, y, squash = 0, shear = 0) {
+    function push(card, x, y, force = 0) {
       const prev = active.get(card);
-      if (!prev && !x && !y && !squash && !shear) return;
-      if (prev && prev.tx === x && prev.ty === y && prev.tq === squash && prev.ts === shear) return;
+      if (!prev && !x && !y) return;
+      const squash = force ? force * compression(x, y, prev?.tq) : 0;
+      if (prev && prev.tx === x && prev.ty === y && prev.tq === squash) return;
       const s = wake(card);
-      s.tx = x; s.ty = y; s.tq = squash; s.ts = shear;
+      s.tx = x; s.ty = y; s.tq = squash;
     }
     return { shift, push, clear, stop, schedule, cancelDraw() { pending = null; } };
   }
@@ -387,8 +392,7 @@
             if (distance >= 1.13 || !distance) continue;
             const force = Math.min(1, (1.13 - distance) * 1.9);
             const nx = dx / distance, ny = dy / distance;
-            motion.push(card, nx * force * Math.min(26, box.w * .13), ny * force * Math.min(23, box.h * .14),
-              (nx * nx - ny * ny) * force, 2 * nx * ny * force);
+            motion.push(card, nx * force * Math.min(26, box.w * .13), ny * force * Math.min(23, box.h * .14), force);
             nearby.add(card);
           }
         }
@@ -520,7 +524,7 @@
           settleRows(p);
         }
         motion.shift(p.card, p.pos.x - p.dx - x, p.pos.y - p.dy - y);
-        p.card.animate?.([{ scale: "1.045" }, { scale: "1.08 .9", offset: .28 },
+        p.card.animate?.([{ scale: "1" }, { scale: "1.08 .9", offset: .28 },
           { scale: ".96 1.045", offset: .55 }, { scale: "1.015 .985", offset: .78 },
           { scale: "1" }], { duration: 360, easing: "ease-out" });
       }

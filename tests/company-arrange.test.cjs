@@ -248,16 +248,16 @@ test("direct mouse drag flexes nearby cards before insertion and settles after a
   assert.deepEqual(h.order(), ["id-0", "id-1", "id-2", "id-3"]);
 });
 
-test("displaced cards slide and rebound in the board plane without tilting into depth", () => {
+test("held and displaced cards keep horizontal text and square corners through diagonal pushes", () => {
   const h = fixture(6, 0, true);
   const picked = h.cards[0].titleButton;
   const seen = new Set();
   function checkFrame() {
     h.window.advance();
-    for (const { card } of h.cards) {
+    for (const card of [...h.list.children, ...h.body.children.map(ghost => ghost.child)]) {
       if (!card.style.transform) continue;
       seen.add(card);
-      assert.match(card.style.transform, /^translate\([^)]+\) scale\([^)]+\) skew\([^)]+\)$/);
+      assert.match(card.style.transform, /^translate\([^)]+\) scale\([^)]+\)$/);
     }
   }
   h.touch("touchstart", picked, 150, 95);
@@ -273,7 +273,7 @@ test("displaced cards slide and rebound in the board plane without tilting into 
   assert.deepEqual(h.order().slice(0, 3), ["id-1", "id-2", "id-0"]);
 });
 
-test("contact squashes the pressed axis, widens the other, shears corners and springs past rest", () => {
+test("side and corner contact compress one axis and widen the other without skewing", () => {
   const scale = card => card.style.transform.match(/scale\(([^,]+),([^)]+)\)/).slice(1).map(Number);
   for (const [x, y, peer, axis] of [[284, 95, 1, 0], [150, 187, 2, 1]]) {
     const h = fixture(4, 0, true);
@@ -296,7 +296,9 @@ test("contact squashes the pressed axis, widens the other, shears corners and sp
   h.window.fireTimer(420);
   h.touch("touchmove", h.cards[0].titleButton, 290, 185);
   h.window.advance(10);
-  assert.match(h.cards[3].card.style.transform, /skew\(-[1-9]/);
+  const diagonal = scale(h.cards[3].card);
+  assert.ok(Math.min(...diagonal) < .97 && Math.max(...diagonal) > 1.01);
+  assert.doesNotMatch(h.cards[3].card.style.transform, /skew|rotate|perspective|3d/);
 });
 
 test("many pointer events use one preview per frame without rescanning distant cards", () => {

@@ -35,44 +35,40 @@
   outline-offset: 1px;
   transition: none;
   transform-origin: center;
+  box-shadow: none;
 }
 #companyList.is-arranging .company-group-card > * { pointer-events: none; }
 #companyList.is-arranging .company-group-card:is(.is-picked,:focus-visible) {
   outline: 2px solid var(--accent);
-  box-shadow: 0 4px 20px color-mix(in srgb, var(--accent) 20%, transparent);
 }
 /* Preserve the real card's intrinsic height, including the theme padding. */
 #companyList.is-arranging .company-group-card.is-drop-space {
   border-color: transparent;
   outline: 2px dashed var(--accent); outline-offset: -3px;
   background: color-mix(in srgb, var(--accent) 13%, transparent);
-  box-shadow: inset 0 3px 12px color-mix(in srgb, var(--accent) 15%, transparent);
 }
 #companyList.is-arranging .company-group-card.is-drop-space > *,
 #companyList.is-arranging .company-group-card.is-drop-space::before,
 #companyList.is-arranging .company-group-card.is-drop-space::after { visibility: hidden; }
-@media (prefers-reduced-motion: no-preference) {
-  :root:not([data-motion="off"]) .arrange-ghost > .company-group-card {
-    scale: 1.045;
-    animation: company-lift .26s cubic-bezier(.2,.95,.34,1.4);
-  }
-}
-@keyframes company-lift {
-  from { scale: .95 1.04; }
-  48% { scale: 1.10 .99; }
-  to { scale: 1.045; }
-}
+
+/* Preserve the illustrated frames without their cast shadows while arranging. */
+:root:is([data-theme="candy"], [data-theme="quest"], [data-theme="clockwork"])
+  :is(#companyList.is-arranging, .arrange-ghost) .company-group-card::before,
+:root:is([data-theme="candy"], [data-theme="quest"], [data-theme="clockwork"])
+  :is(#companyList.is-arranging, .arrange-ghost) .company-group-card::after { filter: none; }
 
 .company-list.arrange-ghost:not(.trash-view) {
   position: fixed; inset: 0 auto auto 0; margin: 0; z-index: 85; pointer-events: none;
   contain: layout style;
-  display: grid; grid-template-columns: minmax(0,1fr); grid-template-rows: minmax(0,1fr); will-change: transform; opacity: .94;
+  display: grid; grid-template-columns: minmax(0,1fr); grid-template-rows: minmax(0,1fr); will-change: transform;
 }
 .arrange-ghost > .company-group-card {
   min-height: 0;
   transition: none;
   border-color: var(--accent) !important;
-  box-shadow: 0 15px 32px #091c4330, 0 4px 9px #091c431c, 0 0 0 2px var(--accent-line) !important;
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+  box-shadow: none !important;
 }
 #arrangeBar {
   position: fixed; z-index: 86; bottom: max(14px, env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%);
