@@ -88,6 +88,7 @@ const state = {
   searchQuery: "",
   statusFilter: "all",
   companySort: "name",
+  companyViewSort: "",
   companyOrderOwner: null,
   companyOrderIds: [],
   deadlineFilter: "all",
@@ -240,6 +241,8 @@ const els = {
   companyList: document.querySelector("#companyList"),
   companyResultCount: document.querySelector("#companyResultCount"),
   companySortInput: document.querySelector("#companySortInput"),
+  companySortNote: document.querySelector("#companySortNote"),
+  restoreCompanySort: document.querySelector("#restoreCompanySort"),
   statusFilterInput: document.querySelector("#statusFilterInput"),
   toggleFilters: document.querySelector("#toggleFilters"),
   companyFilters: document.querySelector("#companyFilters"),
@@ -324,7 +327,10 @@ const arrangeCompanies = window.SHUKATSU_ARRANGE.mount({
   start: document.querySelector("#arrangeCompanies"),
   bar: document.querySelector("#arrangeBar"),
   save: saveCompanyPlacement,
-  onEnd: refreshCompanyLayout
+  onEnd() {
+    renderCompanySortNote();
+    void refreshCompanyLayout();
+  }
 });
 const hideCompanyIconTooltip = bindCompanyIconTooltip(els.companyList, document.querySelector("#companyIconTooltip"));
 
@@ -408,6 +414,12 @@ function bindEvents() {
     else if (action) void companyLayoutSync.choose(action);
   });
   window.addEventListener("storage", event => {
+    const owner = companyOrderOwner();
+    if (owner && (event.key === null || event.key === companyViewSortKey(owner)) && !arrangeCompanies.busy) {
+      state.companyViewSort = readCompanyViewSort(owner);
+      els.companySortInput.value = state.companyViewSort || state.companySort;
+      renderCompanyList();
+    }
     if (event.key === null || event.key === window.SHUKATSU_ORDER.storageKey(companyOrderOwner())) {
       if (state.mode === "cloud") companyLayoutSync.storageChanged();
       else {
@@ -689,9 +701,11 @@ function bindEvents() {
     state.statusFilter = els.statusFilterInput.value;
     renderCompanyList();
   });
-  els.companySortInput.addEventListener("change", () => {
-    setCompanyOrder(els.companySortInput.value, state.companyOrderIds);
+  els.companySortInput.addEventListener("change", () => selectCompanySort(els.companySortInput.value));
+  els.restoreCompanySort.addEventListener("click", () => {
+    setCompanyViewSort("");
     renderCompanyList();
+    els.companySortInput.focus({ preventScroll: true });
   });
   els.listNotice.addEventListener("click", (event) => {
     if (event.target.closest("button")) {
@@ -3317,19 +3331,58 @@ function companyOrderOwner() {
   return state.session?.user?.id ? `cloud:${state.session.user.id}` : "";
 }
 
+// A local view can temporarily override the synced layout. Its sort key
+// never goes into company_layouts or replaces the user's manual order.
+function companyViewSortKey(owner) {
+  return "shukatsu-tracker-company-sort-view:" + encodeURIComponent(owner);
+}
+
+function readCompanyViewSort(owner) {
+  if (!owner) return "";
+  try {
+    const mode = localStorage.getItem(companyViewSortKey(owner));
+    return window.SHUKATSU_SORT.isExtra(mode) ? mode : "";
+  } catch { return ""; }
+}
+
+function setCompanyViewSort(mode) {
+  const owner = companyOrderOwner();
+  if (!owner || owner !== state.companyOrderOwner) return;
+  els.companySortInput.value = mode || state.companySort;
+  if (state.companyViewSort === mode) return;
+  state.companyViewSort = mode;
+  try {
+    const key = companyViewSortKey(owner);
+    if (mode) localStorage.setItem(key, mode);
+    else localStorage.removeItem(key);
+  } catch {
+    showToast("表示順をこのブラウザーに保存できませんでした。");
+  }
+}
+
+function selectCompanySort(mode) {
+  if (window.SHUKATSU_SORT.isExtra(mode)) setCompanyViewSort(mode);
+  else if (mode === state.companySort) setCompanyViewSort("");
+  else setCompanyOrder(mode, state.companyOrderIds);
+  renderCompanyList();
+}
+
 function loadCompanyOrder() {
   const owner = companyOrderOwner();
   const { sort, ids } = window.SHUKATSU_ORDER.read(localStorage, owner);
   state.companyOrderOwner = owner;
-  state.companySort = els.companySortInput.value = sort;
+  state.companySort = sort;
+  state.companyViewSort = readCompanyViewSort(owner);
+  els.companySortInput.value = state.companyViewSort || sort;
   state.companyOrderIds = ids;
   if (state.mode === "cloud") companyLayoutSync.setScope(state.session?.user?.id, state.userScopeVersion);
 }
 
-function setCompanyOrder(sort, ids) {
+function setCompanyOrder(sort, ids, viewSort = "") {
   const owner = companyOrderOwner();
-  if (!owner || owner !== state.companyOrderOwner) return false;
-  state.companySort = els.companySortInput.value = sort;
+  if (!owner || owner !== state.companyOrderOwner || !window.SHUKATSU_ORDER.isLayoutSort(sort)) return false;
+  state.companySort = sort;
+  setCompanyViewSort(viewSort);
   state.companyOrderIds = ids;
   if (state.mode === "cloud") {
     void companyLayoutSync.change({ sort, ids });
@@ -3343,7 +3396,8 @@ function applyCloudCompanyLayout({ sort, ids }) {
   if (state.mode !== "cloud" || !state.session || companyOrderOwner() !== state.companyOrderOwner) return;
   if (sort === state.companySort && ids.length === state.companyOrderIds.length &&
       ids.every((id, i) => id === state.companyOrderIds[i])) return;
-  state.companySort = els.companySortInput.value = sort;
+  state.companySort = sort;
+  els.companySortInput.value = state.companyViewSort || sort;
   state.companyOrderIds = ids;
   renderCompanyList();
 }
@@ -3390,15 +3444,26 @@ async function putCloudCompanyLayout(owner, value, previous) {
   return data?.[0]?.revision === value.revision;
 }
 
-// Use all siblings for the rank even if a filter matches just one selection.
+function rankCompanyGroups(groups) {
+  const end = new Date(`${state.todayKey}T00:00:00`);
+  end.setDate(end.getDate() + 7);
+  return window.SHUKATSU_SORT.rankGroups(groups, state.companyViewSort, {
+    today: state.todayKey, weekEnd: toDateInputValue(end),
+    priorityScore, simpleStatus, compareCompanyNames, collator: companyNameCollator
+  });
+}
+
+// Preserve the slots of hidden companies when a filtered list is dragged.
 function orderedCompanyGroups() {
-  const groups = window.SHUKATSU_GROUPS.group(activeEntries().sort(sortCompanyEntries));
+  const entries = activeEntries();
+  if (state.companyViewSort) return rankCompanyGroups(window.SHUKATSU_GROUPS.group(entries));
+  const groups = window.SHUKATSU_GROUPS.group(entries.sort(sortCompanyEntries));
   return state.companySort === "manual" ? window.SHUKATSU_ORDER.orderGroups(groups, state.companyOrderIds) : groups;
 }
 
 function saveCompanyPlacement(visibleIds) {
   const owner = companyOrderOwner();
-  const previous = { sort: state.companySort, ids: state.companyOrderIds };
+  const previous = { sort: state.companySort, ids: state.companyOrderIds, viewSort: state.companyViewSort };
   const groups = orderedCompanyGroups();
   const byId = new Map();
   for (const group of groups) {
@@ -3408,7 +3473,7 @@ function saveCompanyPlacement(visibleIds) {
   if (keys.includes(undefined) || new Set(keys).size !== keys.length) return null;
   const ids = window.SHUKATSU_ORDER.mergeOrder(groups, keys);
   if (!setCompanyOrder("manual", ids)) return null;
-  return () => owner === companyOrderOwner() && setCompanyOrder(previous.sort, previous.ids);
+  return () => owner === companyOrderOwner() && setCompanyOrder(previous.sort, previous.ids, previous.viewSort);
 }
 
 async function persistTemplateOrderFromDom() {
@@ -4565,6 +4630,18 @@ function matchesStatusFilter(entry) {
   return simpleStatus(entry.status) === state.statusFilter;
 }
 
+function renderCompanySortNote() {
+  const note = els.companySortNote;
+  const mode = state.companyViewSort;
+  note.hidden = !mode || state.filter === trashFilterValue;
+  if (note.hidden) return;
+  const options = els.companySortInput.options;
+  note.querySelector("span").textContent = els.companySortInput.selectedOptions[0].dataset.hint;
+  note.querySelector("small").hidden = state.mode !== "cloud";
+  const base = Array.from(options).find(option => option.value === state.companySort);
+  els.restoreCompanySort.textContent = base.textContent + "に戻す";
+}
+
 function renderFilterSummary(isTrashView, count) {
   const labels = [];
   if (state.filter !== "all") labels.push(isTrashView ? "ゴミ箱" : state.filter === "インターン" ? "未分類インターン" : state.filter);
@@ -4576,6 +4653,7 @@ function renderFilterSummary(isTrashView, count) {
   els.toggleFilters.classList.toggle("has-filter", labels.length > 0);
   els.statusFilterInput.disabled = isTrashView;
   els.companySortInput.disabled = isTrashView;
+  renderCompanySortNote();
   const filtered = labels.length > 0 || Boolean(state.searchQuery);
   els.clearFiltersButton.disabled = !filtered;
   els.listNotice.hidden = !filtered;
@@ -4692,7 +4770,9 @@ function renderCompanyList() {
   const resultIds = companyResultIds(state.entries, state.statusFilter);
   const candidates = state.entries.filter(entry => (isTrashed(entry) || (resultIds ? resultIds.has(entry.id) : matchesStatusFilter(entry)))
     && matchesDeadlineFilter(entry) && matchesPriorityFilter(entry) && matchesSearchQuery(entry, words));
-  const entries = candidates.filter(matchesListFilter).sort(isTrashView ? sortTrashedEntries : sortCompanyEntries);
+  const entries = candidates.filter(matchesListFilter);
+  if (isTrashView) entries.sort(sortTrashedEntries);
+  else if (!state.companyViewSort) entries.sort(sortCompanyEntries);
   updateCompanyViewButtons();
   updateCompanyFilterButtons(candidates);
   const visibleGroups = isTrashView ? null : window.SHUKATSU_GROUPS.group(entries);
@@ -4795,7 +4875,9 @@ function companyResultBadge(result) {
 function renderCompanyGroups(visibleEntries, groups = window.SHUKATSU_GROUPS.group(visibleEntries)) {
   const model = window.SHUKATSU_GROUPS;
   const byCompany = new Map(model.group(state.entries).map(group => [group.key, group.entries]));
-  if (state.companySort === "manual") {
+  if (state.companyViewSort) {
+    groups = rankCompanyGroups(groups);
+  } else if (state.companySort === "manual") {
     const visible = new Map(groups.map(group => [group.key, group]));
     groups = orderedCompanyGroups().map(group => visible.get(group.key)).filter(Boolean);
   }

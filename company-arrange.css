@@ -10,6 +10,7 @@
 }
 @container (max-width: 405px) {
   .company-search:has(#arrangeCompanies:not([hidden])) { gap: 6px; }
+  .company-sort .ui-icon { display: none; }
   #companySortInput { font-size: 13px; padding-inline: 6px; }
   #toggleFilters { padding-inline: 7px; }
 }

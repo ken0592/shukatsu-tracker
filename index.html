@@ -229,19 +229,40 @@
                 <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="7.5"/><path d="m16 16 5 5"/></svg>
                 <input id="companySearchInput" type="search" aria-label="キーワード" placeholder="企業名・ES・メモで検索" />
               </label>
-              <select id="companySortInput" aria-label="企業の並び順">
-                <option value="name">企業名順</option>
-                <option value="deadline">締切が近い順</option>
-                <option value="priority">志望度順</option>
-                <option value="updated">更新が新しい順</option>
-                <option value="manual">手動順</option>
-              </select>
+              <label class="company-sort">
+                <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h11M4 11h8M4 16h5M18 5v15m-4-4 4 4 4-4"/></svg>
+                <span>並び順</span>
+                <select id="companySortInput" aria-label="企業の並び順" aria-controls="companyList">
+                  <optgroup label="選考と予定">
+                    <option value="smart" data-hint="7日以内の締切・予定が近い企業から。次に志望度、進捗の順で優先します。">おすすめ順</option>
+                    <option value="deadline">締切が近い順</option>
+                    <option value="event" data-hint="面接や説明会など、進行中の選考で今日以降の予定が近い順です。ES締切は締切順に含まれます。">予定が近い順</option>
+                    <option value="progress" data-hint="選考中 → 応募済み → 気になる → 採用 → 不採用 → 辞退の順です。">進捗順</option>
+                    <option value="priority">志望度順</option>
+                  </optgroup>
+                  <optgroup label="企業と記録">
+                    <option value="name" selected>企業名順</option>
+                    <option value="industry" data-hint="業種ごとに企業名順で並べます。業種が未入力の企業は最後に表示します。">業種順</option>
+                    <option value="created" data-hint="企業を最初に登録した日が新しい順です。">登録が新しい順</option>
+                    <option value="updated">更新が新しい順</option>
+                    <option value="stale" data-hint="最後の更新から時間が経った企業を先に表示します。">更新が古い順</option>
+                  </optgroup>
+                  <optgroup label="自分で配置">
+                    <option value="manual">手動順</option>
+                  </optgroup>
+                </select>
+              </label>
               <button type="button" id="arrangeCompanies" class="secondary-button" aria-controls="companyList" aria-pressed="false" aria-label="企業カードの配置変更" title="ドラッグで挿入、2枚タップで交換（スマホは長押しでも開始）" hidden>
                 <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v20M2 12h20M9 5l3-3 3 3M9 19l3 3 3-3M5 9l-3 3 3 3M19 9l3 3-3 3"/></svg><span>配置変更</span>
               </button>
               <button type="button" id="toggleFilters" class="secondary-button" aria-controls="companyFilters" aria-expanded="false">
                 <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h4m4 0h10M3 17h10m4 0h4"/><circle cx="9" cy="7" r="2.3"/><circle cx="15" cy="17" r="2.3"/></svg><span>絞り込み</span>
               </button>
+            </div>
+            <div id="companySortNote" hidden>
+              <small title="この並び順は今使っているブラウザーに保存されます">この端末</small>
+              <span role="status"></span>
+              <button type="button" id="restoreCompanySort"></button>
             </div>
             <div id="companyFilters">
               <div class="filter-row track-filter-row" role="group" aria-label="選考タイプ">
@@ -773,6 +794,7 @@
     <script src="./company-groups.js"></script>
     <script src="./company-pins.js"></script>
     <script src="./company-order.js"></script>
+    <script src="./company-sort.js"></script>
     <script src="./company-layout-sync.js"></script>
     <script src="./company-arrange.js"></script>
     <script src="./csv-import.js"></script>

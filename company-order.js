@@ -3,6 +3,7 @@
 
   const prefix = "shukatsu-tracker-company-order:";
   const sorts = new Set(["name", "deadline", "priority", "updated", "manual"]);
+  const isLayoutSort = mode => sorts.has(mode);
   const validOwner = owner => typeof owner === "string" && owner.trim().length > 0;
   const uuid = value => typeof value === "string" &&
     /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(value) ? value.toLowerCase() : null;
@@ -32,7 +33,7 @@
     const ids = key && owner.startsWith("cloud:") && Array.isArray(value?.ids)
       ? value.ids.map(uuid) : value?.ids;
     return {
-      sort: sorts.has(value?.sort) ? value.sort : "name",
+      sort: isLayoutSort(value?.sort) ? value.sort : "name",
       ids: cleanIds(ids),
       revision: uuid(value?.revision),
       pending: uuid(value?.pending)
@@ -48,7 +49,7 @@
     const key = storageKey(owner);
     if (!key || !storage || typeof storage.setItem !== "function") return false;
     const value = {
-      sort: sorts.has(settings?.sort) ? settings.sort : "name",
+      sort: isLayoutSort(settings?.sort) ? settings.sort : "name",
       ids: cleanIds(settings?.ids)
     };
     // A single storage transaction keeps an unsent edit together with its base.
@@ -97,7 +98,7 @@
     });
   }
 
-  const api = { storageKey, read, readRecord, write, orderGroups, mergeOrder };
+  const api = { isLayoutSort, storageKey, read, readRecord, write, orderGroups, mergeOrder };
   global.SHUKATSU_ORDER = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })(typeof window !== "undefined" ? window : globalThis);
