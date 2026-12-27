@@ -20,6 +20,8 @@ function harness() {
     refreshCloudEntryColumnSupport: async () => {},
     refreshCompanyPins() {},
     refreshCompanyLayout() {},
+    companyOrderOwner: () => "cloud:owner",
+    companyArchive: { setScope() {}, async refresh() {} },
     renderMode() {}, render() { calls.push(state.cloudLoadError); },
     fromDbEntry: row => row, fromDbTemplate: row => row,
     supabaseClient: { from: table => ({ select: () => ({ order: () => context.read(table) }) }) }

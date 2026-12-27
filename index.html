@@ -222,7 +222,13 @@
 
           <article class="panel wide-panel company-panel" id="companyPanel">
             <div class="company-heading">
-              <h2><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 21h20M4 21V5a2 2 0 0 1 2-2h7a2 2 0 0 1 2 2v16M15 9h4a2 2 0 0 1 2 2v10M8 7h3M8 11h3M8 15h3M18 13h.3M18 17h.3"/></svg>企業一覧 <span id="companyResultCount" role="status"></span></h2>
+              <div class="company-collections">
+                <h2><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 21h20M4 21V5a2 2 0 0 1 2-2h7a2 2 0 0 1 2 2v16M15 9h4a2 2 0 0 1 2 2v10M8 7h3M8 11h3M8 15h3M18 13h.3M18 17h.3"/></svg><span id="companyListTitle">企業一覧</span> <span id="companyResultCount" role="status"></span></h2>
+                <button class="secondary-button" id="toggleArchive" type="button" aria-controls="companyList" title="使わなくなった企業をまとめて保管">
+                  <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="5" rx="1.5"/><path d="M5 9v10q0 1 1 1h12q1 0 1-1V9M10 13h4"/></svg>
+                  <span>アーカイブ</span><strong id="archiveCount">0</strong>
+                </button>
+              </div>
               <div class="view-toggle" role="group" aria-label="企業一覧の表示切り替え">
                 <button class="view-button active" data-view-mode="normal" type="button"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><rect x="2" y="3" width="16" height="14" rx="2"/><path d="M2 8h16"/></svg>通常</button>
                 <button class="view-button" data-view-mode="medium" type="button"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><rect x="2" y="3" width="6" height="14" rx="1"/><rect x="12" y="3" width="6" height="14" rx="1"/></svg>中型</button>
@@ -230,6 +236,13 @@
                 <button class="view-button" data-view-mode="ultra-compact" type="button"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><rect x="2" y="3" width="4" height="4" rx=".7"/><rect x="8" y="3" width="4" height="4" rx=".7"/><rect x="14" y="3" width="4" height="4" rx=".7"/><rect x="2" y="10" width="4" height="4" rx=".7"/><rect x="8" y="10" width="4" height="4" rx=".7"/><rect x="14" y="10" width="4" height="4" rx=".7"/></svg>超コンパクト</button>
                 <button class="view-button" data-view-mode="icon" type="button" aria-label="ウルトラコンパクト" title="ウルトラコンパクト（アイコンのみ）"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><rect x="2" y="2" width="4" height="4" rx=".7"/><rect x="8" y="2" width="4" height="4" rx=".7"/><rect x="14" y="2" width="4" height="4" rx=".7"/><rect x="2" y="8" width="4" height="4" rx=".7"/><rect x="8" y="8" width="4" height="4" rx=".7"/><rect x="14" y="8" width="4" height="4" rx=".7"/><rect x="2" y="14" width="4" height="4" rx=".7"/><rect x="8" y="14" width="4" height="4" rx=".7"/><rect x="14" y="14" width="4" height="4" rx=".7"/></svg><span>ウルトラコンパクト</span></button>
               </div>
+            </div>
+            <div class="archive-tools" id="archiveTools" hidden>
+              <div>
+                <p>ここに移した企業は、通常の一覧や締切・予定から外れます。企業詳細からいつでも戻せます。</p>
+                <small id="archiveStorageNote"></small>
+              </div>
+              <button type="button" class="secondary-button small-button" id="archiveRejected" hidden>全選考不採用の企業をまとめて移す</button>
             </div>
             <div class="company-search">
               <label class="keyword-search">
@@ -616,6 +629,17 @@
       <div class="form-actions"><button class="secondary-button" id="cancelDeleteSelectionButton" type="button">キャンセル</button><button class="delete-button" id="confirmDeleteSelectionButton" type="button">この選考だけを削除</button></div>
     </dialog>
 
+    <dialog class="entry-dialog" id="archiveDialog" aria-labelledby="archiveTitle" aria-describedby="archiveDescription">
+      <h2 id="archiveTitle">アーカイブに移す</h2>
+      <p id="archiveDescription"></p>
+      <ul id="archiveTargets"></ul>
+      <p class="field-hint" id="archiveSaveNote"></p>
+      <div class="form-actions">
+        <button type="button" class="secondary-button" id="cancelArchive">キャンセル</button>
+        <button type="button" class="primary-button" id="confirmArchive">アーカイブに移す</button>
+      </div>
+    </dialog>
+
     <dialog class="entry-dialog" id="addBranchDialog" aria-labelledby="addBranchTitle">
       <div class="form-heading"><h2 id="addBranchTitle">企業内に選考を追加</h2><button class="icon-button" id="closeAddBranchButton" type="button" aria-label="閉じる">×</button></div>
       <p>企業情報を引き継ぎ、ES・メモ・進捗はこの選考用に作ります。</p>
@@ -634,7 +658,13 @@
         </div>
 
         <section class="company-branch-navigation" aria-label="この企業の選考">
-          <div class="selection-toolbar"><strong>この企業の選考</strong><button class="delete-button small-button" id="deleteBranchButton" type="button">この選考を削除</button></div>
+          <div class="selection-toolbar">
+            <strong>この企業の選考</strong>
+            <div class="selection-actions">
+              <button class="secondary-button small-button" id="archiveCompany" type="button">企業をアーカイブ</button>
+              <button class="delete-button small-button" id="deleteBranchButton" type="button">この選考を削除</button>
+            </div>
+          </div>
           <div id="detailBranchNavigation" class="branch-choices"></div>
           <p class="field-hint">選考を切り替えると、編集中のES・メモを自動保存します。</p>
         </section>
@@ -801,6 +831,7 @@
     <script src="./company-icons.js"></script>
     <script src="./company-groups.js"></script>
     <script src="./company-pins.js"></script>
+    <script src="./company-archive.js"></script>
     <script src="./company-order.js"></script>
     <script src="./company-sort.js"></script>
     <script src="./company-usage.js"></script>

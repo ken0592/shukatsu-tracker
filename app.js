@@ -85,6 +85,11 @@ const state = {
   pendingStatusChanges: new Set(),
   templates: [],
   filter: "all",
+  archiveView: false,
+  archive: { ids: new Set(), count: 0, rejected: [] },
+  archivePrompt: null,
+  archiveSaving: false,
+  archiveRefreshPending: false,
   searchQuery: "",
   statusFilter: "all",
   companySort: "name",
@@ -266,6 +271,10 @@ const els = {
   trackTypeInput: document.querySelector("#trackTypeInput"),
   trackTypeHint: document.querySelector("#trackTypeHint"),
   clearFiltersButton: document.querySelector("#clearFiltersButton"),
+  toggleArchive: document.querySelector("#toggleArchive"),
+  archiveCompany: document.querySelector("#archiveCompany"),
+  archiveRejected: document.querySelector("#archiveRejected"),
+  archiveDialog: document.querySelector("#archiveDialog"),
   filterButtons: document.querySelectorAll(".filter-button"),
   viewModeButtons: document.querySelectorAll(".view-button"),
   mascot: document.querySelector("#mascot"),
@@ -331,6 +340,7 @@ const arrangeCompanies = window.SHUKATSU_ARRANGE.mount({
   bar: document.querySelector("#arrangeBar"),
   save: saveCompanyPlacement,
   onEnd() {
+    if (state.archiveRefreshPending) render();
     renderCompanySortNote();
     void refreshCompanyLayout();
   }
@@ -367,6 +377,14 @@ const detailSwipeState = {
 };
 
 const scratchpad = window.SHUKATSU_SCRATCHPAD?.mount();
+const companyArchive = window.SHUKATSU_ARCHIVE.createStore({
+  storage: () => window.localStorage,
+  client: () => supabaseClient,
+  onChange() {
+    if (arrangeCompanies.busy) state.archiveRefreshPending = true;
+    else if (!state.loading) render();
+  }
+});
 const companyPins = window.SHUKATSU_PINS.createStore({
   storage: () => window.localStorage,
   keyOf: (entry) => window.SHUKATSU_GROUPS.key(entry) || entry.id,
@@ -427,6 +445,10 @@ function bindEvents() {
   });
   window.addEventListener("storage", event => {
     const owner = companyOrderOwner();
+    if (owner && (event.key === null || event.key === companyArchive.storageKey(owner))) {
+      if (companyArchive.mode === "cloud") void companyArchive.refresh();
+      else companyArchive.reloadLocal();
+    }
     if (owner && event.key === window.SHUKATSU_USAGE.storageKey(owner)) {
       if (state.companyUsageScores) state.companyUsagePending = true;
       if (els.moreActions.open) updateCompanyUsageControls();
@@ -452,6 +474,7 @@ function bindEvents() {
     refreshLocalDate();
     void refreshCompanyPins();
     void refreshCompanyLayout();
+    if (!arrangeCompanies.busy && !state.loading && !state.archivePrompt) void companyArchive.refresh();
   };
   window.addEventListener("focus", refreshDashboard);
   window.addEventListener("online", refreshDashboard);
@@ -743,6 +766,18 @@ function bindEvents() {
   });
   els.trackTypeInput.addEventListener("change", updateTrackTypeHint);
   els.clearFiltersButton.addEventListener("click", clearCompanyFilters);
+  els.toggleArchive.addEventListener("click", () => {
+    state.archiveView = !state.archiveView;
+    clearCompanyFilters();
+  });
+  els.archiveCompany.addEventListener("click", () => requestCompanyArchive(state.detailEditingId));
+  els.archiveRejected.addEventListener("click", () => requestCompanyArchive());
+  document.querySelector("#confirmArchive").addEventListener("click", confirmCompanyArchive);
+  document.querySelector("#cancelArchive").addEventListener("click", () => els.archiveDialog.close());
+  els.archiveDialog.addEventListener("close", () => {
+    state.archivePrompt = null;
+    document.querySelector("#archiveTargets").replaceChildren();
+  });
   els.emptyTrashButton.addEventListener("click", handleEmptyTrash);
 
   els.filterButtons.forEach((button) => {
@@ -926,6 +961,11 @@ async function init() {
 }
 
 function clearUserScopedUiState(options = {}) {
+  state.archiveView = false;
+  state.archiveSaving = false;
+  state.archivePrompt = null;
+  if (els.archiveDialog.open) els.archiveDialog.close();
+  companyArchive.setScope(companyOrderOwner());
   companyLayoutSync.setScope(null);
   companyPins.setScope(null);
   scratchpad?.setScope(null);
@@ -2361,6 +2401,10 @@ async function handleEntrySubmit(event) {
     }
     resetEntryForm();
     els.entryDialog.close();
+    if (!existingEntry && state.archiveView) {
+      state.archiveView = false;
+      resetCompanyFilters();
+    }
     render();
     const returnToImport = ["ai", "ai-merge", "ai-conflict"].includes(draftKind) && state.aiCards.length;
     if (returnToImport && celebration) {
@@ -3673,6 +3717,7 @@ async function handleDetailSubmit(event) {
 function updateDetailSaveButton() {
   els.saveDetailButton.disabled = state.detailSavePending;
   els.saveDetailButton.textContent = state.detailSavePending ? "安全に保存中..." : "詳細を保存";
+  if (state.detailEditingId) updateArchiveAction();
 }
 
 async function handleOpenBasicEditFromDetail() {
@@ -4232,13 +4277,15 @@ async function loadCloudData() {
   const requestId = ++state.cloudRequestId;
   const isCurrent = () => isCurrentUserScope(scope) && state.cloudRequestId === requestId;
   state.loading = true;
+  companyArchive.setScope(companyOrderOwner());
   renderMode();
   try {
     await refreshCloudEntryColumnSupport(scope, requestId);
     if (!isCurrent()) return;
     const [entries, templates] = await Promise.all([
       supabaseClient.from("entries").select("*").order("created_at", { ascending: false }),
-      supabaseClient.from("es_templates").select("*").order("updated_at", { ascending: false })
+      supabaseClient.from("es_templates").select("*").order("updated_at", { ascending: false }),
+      companyArchive.refresh()
     ]);
     if (!isCurrent()) return;
     // A failed read must never replace an already displayed collection with an empty one.
@@ -4631,6 +4678,9 @@ async function updateCloudTemplate(template, scope = captureUserScope()) {
 }
 
 function render() {
+  companyArchive.setScope(companyOrderOwner());
+  state.archive = collectCompanyArchive(state.entries, companyArchive);
+  state.archiveRefreshPending = false;
   renderMode();
   if (els.aiImportDialog.open) {
     // The import dialog can open before the first cloud read completes.
@@ -4701,6 +4751,129 @@ function renderMode() {
   }
 }
 
+// Keep a company together even when the user is filtering by one track.
+// A newly added selection should bring the company and its dates back into view.
+function collectCompanyArchive(entries, store) {
+  const model = window.SHUKATSU_GROUPS;
+  const ids = new Set(), rejected = [];
+  let count = 0;
+  for (const group of model.group(entries.filter(entry => !isTrashed(entry)))) {
+    if (group.entries.every(entry => store.has(entry.id))) {
+      count++;
+      for (const entry of group.entries) ids.add(entry.id);
+    } else if (model.resultSummary(group.entries)?.kind === "rejected") {
+      rejected.push(group);
+    }
+  }
+  return { ids, count, rejected };
+}
+
+function archiveStorageNote() {
+  if (companyArchive.mode === "cloud") return "アーカイブは同じアカウントの端末間で同期されます。";
+  if (companyArchive.mode === "error") return "アーカイブを同期できません。接続を確認し、同期更新してください。";
+  if (companyArchive.mode === "pending") return "アーカイブを確認中です。";
+  return "アーカイブの状態はこのブラウザーだけに保存されます。";
+}
+
+function archiveUnavailable() {
+  return state.loading || state.archiveSaving || Boolean(state.cloudLoadError)
+    || companyArchive.mode === "pending" || companyArchive.mode === "error";
+}
+
+function updateArchiveAction() {
+  const id = state.detailEditingId;
+  const archived = state.archive.ids.has(id);
+  const button = els.archiveCompany;
+  button.hidden = !state.entries.some(entry => entry.id === id && !isTrashed(entry));
+  button.disabled = archiveUnavailable() || state.detailSavePending;
+  button.textContent = archived ? "企業一覧に戻す" : "企業をアーカイブ";
+  button.title = archiveStorageNote();
+}
+
+function renderArchiveControls() {
+  const viewing = state.archiveView;
+  const toggle = els.toggleArchive;
+  document.querySelector("#companyListTitle").textContent = viewing ? "アーカイブ" : "企業一覧";
+  toggle.querySelector("span").textContent = viewing ? "企業一覧に戻る" : "アーカイブ";
+  toggle.title = viewing ? "通常の企業一覧に戻る" : "使わなくなった企業をまとめて保管";
+  const badge = document.querySelector("#archiveCount");
+  badge.hidden = viewing;
+  badge.textContent = state.archive.count;
+  document.querySelector(".trash-filter-button").hidden = viewing;
+  document.querySelector("#archiveTools").hidden = !viewing;
+  document.querySelector("#archiveStorageNote").textContent = archiveStorageNote();
+  const count = state.archive.rejected.length;
+  els.archiveRejected.hidden = !viewing || !count;
+  els.archiveRejected.disabled = archiveUnavailable() || state.pendingStatusChanges.size > 0;
+  els.archiveRejected.textContent = `全選考不採用の${count}社をまとめて移す`;
+  if (state.detailEditingId) updateArchiveAction();
+}
+
+function archiveTargets(id) {
+  if (!id) return state.archive.rejected;
+  const groups = window.SHUKATSU_GROUPS.group(activeEntries());
+  return groups.filter(group => group.entries.some(entry => entry.id === id));
+}
+
+function requestCompanyArchive(id = "") {
+  if (archiveUnavailable() || state.archivePrompt || (!id && !state.archiveView)) return;
+  const groups = archiveTargets(id);
+  if (!groups.length) return;
+  const moving = !id || !state.archive.ids.has(id);
+  const action = moving ? "アーカイブに移す" : "企業一覧に戻す";
+  const targets = document.querySelector("#archiveTargets");
+  targets.innerHTML = groups.map(group => {
+    const tracks = group.entries.map(entry => `${entry.trackType}（${simpleStatus(entry.status)}）`);
+    return `<li>${escapeHtml(group.companyName)}<small>${escapeHtml(tracks.join(" ・ "))}</small></li>`;
+  }).join("");
+  document.querySelector("#archiveTitle").textContent = id ? action : `全選考不採用の${groups.length}社を移す`;
+  document.querySelector("#archiveDescription").textContent = moving
+    ? "以下の企業の全選考を一覧・締切・カレンダーから外します。ESやメモ、選考結果は残り、いつでも戻せます。"
+    : "この企業の全選考を一覧に戻し、締切や予定を再表示します。";
+  const save = id && hasUnsavedSelectionDetails(id) ? "編集中のES・メモも保存します。" : "";
+  document.querySelector("#archiveSaveNote").textContent = save + archiveStorageNote();
+  document.querySelector("#confirmArchive").textContent = action;
+  state.archivePrompt = { id, moving, groups, scope: captureUserScope() };
+  els.archiveDialog.showModal();
+  document.querySelector("#cancelArchive").focus();
+}
+
+async function confirmCompanyArchive() {
+  const prompt = state.archivePrompt;
+  if (!prompt || state.archiveSaving) return;
+  const { id, moving, groups, scope } = prompt;
+  state.archivePrompt = null;
+  els.archiveDialog.close();
+  if (!isCurrentUserScope(scope) || archiveUnavailable()) return;
+  state.archiveSaving = true;
+  renderArchiveControls();
+  try {
+    if (id && (state.detailEditingId !== id || !await prepareBranchNavigation())) return;
+    if (companyArchive.busy) await companyArchive.refresh();
+    if (!isCurrentUserScope(scope)) return;
+    // Do not silently expand a confirmed batch if a new branch or result arrived.
+    const signature = list => JSON.stringify(list.flatMap(group =>
+      group.entries.map(entry => [group.key, entry.id, entry.trackType, entry.status])));
+    const ids = groups.flatMap(group => group.entries.map(entry => entry.id));
+    if (signature(groups) !== signature(archiveTargets(id)) || ids.some(key =>
+      state.pendingStatusChanges.has(key) || state.pendingSelectionChanges.has(key) || state.archive.ids.has(key) === moving)) {
+      showToast("選考に変更がありました。移動する企業をもう一度確認してください。");
+      return;
+    }
+    const saved = await companyArchive.set(ids, moving);
+    if (!isCurrentUserScope(scope)) return;
+    if (!saved) return showToast("アーカイブを保存できませんでした。しばらくしてからもう一度お試しください。");
+    const target = id ? groups[0].companyName : `${groups.length}社`;
+    showToast(target + (moving ? "をアーカイブに移しました。" : "を企業一覧に戻しました。"));
+    els.toggleArchive.focus({ preventScroll: true });
+  } finally {
+    if (isCurrentUserScope(scope)) {
+      state.archiveSaving = false;
+      renderArchiveControls();
+    }
+  }
+}
+
 function updateCompanyFilterButtons(candidates) {
   els.filterButtons.forEach(button => {
     const filter = button.dataset.filter;
@@ -4756,6 +4929,7 @@ function renderCompanySortNote() {
 }
 
 function renderFilterSummary(isTrashView, count) {
+  renderArchiveControls();
   const labels = [];
   if (state.filter !== "all") labels.push(isTrashView ? "ゴミ箱" : state.filter === "インターン" ? "未分類インターン" : state.filter);
   if (!isTrashView && state.statusFilter !== "all") labels.push(els.statusFilterInput.selectedOptions[0].textContent);
@@ -4778,6 +4952,7 @@ function renderFilterSummary(isTrashView, count) {
 function matchesStandaloneListFilter(entry, filter) {
   if (filter === trashFilterValue) return isTrashed(entry);
   if (isTrashed(entry)) return false;
+  if (Boolean(state.archive?.ids.has(entry.id)) !== Boolean(state.archiveView)) return false;
   if (filter === "all") return true;
   if (filter === "active") return isActive(entry);
   if (filter === "finished") return isFinished(entry);
@@ -4894,7 +5069,7 @@ function renderCompanyList() {
   const visibleGroups = isTrashView ? null : window.SHUKATSU_GROUPS.group(entries);
   const count = isTrashView ? entries.length : visibleGroups.length;
   renderFilterSummary(isTrashView, count);
-  arrangeCompanies.start.hidden = isTrashView || count < 2;
+  arrangeCompanies.start.hidden = isTrashView || state.archiveView || count < 2;
   els.companyList.classList.toggle("trash-view", isTrashView);
   // Do not offer a bulk deletion of hidden records when the trash is filtered.
   els.emptyTrashButton.hidden = !isTrashView || !entries.length || entries.length !== trashEntries.length;
@@ -4910,6 +5085,10 @@ function renderCompanyList() {
       els.companyList.innerHTML = emptyState("データの読み込みに失敗しました。同期更新をお試しください。");
     } else if (isTrashView && !trashEntries.length) {
       els.companyList.innerHTML = emptyState("ゴミ箱は空です。削除した選考はここから復元できます。");
+    } else if (state.archiveView && !state.archive.count) {
+      els.companyList.innerHTML = emptyState("アーカイブは空です。企業詳細の「企業をアーカイブ」から移せます。");
+    } else if (!state.archiveView && state.archive?.count && els.listNotice.hidden) {
+      els.companyList.innerHTML = emptyState("すべての企業がアーカイブにあります。上の「アーカイブ」から確認できます。");
     } else if (!isTrashView && !activeEntries().length && els.listNotice.hidden) {
       els.companyList.innerHTML = `<div class="empty-state onboarding"><strong>最初の企業を登録しましょう</strong>
         <p>企業名だけで始められます。締切日や面接日を入れると、予定にも表示されます。</p>
@@ -5318,6 +5497,7 @@ async function handleCompanyStatusChange(control) {
 }
 
 function renderDetailBranches(entry) {
+  updateArchiveAction();
   const model = window.SHUKATSU_GROUPS;
   els.detailBranchNavigation.innerHTML = model.branches(state.entries, entry).map((branch) =>
     `<button class="secondary-button small-button" data-switch-branch="${escapeAttribute(branch.id)}" aria-pressed="${branch.id === entry.id}" type="button">${escapeHtml(branch.trackType === "インターン" ? "未分類インターン" : branch.trackType)}</button>`
@@ -5530,7 +5710,7 @@ function refreshLocalDate(now = new Date()) {
 function scheduleItems(entries) {
   const items = [];
   for (const entry of entries) {
-    if (isTrashed(entry)) continue;
+    if (isTrashed(entry) || state.archive?.ids.has(entry.id)) continue;
     const esDeadline = entry.eventType === "ES締切";
     const duplicate = esDeadline && entry.eventDate === entry.deadline;
     if (entry.deadline && !duplicate) {
@@ -6614,7 +6794,7 @@ function renderMascotAgenda(schedule) {
   els.mascot.setAttribute("aria-label", `締切とやることを確認　${reminder}`);
   if (els.mascotHelpPanel.hidden) return;
 
-  const actionCards = state.entries.filter(isActive).map(entry => ({
+  const actionCards = state.entries.filter(entry => isActive(entry) && !state.archive?.ids.has(entry.id)).map(entry => ({
     entry, tasks: SHUKATSU_ORGANIZER.splitMemo(entry.memo).tasks.filter(task => !task.done)
   })).filter(item => item.tasks.length);
   const row = (entry, label, text) => `
