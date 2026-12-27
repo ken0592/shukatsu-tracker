@@ -248,6 +248,47 @@
     return name && companyKey(name).length >= 2 ? name : "";
   }
 
+  // Share only Qwen's name suggestions between the form and bulk runs. Never
+  // reuse a choice of company or image, since the site's hints can change.
+  let suggestionCaches = new WeakMap();
+  function resetAiCache() { suggestionCaches = new WeakMap(); }
+
+  async function requestAliases(suggest, names, signal) {
+    signal.throwIfAborted();
+    if (!suggestionCaches.has(suggest)) suggestionCaches.set(suggest, new Map());
+    const cache = suggestionCaches.get(suggest);
+    const keys = names.map((name) => name.toLowerCase());
+    const missing = [];
+    const slots = keys.map((key, index) => {
+      const saved = cache.get(key);
+      if (saved && !saved.signal?.aborted && saved.expires > Date.now()) return saved;
+      const slot = { key, name: names[index], signal, expires: Date.now() + 600000 };
+      missing.push(slot);
+      return slot;
+    });
+    let remainingToday;
+    if (missing.length) {
+      const work = suggest(missing.map((slot) => slot.name), signal);
+      missing.forEach((slot, index) => {
+        if (cache.size >= 300) cache.delete(cache.keys().next().value);
+        cache.set(slot.key, slot);
+        slot.work = work.then((result) => {
+          signal.throwIfAborted();
+          remainingToday = result.remainingToday;
+          delete slot.signal;
+          return result.suggestions?.find((item) => item.index === index);
+        }).catch((error) => {
+          if (cache.get(slot.key) === slot) cache.delete(slot.key);
+          throw error;
+        });
+      });
+    }
+    const values = await Promise.all(slots.map((slot) => slot.work));
+    signal.throwIfAborted();
+    return { suggestions: values.flatMap((item, index) => item ? [{ ...item, index }] : []),
+      cached: !missing.length, remainingToday };
+  }
+
   // Qwen suggests words, never image URLs. Only the normal lookup can establish
   // an identity for bulk saving. Uncorroborated domains require a separate click.
   async function lookupSuggestions(entry, suggestion, signal) {
@@ -464,10 +505,12 @@
         let result;
         try {
           if (signal.aborted) break;
-          result = await suggestAliases(batch.map((group) => group.name), signal);
+          result = await requestAliases(suggestAliases, batch.map((group) => group.name), signal);
           if (signal.aborted) break;
-          progress.aiCalls++;
-          progress.remainingToday = result.remainingToday;
+          if (!result.cached) {
+            progress.aiCalls++;
+            progress.remainingToday = result.remainingToday;
+          }
         } catch (error) {
           if (error.status === 422) continue;
           if (!signal.aborted) progress.reason = "Qwenの再検索を終了しました。" + error.message;
@@ -514,6 +557,7 @@
   function createPicker({ form, panel, button, queryInput, summary, aiPanel, getSuggestAliases }) {
     const { companyName, mypageUrl, officialUrl, logoUrl } = form.elements;
     let timer, controller, aiController, version = 0, automaticLogo = "";
+    let aiTimer, aiReadyAt = 0, composing = false;
     const signature = () => JSON.stringify([companyName.value, mypageUrl.value, officialUrl.value, queryInput?.value]);
     function summarize(text, imageUrl = "") {
       if (!summary) return;
@@ -526,6 +570,7 @@
       }
     }
     function clearAi() {
+      clearTimeout(aiTimer);
       aiController?.abort();
       aiController = null;
       if (aiPanel) { aiPanel.hidden = true; aiPanel.textContent = ""; }
@@ -539,6 +584,7 @@
     }
     function reset() {
       cancel(); automaticLogo = "";
+      aiReadyAt = 0; composing = false;
       if (queryInput) queryInput.value = "";
       summarize("");
     }
@@ -552,7 +598,7 @@
       timer = setTimeout(() => search(false), 800);
     }
 
-    function offerAi(previous, current) {
+    function offerAi(previous, current, automatic = false) {
       if (!aiPanel || !current() || !aiPanel.hidden) return;
       const name = aiName(queryInput?.value.trim() || companyName.value);
       if (!name) return;
@@ -568,24 +614,30 @@
       retry.className = "secondary-button small-button";
       retry.type = "button";
       retry.textContent = "Qwenで再検索";
+      retry.hidden = automatic;
       note.textContent = "「" + name + "」だけをCloudflareに送ります。別名などの提案が返るとAI利用枠を1回使います。";
       aiPanel.append(retry);
-      retry.addEventListener("click", async () => {
+      async function runAi() {
         const suggest = getSuggestAliases?.();
-        if (!current() || !suggest || retry.disabled) return;
+        if (!current() || !suggest || retry.disabled || (automatic && (composing || logoUrl.value.trim()))) return;
         const request = aiController = new AbortController();
         const active = () => current() && aiController === request && !request.signal.aborted;
         retry.disabled = true;
+        button.disabled = true;
+        summarize("Qwenで再検索中…");
         note.textContent = "Qwenで「" + name + "」の正式名や英語名を調べています…";
         let quota = "", timeout;
         try {
-          const response = await suggest([name], request.signal);
+          const response = await requestAliases(suggest, [name], request.signal);
           if (!active()) return;
-          quota = Number.isInteger(response.remainingToday) ? " 本日のAI利用枠は残り" + response.remainingToday + "回です。" : "";
+          quota = response.cached ? " 前回の提案を再利用しました。" :
+            Number.isInteger(response.remainingToday) ? " 本日のAI利用枠は残り" + response.remainingToday + "回です。" : "";
           note.textContent = "企業情報と照合しています…";
           timeout = setTimeout(() => {
             if (!active()) return;
             request.abort();
+            button.disabled = false;
+            summarize("照合できません");
             note.textContent = "企業情報の照合がタイムアウトしました。通常検索で再度お試しください。" + quota;
           }, 34000);
           const suggestion = response.suggestions?.find((item) => item.index === 0);
@@ -595,12 +647,15 @@
           retry.hidden = true;
           const found = result.candidates.length > 0;
           const label = result.aliases.length ? "Qwenの提案「" + result.aliases.join("」「") + "」で再検索しました。" : "";
-          note.textContent = label + (found ? "企業名とドメインを確認して画像を選んでください。" : "別名で確認できる企業はありませんでした。") + quota;
-          const show = (items) => {
-            const candidates = [...new Map([...items, ...previous.candidates].map((item) => [item.id, item])).values()];
-            display({ candidates, automaticId: "" }, active, request.signal, false, { aiResult: true });
+          note.textContent = label + (found ? "企業名とドメインを確認してください。" : "別名で確認できる企業はありませんでした。") + quota;
+          const show = (items, automaticId = "") => {
+            const combined = automatic ? items : [...items, ...previous.candidates];
+            const candidates = combined.filter((item, i) => combined.findIndex((other) => other.id === item.id) === i);
+            const allowAuto = automatic && !queryInput?.value.trim() && !logoUrl.value.trim() && Boolean(automaticId);
+            display({ candidates, automaticId }, active, request.signal, allowAuto, { aiResult: true });
           };
-          if (found) show(result.candidates);
+          if (found) show(result.candidates, result.automaticId);
+          else summarize(result.unverified ? "ドメイン要確認" : "候補なし");
           if (result.unverified) {
             const domain = result.unverified;
             const check = document.createElement("button");
@@ -617,10 +672,23 @@
           }
         } catch (error) {
           if (!active()) return;
+          summarize(logoUrl.value ? "設定済み" : error.status === 422 ? "候補なし" : "Qwen再検索不可");
           note.textContent = error.message + quota;
-          retry.disabled = Boolean(quota) || error.status === 429;
-        } finally { clearTimeout(timeout); }
-      });
+          retry.hidden = Boolean(quota) || error.status === 429 || error.status === 422;
+          retry.disabled = retry.hidden;
+        } finally {
+          clearTimeout(timeout);
+          if (active()) button.disabled = false;
+        }
+      }
+      retry.addEventListener("click", runAi);
+      if (!automatic) return;
+      const delay = aiReadyAt - Date.now();
+      if (delay > 0) {
+        summarize("Qwen再検索待ち");
+        aiTimer = setTimeout(runAi, delay);
+      } else void runAi();
+      return true;
     }
 
     function display(result, current, signal, allowAuto, { retryOfficial = false, includeCommon = true, aiResult = false } = {}) {
@@ -651,18 +719,23 @@
           if (best && best !== logoUrl.value) apply(matches.find((item) => item.image.url === best), true);
         }
         if (selected) return;
-        if (!pending && !aiResult && (!ready.length || !result.automaticId)) offerAi(result, current);
         if (ready.length) {
           message.textContent = "企業名とドメインを確認し、使う画像を選んでください。";
-          summarize("候補あり");
+          summarize(aiResult ? "Qwenの候補あり" : "候補あり");
+          if (!pending && !aiResult && !result.automaticId) offerAi(result, current);
         } else if (pending) {
           message.textContent = "画像を確認しています…";
+          if (aiResult) summarize("画像を確認中…");
         } else {
+          if (!aiResult && offerAi(result, current, !logoUrl.value.trim())) {
+            message.textContent = "通常検索では画像が見つかりませんでした。";
+            return;
+          }
           message.textContent = result.candidates.length === 1 && result.candidates[0].id === "official"
             ? "公式サイトのアイコンを取得できませんでした。別名や英語名で検索するか、画像URLを指定してください。"
             : (options.length ? "画像を読み込めませんでした。" : "候補が見つかりませんでした。")
               + "別の社名で再検索するか、公式サイトURL・画像URLを入力してください。";
-          summarize(logoUrl.value ? "設定済み" : !aiResult && aiPanel && !aiPanel.hidden && getSuggestAliases?.() ? "Qwenで再検索可" : "候補なし");
+          summarize(logoUrl.value ? "設定済み" : "候補なし");
         }
       }
 
@@ -724,6 +797,7 @@
 
     async function search(manual) {
       cancel();
+      if (manual) aiReadyAt = 0;
       const requestId = version, snapshot = signature();
       const current = () => version === requestId && snapshot === signature();
       const alternate = queryInput?.value.trim();
@@ -748,10 +822,19 @@
           : error.name === "TypeError" || error.name === "SyntaxError" ? "検索に接続できません。公式サイトURLからも探せます。" : error.message;
         if (!error.stopBatch) offerAi({ candidates: [] }, current);
       } finally {
-        clearTimeout(timeout); if (current()) button.disabled = false;
+        clearTimeout(timeout); if (current() && !aiController) button.disabled = false;
       }
     }
-    for (const input of [companyName, mypageUrl, officialUrl]) input.addEventListener("input", () => schedule());
+    function edit(event) {
+      if (composing || event?.isComposing) { cancel(); return; }
+      // Start ordinary lookup after 800 ms. Wait a little longer before spending
+      // an AI use on a partially typed name, without delaying a slow lookup.
+      aiReadyAt = Date.now() + 2000;
+      schedule();
+    }
+    companyName.addEventListener("compositionstart", () => { composing = true; cancel(); });
+    companyName.addEventListener("compositionend", () => { composing = false; edit(); });
+    for (const input of [companyName, mypageUrl, officialUrl]) input.addEventListener("input", edit);
     logoUrl.addEventListener("input", () => { automaticLogo = ""; cancel(); });
     queryInput?.addEventListener("input", cancel);
     queryInput?.addEventListener("keydown", (event) => {
@@ -761,7 +844,7 @@
     return { reset, schedule };
   }
 
-  global.SHUKATSU_ICONS = { searchName, expandGroupName, companyKey, verifiedCandidate, publicSite, domainHint, recruitingTenant, matchesDomain, commonsFile, companyRecords,
+  global.SHUKATSU_ICONS = { searchName, expandGroupName, companyKey, verifiedCandidate, publicSite, domainHint, recruitingTenant, matchesDomain, commonsFile, companyRecords, resetAiCache,
     rankCandidates, makeCandidates, iconSources, imageChoices, createPicker, needsIcon, findAutomaticIcon, fillMissingIcons };
   if (typeof module !== "undefined" && module.exports) module.exports = global.SHUKATSU_ICONS;
 })(typeof window !== "undefined" ? window : globalThis);

@@ -90,6 +90,22 @@ test("AI由来の別名は元の社名との照合ができた画像だけを保
   assert.equal((await second.work).saved, 1);
 });
 
+test("再設定では未照会の社名だけを送信し、提案を元の企業ごとに割り当て直す", async (t) => {
+  const batches = [];
+  const suggestAliases = async (names) => {
+    batches.push([...names]);
+    return { suggestions: names.map((name, index) => ({ index, aliases: [name + "本社"], domain: "" })), remainingToday: 28 };
+  };
+  const requests = imageAndFetch(t, () => ({ candidates: [], automaticId: "" }));
+  const first = await run([entry("a", "星商事")], { suggestAliases }).work;
+  const second = await run([entry("a", "星商事"), entry("b", "月産業")], { suggestAliases }).work;
+  const third = await run([entry("b", "月産業"), entry("a", "星商事")], { suggestAliases }).work;
+  assert.deepEqual(batches, [["星商事"], ["月産業"]]);
+  assert.deepEqual([first.aiCalls, second.aiCalls, third.aiCalls], [1, 1, 0]);
+  assert.equal(requests.length, 5);
+  for (const request of requests) assert.equal(request.name, request.original + "本社");
+});
+
 test("元の社名との照合がない場合は登録済みの公式ドメインと一致した候補だけを使う", async (t) => {
   let website = "https://other.example/";
   imageAndFetch(t, () => ({

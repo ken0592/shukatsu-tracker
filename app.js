@@ -901,7 +901,8 @@ function clearUserScopedUiState(options = {}) {
   if (els.moreActions) els.moreActions.open = false;
   state.bulkIcons?.controller.abort();
   state.bulkIcons = null;
-  if (els.bulkIconAi) els.bulkIconAi.checked = false;
+  if (els.bulkIconAi) els.bulkIconAi.checked = true;
+  globalThis.window?.SHUKATSU_ICONS?.resetAiCache?.();
   state.summerMigration = null;
   state.pendingStatusChanges = new Set();
   state.pendingSelectionChanges = new Set();
@@ -4591,9 +4592,13 @@ function matchesStandaloneListFilter(entry, filter) {
   return entry.trackType === filter;
 }
 
+function sendIconAliases(names, signal) {
+  return window.CareerAI.send({ task: "icon-aliases", names }, { signal });
+}
+
 function iconAliasSearch() {
   if (state.mode !== "cloud" || !state.session?.access_token || !window.CareerAI?.send) return null;
-  return (names, signal) => window.CareerAI.send({ task: "icon-aliases", names }, { signal });
+  return sendIconAliases;
 }
 
 function renderBulkIcons() {
@@ -4666,7 +4671,7 @@ async function handleBulkIcons() {
   } finally {
     job.running = false;
     if (state.bulkIcons === job && isCurrentUserScope(scope)) {
-      els.bulkIconAi.checked = false;
+      els.bulkIconAi.checked = true;
       renderBulkIcons();
     }
   }
