@@ -336,6 +336,34 @@
 #companyList.icon-view:not(.is-arranging) .company-group-open:is(:hover,:focus-visible) {
   outline: 2px solid var(--accent); outline-offset: 1px;
 }
+
+/* Keep the grid clickable, including the icons underneath the preview. */
+#companyIconTooltip {
+  position: fixed; inset: 0 auto auto 0; z-index: 80; pointer-events: none;
+  width: max-content; min-width: min(196px, 92vw); max-width: min(312px, 92vw);
+  padding: 10px 12px; border: 1px solid var(--accent-line); border-radius: 12px;
+  background: var(--panel); color: var(--text); box-shadow: 0 4px 16px #091c4324;
+  overflow-wrap: anywhere; line-height: 1.45;
+}
+#companyIconTooltip::after {
+  content: ""; position: absolute; left: clamp(14px, var(--tip-anchor), calc(100% - 14px));
+  width: 10px; height: 10px; background: var(--panel); border: solid var(--accent-line);
+  border-width: 0 1px 1px 0; transform: translateX(-50%) rotate(45deg); bottom: -6px;
+}
+#companyIconTooltip[data-side="below"]::after {
+  top: -6px; bottom: auto; transform: translateX(-50%) rotate(225deg);
+}
+#companyIconTooltip strong {
+  display: block; padding-bottom: 6px; border-bottom: 1px solid var(--line); font-size: 14px;
+}
+#companyIconTooltip > div {
+  display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-top: 6px;
+}
+#companyIconTooltip .track-badge {
+  justify-content: flex-start; padding: 0; background: transparent; font-size: 12px;
+}
+#companyIconTooltip .tag { flex-shrink: 0; }
+
 @container (max-width: 690px) {
   .company-panel .view-button .ui-icon { display: none; }
   .company-panel .view-button { padding-inline: 7px; justify-content: center; }

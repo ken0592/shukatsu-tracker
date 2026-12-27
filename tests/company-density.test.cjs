@@ -24,6 +24,7 @@ test("超コンパクトを選択して保存し、ゴミ箱では密度を適�
   });
   const buttons = ["normal", "medium", "compact", "ultra-compact", "icon"].map(button);
   const storage = new Map();
+  let tooltipHides = 0;
   const context = {
     state: { companyViewMode: "normal", filter: "all", entries: [], loading: true },
     els: {
@@ -35,6 +36,7 @@ test("超コンパクトを選択して保存し、ゴミ箱では密度を適�
     },
     trashFilterValue: "trash",
     arrangeCompanies: { end() {}, start: {} },
+    hideCompanyIconTooltip() { tooltipHides++; },
     companyOrderOwner: () => "local",
     renderBulkIcons() {}, renderSummerMigration() {},
     trashedEntries: () => [], normalizeSearchText: () => "",
@@ -53,6 +55,8 @@ test("超コンパクトを選択して保存し、ゴミ箱では密度を適�
   for (const name of ["renderCompanyList", "setCompanyViewMode", "updateCompanyViewButtons", "updateCompanyViewClasses"]) {
     vm.runInContext(functionSource(name), context);
   }
+  context.renderCompanyList();
+  assert.equal(tooltipHides, 1, "一覧の再描画前に古いツールチップを閉じる");
   context.setCompanyViewMode("ultra-compact");
   assert.equal(storage.get("view"), "ultra-compact");
   assert.equal(buttons[3]["aria-pressed"], "true");
@@ -135,6 +139,7 @@ test("アイコン表示は企業ごとの詳細ボタンだけを生成し、�
     isCompanyPinned: entry => entry.id === "b",
     escapeAttribute: value => value, escapeHtml: value => value,
     companyIconMarkup: entry => `<img data-logo-for="${entry.id}">`,
+    companyIconTooltipMarkup: trackCall("tooltip"),
     companyStatusPicker: trackCall("status"), companyMypageLinks: trackCall("links"),
     companyResultBadge: () => ""
   };
@@ -145,6 +150,8 @@ test("アイコン表示は企業ごとの詳細ボタンだけを生成し、�
   assert.deepEqual(calls, []);
   assert.equal(html.split("<article ").length - 1, 2);
   assert.match(html, /data-detail-id="a"[^>]*aria-label="Aの詳細"/);
+  assert.doesNotMatch(html.match(/<button\b[^>]*data-detail-id="a"[^>]*>/)[0], /\btitle\s*=/,
+    "独自ツールチップとブラウザーの title が重複しない");
   assert.match(html, /data-logo-for="a2"/, "uses the available group logo");
   assert.match(html, /company-group-card is-pinned/);
   assert.doesNotMatch(html, /company-branch|company-card-actions|data-add-company-track/);
@@ -178,4 +185,85 @@ test("アイコン表示との切り替え時だけ一覧を再生成する", ()
   context.setCompanyViewMode("ultra-compact");
   assert.deepEqual(events.map(event => event[0]), ["end", "save", "buttons", "render", "end", "save", "buttons", "render"]);
   assert.equal(context.state.companyViewMode, "ultra-compact");
+});
+
+test("アイコンのツールチップは同企業の現行選考を順番に表示し、機密情報を含めない", () => {
+  const companyName = 'A<&"社';
+  const main = { id: "main", companyName, trackType: "本選考", status: "採用", memo: "秘密メモ", mypageId: "秘密ID" };
+  const entries = [
+    main,
+    { id: "winter", companyName, trackType: "冬インターン", status: "一次面接", esContent: "秘密ES" },
+    { id: "other", companyName: "他社の名前", trackType: "説明会", status: "気になる" },
+    { id: "deleted", companyName, trackType: "早期選考", status: "不採用", deletedAt: "2026-01-01" },
+    { id: "summer", companyName, trackType: "夏インターン", status: "Webテスト" }
+  ];
+  const context = {
+    state: { entries },
+    window: { SHUKATSU_GROUPS: require("../company-groups.js") },
+    simpleStatuses: ["気になる", "応募済み", "選考中", "採用", "不採用", "辞退"],
+    trackTypeClassNames: { 夏インターン: "intern", 冬インターン: "intern", 本選考: "main" }
+  };
+  vm.createContext(context);
+  for (const name of ["escapeHtml", "escapeAttribute", "trackTag", "simpleStatus", "statusTag",
+    "statusLabelMarkup", "statusLabelParts", "companyIconTooltipMarkup"]) {
+    vm.runInContext(functionSource(name), context);
+  }
+  const markup = context.companyIconTooltipMarkup(main);
+  assert.match(markup, /A&lt;&amp;&quot;社/);
+  assert.doesNotMatch(markup, /A<&"社|他社の名前|早期選考|秘密メモ|秘密ID|秘密ES/);
+  for (const label of ["夏インターン", "冬インターン", "本選考", "Webテスト", "一次面接", "採用（内定）"]) {
+    assert.ok(markup.includes(label), `表示に必要な内容: ${label}`);
+  }
+  assert.ok(markup.indexOf("夏インターン") < markup.indexOf("冬インターン"));
+  assert.ok(markup.indexOf("冬インターン") < markup.indexOf("本選考"));
+});
+
+test("アイコンのプレビューは移動先だけを表示し、タッチ操作や配置変更中は開かない", () => {
+  const events = () => ({
+    addEventListener(type, handler) { this[type] = handler; }
+  });
+  const list = { ...events(), classList: { contains: name => name === "icon-view" }, contains: () => true };
+  const tooltip = { id: "companyIconTooltip", hidden: true };
+  const makeIcon = id => ({
+    dataset: { detailId: id }, closest() { return this; }, matches: () => true,
+    contains(node) { return node === this || node === this.image; }, image: {},
+    setAttribute(name, value) { this[name] = value; }, removeAttribute(name) { delete this[name]; }
+  });
+  const a = makeIcon("a"), b = makeIcon("b");
+  const calls = [], timers = new Set();
+  const context = {
+    state: { entries: [{ id: "a" }, { id: "b" }] },
+    window: { ...events(), setTimeout(fn) { timers.add(fn); return fn; }, clearTimeout(fn) { timers.delete(fn); } },
+    document: events(), arrangeCompanies: { busy: false },
+    companyIconTooltipMarkup(entry) { calls.push(entry.id); return entry.id; },
+    positionCompanyIconTooltip() {}
+  };
+  vm.createContext(context);
+  vm.runInContext(functionSource("bindCompanyIconTooltip"), context);
+  context.bindCompanyIconTooltip(list, tooltip);
+  list.pointerover({ target: a, pointerType: "touch" });
+  assert.equal(timers.size, 0);
+  list.pointerover({ target: a });
+  list.pointerout({ target: a, relatedTarget: b });
+  assert.equal(timers.size, 0);
+  list.pointerover({ target: b });
+  list.pointerout({ target: b, relatedTarget: b.image });
+  assert.deepEqual(calls, []);
+  for (const fn of timers) fn();
+  assert.deepEqual(calls, ["b"]);
+  assert.equal(tooltip.hidden, false);
+  assert.equal(b["aria-describedby"], tooltip.id);
+  context.document.pointerdown();
+  assert.equal(tooltip.hidden, true);
+  assert.equal(b["aria-describedby"], undefined);
+  context.arrangeCompanies.busy = true;
+  list.pointerover({ target: a });
+  assert.equal(timers.size, 0);
+  context.arrangeCompanies.busy = false;
+  list.focusin({ target: a, type: "focusin" });
+  assert.deepEqual(calls, ["b", "a"]);
+  assert.equal(tooltip.hidden, false);
+  context.document.keydown({ key: "Escape" });
+  assert.equal(tooltip.hidden, true);
+  assert.equal(a["aria-describedby"], undefined);
 });

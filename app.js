@@ -326,6 +326,7 @@ const arrangeCompanies = window.SHUKATSU_ARRANGE.mount({
   save: saveCompanyPlacement,
   onEnd: refreshCompanyLayout
 });
+const hideCompanyIconTooltip = bindCompanyIconTooltip(els.companyList, document.querySelector("#companyIconTooltip"));
 
 const layoutNotice = document.querySelector("#companyLayoutNotice");
 const companyLayoutSync = window.SHUKATSU_LAYOUT.createStore({
@@ -4678,6 +4679,7 @@ async function handleBulkIcons() {
 }
 
 function renderCompanyList() {
+  hideCompanyIconTooltip();
   arrangeCompanies.end();
   if (state.companyOrderOwner !== companyOrderOwner()) loadCompanyOrder();
   renderBulkIcons();
@@ -4809,7 +4811,7 @@ function renderCompanyGroups(visibleEntries, groups = window.SHUKATSU_GROUPS.gro
       const name = escapeAttribute(source.companyName);
       return `<article class="company-card company-group-card${group.pinned ? " is-pinned" : ""}" data-company-card data-company-id="${escapeAttribute(source.id)}">
         <div class="company-group-heading">
-          <button class="company-group-open" data-detail-id="${escapeAttribute(source.id)}" type="button" aria-label="${name}の詳細" title="${name}の詳細">
+          <button class="company-group-open" data-detail-id="${escapeAttribute(source.id)}" type="button" aria-label="${name}の詳細">
             ${companyIconMarkup(icon)}<span><strong>${escapeHtml(source.companyName)}</strong></span>
           </button>
         </div>
@@ -4846,6 +4848,76 @@ function renderCompanyGroups(visibleEntries, groups = window.SHUKATSU_GROUPS.gro
       </div>
     </article>`;
   }).join("");
+}
+
+function companyIconTooltipMarkup(source) {
+  const branches = window.SHUKATSU_GROUPS.branches(state.entries, source);
+  if (!branches.length) return "";
+  return `<strong>${escapeHtml(source.companyName)}</strong>${branches.map(entry => {
+    const label = entry.status === "採用" && ["本選考", "早期選考"].includes(entry.trackType)
+      ? "採用（内定）" : entry.status;
+    return `<div>${trackTag(entry.trackType)} ${statusTag(entry.status, label)}</div>`;
+  }).join("")}`;
+}
+
+function positionCompanyIconTooltip(button, tooltip) {
+  const rect = button.getBoundingClientRect();
+  const { clientWidth, clientHeight } = document.documentElement;
+  const { width, height } = tooltip.getBoundingClientRect();
+  const center = rect.left + rect.width / 2;
+  const margin = 10, gap = 9;
+  const above = rect.top >= height + gap + margin || rect.top > clientHeight - rect.bottom;
+  const left = Math.max(margin, Math.min(center - width / 2, clientWidth - width - margin));
+  const top = above ? rect.top - height - gap : rect.bottom + gap;
+  tooltip.dataset.side = above ? "above" : "below";
+  tooltip.style.setProperty("--tip-anchor", `${center - left}px`);
+  tooltip.style.left = `${left}px`;
+  tooltip.style.top = `${Math.max(margin, Math.min(top, clientHeight - height - margin))}px`;
+}
+
+function bindCompanyIconTooltip(list, tooltip) {
+  // One shared preview, built only after the pointer settles on an icon.
+  let current = null, timer = null;
+  function hide() {
+    if (!current) return;
+    window.clearTimeout(timer);
+    current.removeAttribute("aria-describedby");
+    current = null;
+    tooltip.hidden = true;
+    tooltip.textContent = "";
+  }
+  function show() {
+    if (!current || !list.contains(current) || arrangeCompanies.busy) return hide();
+    const source = state.entries.find(entry => entry.id === current.dataset.detailId && !entry.deletedAt);
+    if (!source) return hide();
+    tooltip.innerHTML = companyIconTooltipMarkup(source);
+    tooltip.hidden = false;
+    positionCompanyIconTooltip(current, tooltip);
+    current.setAttribute("aria-describedby", tooltip.id);
+  }
+  function enter(event) {
+    if (!list.classList.contains("icon-view") || arrangeCompanies.busy || event.buttons || event.pointerType === "touch") return;
+    const button = event.target.closest(".company-group-open[data-detail-id]");
+    const focus = event.type === "focusin";
+    if (!button || (focus && !button.matches(":focus-visible")) || (button === current && !focus)) return;
+    hide();
+    current = button;
+    if (focus) show();
+    else timer = window.setTimeout(show, 120);
+  }
+  function leave(event) {
+    if (current?.contains(event.target) && !current.contains(event.relatedTarget)) hide();
+  }
+  list.addEventListener("pointerover", enter);
+  list.addEventListener("pointerout", leave);
+  list.addEventListener("focusin", enter);
+  list.addEventListener("focusout", leave);
+  document.addEventListener("pointerdown", hide, true);
+  document.addEventListener("keydown", event => { if (event.key === "Escape") hide(); });
+  window.addEventListener("blur", hide);
+  window.addEventListener("resize", hide);
+  window.addEventListener("scroll", hide, { passive: true });
+  return hide;
 }
 
 function companyPinStorageKey(entry) {
@@ -6648,7 +6720,7 @@ function simpleStatus(status) {
   return "気になる";
 }
 
-function statusTag(status) {
+function statusTag(status, label) {
   if (status === "辞退") return '<span class="tag">辞退</span>';
   status = simpleStatus(status);
   const className = status === "不採用"
@@ -6659,8 +6731,9 @@ function statusTag(status) {
         ? "yellow"
         : "";
 
-  const isMultiline = statusLabelParts(status).length > 1;
-  return `<span class="tag ${className} ${isMultiline ? "multiline" : ""}">${statusLabelMarkup(status)}</span>`;
+  const text = label || status;
+  const isMultiline = statusLabelParts(text).length > 1;
+  return `<span class="tag ${className} ${isMultiline ? "multiline" : ""}">${statusLabelMarkup(text)}</span>`;
 }
 
 function statusLabelMarkup(status) {
