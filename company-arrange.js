@@ -24,28 +24,29 @@
     return -1;
   }
 
-  function inserted(items, from, to) {
-    const next = items.slice();
-    next.splice(to, 0, ...next.splice(from, 1));
-    return next;
-  }
-
   function insertCard(list, items, from, to) {
     const next = items[to + Number(from < to)] || null;
     list.insertBefore(items[from], next);
   }
 
-  // Offsets are relative to the live CSS grid. A new insertion changes the
-  // origin, not the current velocity, so reversing direction stays smooth.
+  // Run input and springs on the same clock. Read the latest contact first,
+  // then paint each moving card once, including when the direction reverses.
   function springs(enabled) {
     const active = new Map();
-    let frame = 0, last = 0;
+    let frame = 0, last = 0, pending = null, drawing = false;
+    function schedule(draw) {
+      if (draw) pending = draw;
+      if (!frame && !drawing) frame = requestAnimationFrame(tick);
+    }
     function clear(card) {
-      if (active.delete(card)) card.style.removeProperty("transform");
+      if (!active.delete(card)) return;
+      card.style.removeProperty("transform");
+      card.style.removeProperty("will-change");
     }
     function stop() {
       cancelAnimationFrame(frame);
       frame = last = 0;
+      pending = null;
       for (const card of active.keys()) clear(card);
     }
     // The shape springs rebound independently of position. A push on the
@@ -62,6 +63,10 @@
     }
     function tick(now) {
       frame = 0;
+      const draw = pending;
+      pending = null;
+      drawing = true;
+      try { draw?.(); } finally { drawing = false; }
       if (!enabled()) return stop();
       const elapsed = last ? clamp(now - last, 1, 40) : 16;
       last = now;
@@ -88,16 +93,20 @@
         } else moving = true;
         paint(card, s);
       }
-      if (moving) frame = requestAnimationFrame(tick);
+      if (moving || pending) schedule();
       else last = 0;
     }
     function wake(card) {
-      if (!active.has(card)) active.set(card, {
-        x: 0, y: 0, vx: 0, vy: 0, tx: 0, ty: 0, squash: 0, shear: 0, vq: 0, vs: 0, tq: 0, ts: 0
-      });
+      if (!active.has(card)) {
+        // Keep only actively deforming cards on their own compositor layers.
+        card.style.willChange = "transform";
+        active.set(card, {
+          x: 0, y: 0, vx: 0, vy: 0, tx: 0, ty: 0, squash: 0, shear: 0, vq: 0, vs: 0, tq: 0, ts: 0
+        });
+      }
       const s = active.get(card);
       s.resting = false;
-      if (!frame) frame = requestAnimationFrame(tick);
+      schedule();
       return s;
     }
     function shift(card, x, y, held = false) {
@@ -112,7 +121,7 @@
       const impact = held ? -.65 * Math.min(1, length / 12) : .92 * Math.min(1, length / 75);
       s.squash = clamp(s.squash + impact * (x * x - y * y) / (length * length), -1, 1);
       s.shear = clamp(s.shear + impact * 2 * x * y / (length * length), -1, 1);
-      paint(card, s);
+      if (!drawing) paint(card, s);
     }
     function push(card, x, y, squash = 0, shear = 0) {
       const prev = active.get(card);
@@ -121,7 +130,7 @@
       const s = wake(card);
       s.tx = x; s.ty = y; s.tq = squash; s.ts = shear;
     }
-    return { shift, push, clear, stop };
+    return { shift, push, clear, stop, schedule, cancelDraw() { pending = null; } };
   }
 
   function mount({ list, start, bar, save, onEnd }) {
@@ -137,9 +146,9 @@
     let editing = false, selected = null, press = null;
 
     function message(title = "カードの配置変更", note = "ドラッグで挿入、2枚タップで交換") {
-      heading.textContent = title;
-      hint.textContent = note;
-      undo.disabled = !history.length;
+      if (heading.textContent !== title) heading.textContent = title;
+      if (hint.textContent !== note) hint.textContent = note;
+      if (undo.disabled !== !history.length) undo.disabled = !history.length;
     }
 
     function select(card) {
@@ -217,16 +226,16 @@
     }
 
     function place(card, index, input = "tap") {
-      const items = cards();
-      const previous = items.indexOf(card);
+      const insert = input === "drag";
+      const items = insert ? press.items : cards();
+      const previous = insert ? press.from : items.indexOf(card);
       const partner = items[index];
       if (previous < 0 || !partner || partner === card) return;
       if (pinned(partner) !== pinned(card)) {
         message("固定状態が違います", "同じ固定状態の2枚を選択");
         return;
       }
-      const insert = input === "drag";
-      const next = insert ? inserted(items, previous, index) : items.slice();
+      const next = insert ? press.order : items.slice();
       if (!insert) [next[previous], next[index]] = [partner, card];
       const peers = next.filter(item => pinned(item) === pinned(card));
       const restore = save(peers.map(item => item.dataset.companyId));
@@ -263,6 +272,15 @@
       p.from = p.items.indexOf(p.card);
       p.index = p.from;
       p.order = p.items.slice();
+      // Measure the grid before changing the bar, focusability or appearance.
+      // These slots stay fixed under the finger until commit.
+      p.slots = layout(p.items);
+      p.home = new Map(p.items.map((card, i) => [card, p.slots[i]]));
+      p.columns = p.slots.findIndex(slot => slot.y !== p.slots[0].y);
+      if (p.columns < 0) p.columns = p.slots.length;
+      p.bounds = list.getBoundingClientRect();
+      p.top = Math.max(0, document.querySelector(".app-header").getBoundingClientRect().bottom);
+      p.bottom = bar.hidden ? null : bar.getBoundingClientRect().top;
       p.nearby = new Set();
       p.size = { w: rect.width, h: rect.height };
       p.dx = p.origin.x - rect.left;
@@ -290,34 +308,12 @@
       }
       message(nameOf(p.card), p.keyboard ? "矢印で移動、スペースで確定"
         : pinned(p.card) ? "固定したカードの間で移動" : "入れたい位置までドラッグ");
-      p.slots = layout(p.order);
-      p.columns = p.slots.findIndex(slot => slot.y !== p.slots[0].y);
-      if (p.columns < 0) p.columns = p.slots.length;
-      p.bounds = list.getBoundingClientRect();
-      p.top = Math.max(0, document.querySelector(".app-header").getBoundingClientRect().bottom);
-      p.bottom = bar.getBoundingClientRect().top;
       preview();
     }
 
-    // Only crossing a row can change its height. Read one stretched cell per
-    // affected row and reuse the column geometry and all unaffected rows.
-    function refreshRows(p, first, last) {
-      const columns = p.columns;
-      const start = first - first % columns;
-      if (last < start + columns) return;
-      const slots = p.slots.slice();
-      for (let i = start; i < slots.length; i += columns) {
-        const y = p.order[i].offsetTop, h = p.order[i].offsetHeight;
-        if (y === slots[i].y && h === slots[i].h) {
-          if (i > last) break;
-          continue;
-        }
-        for (let j = i; j < Math.min(i + columns, slots.length); j++) {
-          slots[j] = { ...slots[j], y, h };
-        }
-      }
-      p.slots = slots;
-      p.bounds = list.getBoundingClientRect();
+    function resetSlot(card) {
+      card.style.removeProperty("translate");
+      card.style.removeProperty("scale");
     }
 
     function previewOrder(p, index) {
@@ -326,26 +322,51 @@
       const next = index < 0 ? p.from : index;
       if (previous === next) return;
       const first = Math.min(previous, next), last = Math.max(previous, next);
-      const before = p.slots;
+      const step = Math.sign(next - previous);
       p.order.splice(previous, 1);
       p.order.splice(next, 0, p.card);
-      // Keep the iOS touch target attached. Leave a gap between ranks so
-      // only the placeholder's CSS order changes on subsequent moves.
-      if (!p.ranked) {
-        p.items.forEach((card, i) => { if (card !== p.card) card.style.order = String(i * 2); });
-        p.ranked = true;
+      // The grid and the original touch target stay put. CSS translate handles
+      // the slot offset, leaving transform free for the elastic motion.
+      for (let i = first; i <= last; i++) {
+        const card = p.order[i], home = p.home.get(card), box = p.slots[i];
+        if (home === box) resetSlot(card);
+        else {
+          const dy = box.y - home.y + (box.h - home.h) / 2;
+          card.style.translate = (box.x - home.x) + "px " + dy + "px";
+          if (box.h !== home.h && home.h > 0) card.style.scale = "1 " + box.h / home.h;
+          else card.style.removeProperty("scale");
+        }
+        if (card === p.card || box.y + box.h + p.bounds.top < p.top
+          || (p.bottom !== null && box.y + p.bounds.top > p.bottom)) continue;
+        displace(card, p.slots[i + step], box);
       }
-      p.card.style.order = String(next * 2 + Math.sign(next - p.from));
-      refreshRows(p, first, last);
-      if (!canAnimate()) return;
-      const step = Math.sign(next - previous);
-      const start = before === p.slots ? first : first - first % p.columns;
-      const end = before === p.slots ? last : p.order.length - 1;
-      for (let i = start; i <= end; i++) {
-        if (i === next) continue;
-        const old = before[i >= first && i <= last ? i + step : i], box = p.slots[i];
-        if (box.y + box.h + p.bounds.top < p.top || box.y + p.bounds.top > p.bottom) continue;
-        displace(p.order[i], old, box);
+    }
+
+    // Only a committed move across rows can resize the grid. Read the new
+    // geometry once for visible rows, then ease them from their preview slots.
+    function settleRows(p) {
+      const start = Math.floor(Math.min(p.from, p.index) / p.columns) * p.columns;
+      const end = Math.max(p.index, p.from);
+      const rows = [];
+      for (let i = start; i < p.items.length; i += p.columns) {
+        const old = p.slots[i];
+        if (old.y + old.h + p.bounds.top < p.top) continue;
+        if (p.bottom !== null && old.y + p.bounds.top > p.bottom) break;
+        const y = p.order[i].offsetTop, h = p.order[i].offsetHeight;
+        if (y === old.y && h === old.h) {
+          if (i > end) break;
+          continue;
+        }
+        if (y + h + p.bounds.top >= p.top) rows.push({ i, y, h, old });
+      }
+      for (const { i, y, h, old } of rows) {
+        for (let j = i; j < Math.min(i + p.columns, p.order.length); j++) {
+          const card = p.order[j];
+          if (card === p.card) continue;
+          motion.shift(card, 0, old.y - y + (old.h - h) / 2);
+          if (h && old.h !== h) card.animate?.([{ scale: "1 " + old.h / h }, { scale: "1" }],
+            { duration: 180, easing: "ease-out" });
+        }
       }
     }
 
@@ -381,7 +402,7 @@
       p.nearby = nearby;
     }
 
-    function preview() {
+    function preview(releasing = false) {
       const p = press;
       if (!p?.ghost) return;
       if (p.keyboard) {
@@ -389,7 +410,7 @@
         p.pos = { x: slot.left + p.dx, y: slot.top + p.dy };
       }
       const { x, y } = p.pos;
-      if (!p.last || x !== p.last.x || y !== p.last.y) {
+      if (!releasing && (!p.last || x !== p.last.x || y !== p.last.y)) {
         p.ghost.style.transform = `translate3d(${x - p.dx}px, ${y - p.dy}px, 0)`;
         const last = p.last || p.origin;
         motion.shift(p.copy, (last.x - x) * .35, (last.y - y) * .35, true);
@@ -416,11 +437,12 @@
           else message(nameOf(p.card), index === p.from ? "元の位置です" : "離すと" + (index + 1) + "番目に入ります");
         }
       }
-      pressure(p, localX, localY);
+      if (!releasing) pressure(p, localX, localY);
     }
 
     function scrollEdge(p) {
       const y = p.pos.y;
+      if (p.bottom === null) p.bottom = bar.getBoundingClientRect().top;
       const { top, bottom, bounds } = p;
       const edge = Math.min(80, (bottom - top) / 4);
       if (edge <= 0) return;
@@ -434,7 +456,6 @@
     function drawDrag() {
       const p = press;
       if (!p?.ghost) return;
-      p.frame = 0;
       if (!p.keyboard && p.moved) scrollEdge(p);
       if (p.scrolled) {
         p.scrolled = false;
@@ -446,7 +467,7 @@
     }
 
     function queueDrag(p) {
-      if (!p.frame) p.frame = requestAnimationFrame(drawDrag);
+      motion.schedule(drawDrag);
     }
 
     function down(event, id, pos, touch) {
@@ -479,22 +500,31 @@
       if (!p) return;
       window.clearTimeout(p.timer);
       if (!p.ghost) { press = null; return; }
-      cancelAnimationFrame(p.frame);
+      motion.cancelDraw();
       motion.clear(p.copy);
       p.ghost.remove();
-      const reset = () => {
-        if (p.ranked) for (const card of p.items) card.style.removeProperty("order");
-        for (const card of p.nearby) motion.push(card, 0, 0);
-        p.card.classList.remove("is-drop-space");
-      };
-      if (committed || !p.ranked || p.index < 0 || p.index === p.from) reset();
-      else slide(p.items, reset);
+      const targetIndex = p.index < 0 ? p.from : p.index;
+      const first = Math.min(p.from, targetIndex), last = Math.max(p.from, targetIndex);
+      for (let i = first; i <= last; i++) {
+        const card = p.order[i];
+        resetSlot(card);
+        if (!committed && card !== p.card) displace(card, p.slots[i], p.home.get(card));
+      }
+      for (const card of p.nearby) motion.push(card, 0, 0);
+      p.card.classList.remove("is-drop-space");
       press = null;
       document.body.classList.remove("arrange-dragging");
       if (!p.keyboard && !p.touch && list.hasPointerCapture?.(p.id)) list.releasePointerCapture(p.id);
       if (committed && canAnimate()) {
-        const target = p.card.getBoundingClientRect();
-        motion.shift(p.card, p.pos.x - p.dx - target.left, p.pos.y - p.dy - target.top);
+        const slot = p.slots[p.index];
+        let x = p.bounds.left + slot.x, y = p.bounds.top + slot.y;
+        if (slot.y !== p.slots[p.from].y) {
+          const target = p.card.getBoundingClientRect();
+          x = target.left;
+          y = target.top;
+          settleRows(p);
+        }
+        motion.shift(p.card, p.pos.x - p.dx - x, p.pos.y - p.dy - y);
         p.card.animate?.([{ scale: "1.045" }, { scale: "1.08 .9", offset: .28 },
           { scale: ".96 1.045", offset: .55 }, { scale: "1.015 .985", offset: .78 },
           { scale: "1" }], { duration: 360, easing: "ease-out" });
@@ -510,7 +540,7 @@
         p.pos = pos;
         p.moved = true;
         if (p.scrolled) p.bounds = list.getBoundingClientRect();
-        preview();
+        preview(true);
       }
       if (!editing) return cancel();
       if (event.cancelable) event.preventDefault();
@@ -620,8 +650,8 @@
       }
       if (!event.key.startsWith("Arrow")) return;
       event.preventDefault();
-      const items = cards();
-      const columns = items.filter(item => item.offsetTop === items[0].offsetTop).length;
+      const items = press ? press.items : cards();
+      const columns = press ? press.columns : items.filter(item => item.offsetTop === items[0].offsetTop).length;
       const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -columns, ArrowDown: columns }[event.key];
       const index = (press ? press.index : items.indexOf(card)) + step;
       if (!press) return place(card, index, "keyboard");

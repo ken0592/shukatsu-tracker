@@ -214,6 +214,13 @@ function tick() {
     sync();
     return;
   }
+  // Keep the last canvas frame while dragging instead of competing with the
+  // cards for rendering time. No restart or new worker is needed on release.
+  if (document.body?.classList.contains('arrange-dragging')) {
+    lastTick = null;
+    timer = window.setTimeout(tick, 80);
+    return;
+  }
   const now = performance.now();
   const delta = lastTick === null ? 0 : Math.min(.08, Math.max(0, (now - lastTick) / 1000));
   lastTick = now;

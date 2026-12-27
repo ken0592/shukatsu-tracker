@@ -136,7 +136,7 @@ function fixture(count = 4, pinnedCount = 1, animate = false) {
     button.parentNode = child;
     card.children = [child];
     card.classList.add("company-group-card");
-    card.style = { order: "", removeProperty(key) { delete this[key]; } };
+    card.style = { order: "", removeProperty(key) { delete this[key === "will-change" ? "willChange" : key]; } };
     card.cloneNode = () => {
       const copy = makeTarget();
       copy.style = { removeProperty(key) { delete this[key]; } };
@@ -185,7 +185,11 @@ function fixture(count = 4, pinnedCount = 1, animate = false) {
       stopPropagation() {}
     });
   }
-  const order = () => visualOrder().map(card => card.dataset.companyId);
+  // CSS translate moves a card visually without changing its layout slot.
+  const order = () => visualOrder().map((card, i) => {
+    const [x, y] = (card.style.translate || "0px 0px").split(" ").map(parseFloat);
+    return { id: card.dataset.companyId, rank: i + x / 320 + 2 * y / 220 };
+  }).sort((a, b) => a.rank - b.rank).map(item => item.id);
   return { window, document, body, list, cards, start, bar, undo, done, heading, hint, saved, timers, api, touch, order, frames };
 }
 
@@ -211,7 +215,7 @@ test("long pressing inserts a card in real time, shifts intervening cards, then 
   assert.deepEqual(h.saved, [["id-4", "id-1", "id-2", "id-3"]]);
   assert.deepEqual(h.list.children.map(card => card.dataset.companyId), ["id-0", "id-4", "id-1", "id-2", "id-3"]);
   assert.equal(picked.card.classList.contains("is-drop-space"), false);
-  assert.ok(h.list.children.every(card => !card.style.order));
+  assert.ok(h.list.children.every(card => !card.style.order && !card.style.translate && !card.style.scale));
   assert.equal(h.body.children.length, 0);
   h.undo.fire("click");
   assert.deepEqual(h.order(), ["id-0", "id-1", "id-2", "id-3", "id-4"]);
@@ -238,7 +242,7 @@ test("direct mouse drag flexes nearby cards before insertion and settles after a
   h.window.fire("pointerup", mouse(470, 315));
   assert.deepEqual(h.saved, [["id-1", "id-2", "id-3", "id-0"]]);
   h.window.advance(80);
-  assert.ok(h.list.children.every(card => !card.style.transform && !card.style.order));
+  assert.ok(h.list.children.every(card => !card.style.transform && !card.style.order && !card.style.translate));
   assert.equal(h.frames.size, 0);
   h.undo.fire("click");
   assert.deepEqual(h.order(), ["id-0", "id-1", "id-2", "id-3"]);
@@ -296,6 +300,64 @@ test("many pointer events use one preview per frame without rescanning distant c
   assert.equal(h.body.children.length, 0);
 });
 
+test("moving across rows uses cached slots and only one spring paint per frame", () => {
+  const h = fixture(120, 0, true);
+  const picked = h.cards[0].titleButton;
+  h.touch("touchstart", picked, 150, 95);
+  h.window.fireTimer(420);
+  let reads = 0;
+  const painted = new Set();
+  for (const { card } of h.cards) {
+    const height = card.offsetHeight;
+    Object.defineProperty(card, "offsetHeight", { get() { reads++; return height; } });
+  }
+  for (const card of [...h.list.children, h.body.children[0].child]) {
+    card.style = new Proxy(card.style, {
+      set(style, key, value) {
+        assert.notEqual(key, "order", "no grid reorder during preview");
+        if (key === "transform") {
+          assert.ok(!painted.has(card), "a moving card is painted only once in a frame");
+          painted.add(card);
+        }
+        style[key] = value;
+        return true;
+      }
+    });
+  }
+  for (const [x, y] of [[270, 95], [470, 95], [470, 315], [150, 535], [150, 315]]) {
+    painted.clear();
+    h.touch("touchmove", picked, x, y);
+    assert.equal(h.frames.size, 1, "the latest input shares the spring clock");
+    h.window.advance();
+    assert.ok(painted.size > 0);
+    assert.equal(reads, 0);
+  }
+  assert.deepEqual(h.order().slice(0, 4), ["id-1", "id-2", "id-0", "id-3"]);
+  assert.equal(h.cards[0].card.style.translate, "0px 220px");
+  painted.clear();
+  h.touch("touchend", picked, 150, 315);
+  for (let i = 0; i < 80; i++) { painted.clear(); h.window.advance(); }
+  assert.equal(h.frames.size, 0);
+  assert.ok(h.list.children.every(card => !card.style.translate && !card.style.scale && !card.style.willChange));
+});
+
+test("a taller destination fits the preview, and a reversal clears temporary sizes", () => {
+  const h = fixture(4, 0);
+  h.cards[2].card.offsetHeight = h.cards[3].card.offsetHeight = 285;
+  const picked = h.cards[0].titleButton;
+  h.touch("touchstart", picked, 150, 95);
+  h.window.fireTimer(420);
+  h.touch("touchmove", picked, 150, 315);
+  h.window.advance();
+  assert.equal(h.cards[0].card.style.scale, "1 1.5");
+  assert.equal(h.cards[0].card.style.translate, "0px 267.5px");
+  h.touch("touchmove", picked, 150, 95);
+  h.window.advance();
+  assert.ok(h.list.children.every(card => !card.style.scale && !card.style.translate));
+  h.touch("touchend", picked, 150, 95);
+  assert.equal(h.saved.length, 0);
+});
+
 test("scrolling updates cached bounds and an interrupted frame never moves a card", () => {
   const h = fixture(6, 0, true);
   const target = h.cards[0].titleButton;
@@ -335,7 +397,7 @@ test("reversing a drag or cancelling a preview leaves no partial order", () => {
     assert.deepEqual(h.order(), original, stop);
     assert.equal(h.saved.length, 0, stop);
     assert.equal(h.body.children.length, 0, stop);
-    assert.ok(h.list.children.every(card => !card.style.transform && !card.style.order), stop);
+    assert.ok(h.list.children.every(card => !card.style.transform && !card.style.order && !card.style.translate), stop);
   }
 });
 

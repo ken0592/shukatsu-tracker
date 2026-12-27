@@ -184,6 +184,18 @@ test("4画面でテーマ別ポスターを保ち、モーションの停止・�
   worker.reply(oldSpringJob.id);
   assert.ok(hosts.every(host => !host.canvas.hidden && host.classList.contains("has-mascot-motion")));
 
+  const beforeDrag = jobs.size;
+  document.body = { classList: { contains: name => name === "arrange-dragging" } };
+  now += 80;
+  flushTimer();
+  assert.equal(jobs.size, beforeDrag, "a card drag holds the current frame without starting a new render");
+  assert.ok(hosts.every(host => !host.canvas.hidden));
+  document.body.classList.contains = () => false;
+  now += 80;
+  flushTimer();
+  assert.equal(jobs.size, beforeDrag + 1, "rendering resumes on release");
+  worker.reply([...jobs.values()].at(-1).id);
+
   reduced.matches = true;
   reduced.listeners.change();
   assert.ok(hosts.every(host => host.dataset.motionPlayback === "paused" && host.canvas.hidden));
