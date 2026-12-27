@@ -89,6 +89,99 @@ test("記事の転送先が製品名など別名でも、企業名の裏付け�
   assert.deepEqual(applyArticles([record], articles, "東雲"), [record]);
 });
 
+test("漢字とカナの表記違いは企業記事への転送と正式名称がそろった場合に限って扱う", () => {
+  for (const [input, title, expected] of [
+    ["札幌ビール", "サッポロビール", true], ["朝日飲料", "アサヒ飲料", true],
+    ["豊田自動車", "トヨタ自動車", true], ["あさひ飲料", "アサヒ飲料", true],
+    ["別企業", "親会社", false], ["東雲食品", "アカツキ飲料", false],
+    ["東雲食品", "別会社食品", false], ["看板商品", "メーカー", false]
+  ]) {
+    const article = companyArticles({ query: {
+      redirects: [{ from: input, to: title }], pages: [page(title, "Q7", infobox(title))]
+    } }, articleTitles(input));
+    const record = { id: "Q7", names: [title], websites: [], logos: [] };
+    const result = icons.rankCandidates(applyArticles([record], article, input), input);
+    assert.equal(result.automaticId, expected ? "Q7" : "", input);
+    if (expected) {
+      assert.deepEqual(result.candidates[0].logos, ["Example logo.svg"]);
+      assert.equal(icons.rankCandidates(applyArticles([{ ...record, names: ["別法人"] }], article, input), input).automaticId, "");
+    }
+  }
+  assert.ok(articleTitles("さっぽろビール").includes("サッポロビール"));
+});
+
+test("新旧の同名レコードは法人番号も同じときだけまとめ、優先指定された公式サイトを使う", () => {
+  const old = entity("Q1", "電通総研", "https://old.example/");
+  const current = entity("Q2", "株式会社電通総研", "https://archive.co.jp/");
+  current.claims.P856.push(claim("https://current.com/", { rank: "preferred" }));
+  old.claims.P3225 = current.claims.P3225 = [claim("7010401053829")];
+  const records = icons.companyRecords({ old, current });
+  const enriched = applyArticles(records, new Map([["Q2", { title: "電通総研", logo: "New.svg" }]]), "電通総研");
+  for (const input of [enriched, enriched.slice().reverse()]) {
+    const result = icons.rankCandidates(input, "電通総研");
+    assert.equal(result.automaticId, "Q2");
+    assert.equal(result.candidates.length, 1);
+    assert.equal(result.candidates[0].website, "https://current.com/");
+    assert.deepEqual(result.candidates[0].logos, ["New.svg"]);
+    assert.equal(icons.rankCandidates(input, "電通総研", "unrelated.example").automaticId, "");
+  }
+  for (const number of [[], [claim("1234567890123")], [claim("7010401053829", { rank: "deprecated" })],
+    [claim("7010401053829"), claim("1234567890123")]]) {
+    old.claims.P3225 = number;
+    assert.equal(icons.makeCandidates({ old, current }, "電通総研").automaticId, "");
+  }
+});
+
+test("Qwenの別名を照合するときは同じ語尾の漢字部分の読みだけを検証する", async (t) => {
+  const company = entity("Q9100", "アサヒビール", "https://www.asahibeer.co.jp/");
+  company.claims.P154 = [claim("Asahi.svg")];
+  const words = [];
+  t.mock.method(global, "fetch", async (url) => {
+    const p = new URL(url).searchParams;
+    if (p.get("action") === "wbsearchentities") return Response.json({ search: [{ id: "Q9100" }] });
+    if (p.get("action") === "wbgetentities") return Response.json({ entities: { company } });
+    const title = p.get("titles");
+    words.push(title);
+    return Response.json({ query: { pages: [{ ns: 0, title, pageprops: { defaultsort: title === "朝日" ? "あさひ" : "あかり" } }] } });
+  });
+  for (const [original, expected] of [["朝日ビール", "Q9100"], ["朝日飲料", undefined], ["灯里ビール", undefined]]) {
+    const res = response();
+    await handler(request("アサヒビール", { original }), res);
+    assert.equal(res.body.originalId, "");
+    assert.equal(res.body.readingId, expected);
+  }
+  assert.deepEqual(words, ["朝日", "灯里"]);
+});
+
+test("略称が別会社と一致しても採用元のグループ名・英語の頭文字・公式サイトの三つで照合する", async (t) => {
+  const swiss = entity("Q10", "SGS", "https://www.sgs.com/");
+  const sony = entity("Q11", "ソニーグローバルソリューションズ", "https://www.sonyglobalsolutions.jp/");
+  sony.labels.en = { value: "Sony Global Solutions Inc." };
+  for (const item of [swiss, sony]) item.claims.P154 = [claim(item.id + ".svg")];
+  const calls = [];
+  t.mock.method(global, "fetch", async (url) => {
+    const p = new URL(url).searchParams;
+    calls.push(url);
+    if (p.get("action") === "wbsearchentities") return Response.json({ search: [{ id: p.get("search") === "sony g" ? "Q11" : "Q10" }] });
+    return Response.json({ entities: p.get("ids") === "Q11" ? { sony } : { swiss } });
+  });
+  for (const [hint, expected] of [["recruit.sony.co.jp", "Q11"], ["sgs.com", "Q10"], ["unrelated.example", ""],
+    ["www.recruit.sony.co.jp", "Q11"], ["recruit.sony.co.jp.evil.com", ""]]) {
+    const res = response();
+    await handler(request("SGS", { hint }), res);
+    assert.equal(res.body.automaticId, expected, hint);
+  }
+  assert.ok(calls.every((url) => !/recruit|\.co\.jp|unrelated|evil/u.test(url)));
+  assert.equal(calls.filter((url) => new URL(url).searchParams.get("search") === "sony g").length, 1);
+  const other = entity("Q12", "別の企業", "https://www.starglobalservices.com/");
+  other.labels.en = { value: "Star Global Services" };
+  assert.equal(icons.makeCandidates({ other }, "SGS", "career.star.com").automaticId, "Q12");
+  assert.equal(icons.makeCandidates({ other }, "SGS", "career.sony.com").automaticId, "");
+  assert.equal(icons.makeCandidates({ other }, "SGX", "career.star.com").automaticId, "");
+  other.claims.P856 = [claim("https://www.unrelated.com/")];
+  assert.equal(icons.makeCandidates({ other }, "SGS", "career.star.com").automaticId, "");
+});
+
 test("英語の別名でも日本語の企業記事を照合し、地域別のJPEGより記事のロゴを優先する", async (t) => {
   const company = entity("Q90909", "曙工業", "https://akebono.example");
   company.aliases = { en: [{ value: "Akebono Works" }] };

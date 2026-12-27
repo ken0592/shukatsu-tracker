@@ -6551,7 +6551,17 @@ function useNextLogoSource(image) {
 
 function companyLogoSources(entry) {
   const manualLogo = normalizeExternalImageUrl(entry.logoUrl);
-  return manualLogo ? [manualLogo] : [];
+  if (!manualLogo) return [];
+  const url = new URL(manualLogo);
+  // A direct Commons file can also be requested through its file page redirect.
+  // Keep the exact filename and never infer a different image or host.
+  const direct = url.hostname === "upload.wikimedia.org" && !url.port
+    ? url.pathname.match(/^\/wikipedia\/commons\/([0-9a-f])\/([0-9a-f]{2})\/([^/]+)$/u) : null;
+  if (!direct || direct[1] !== direct[2][0]) return [manualLogo];
+  let filename;
+  try { filename = decodeURIComponent(direct[3]); } catch { return [manualLogo]; }
+  if (!/^[^/\\?#%:\u0000-\u001f]{1,240}\.(?:svg|png|webp|jpe?g)$/iu.test(filename)) return [manualLogo];
+  return [manualLogo, "https://commons.wikimedia.org/wiki/Special:FilePath/" + encodeURIComponent(filename)];
 }
 
 function normalizeExternalUrl(value) {

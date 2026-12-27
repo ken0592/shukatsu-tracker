@@ -128,6 +128,24 @@ test("通常検索で同名候補が曖昧な項目はAI一括設定に送らな
   assert.equal(calls, 0);
 });
 
+test("Qwenによる漢字からカナへの補正は読みと公式ドメインが両方一致するときだけ一括保存する", async (t) => {
+  let readingId = "Q1";
+  imageAndFetch(t, () => ({
+    candidates: [{ id: "Q1", exact: true, website: "https://www.asahibeer.co.jp/", logos: [] }],
+    automaticId: "Q1", originalId: "", readingId
+  }));
+  async function check(domain, extra) {
+    const suggestAliases = async () => ({ suggestions: [{ index: 0, aliases: ["アサヒビール"], domain }] });
+    return (await run([entry("a", "朝日ビール", extra)], { suggestAliases }).work).saved;
+  }
+  assert.equal(await check("asahibeer.co.jp"), 1);
+  assert.equal(await check("wrong.co.jp"), 0);
+  assert.equal(await check(""), 0);
+  assert.equal(await check("asahibeer.co.jp", { officialUrl: "https://different.co.jp" }), 0);
+  readingId = "";
+  assert.equal(await check("asahibeer.co.jp"), 0);
+});
+
 test("AI候補の取得中に編集・中止された項目は保存しない", async (t) => {
   imageAndFetch(t, () => ({
     candidates: [{ id: "Q1", exact: true, website: "https://sample.example/", logos: [] }],

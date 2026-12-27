@@ -73,6 +73,28 @@
     return Boolean(host && hint && (host === hint || hint.endsWith(`.${host}`) || host.endsWith(`.${hint}`)));
   }
 
+  // Only use a public brand from a recognisable recruiting host. Never turn
+  // tenant IDs, paths, or arbitrary subdomains into external search terms.
+  function recruitingBrand(name, hint) {
+    const key = companyKey(name);
+    const brand = hint?.match(/^(?:www\.)?(?:recruit|recruiting|saiyo|careers?|jobs?|mypage|entry)\.([a-z]{3,20})\.(?:co\.jp|jp|com)$/u)?.[1];
+    return brand && /^[a-z]{3,6}$/u.test(key) && brand[0] === key[0] && brand !== key ? brand : "";
+  }
+
+  function matchesGroupInitials(names, website, brand, initials) {
+    if (!brand) return false;
+    const host = domainHint(website);
+    return names.some((name) => {
+      const words = searchName(name).toLowerCase().split(/[\s-]+/u);
+      if (words.length !== initials.length || words[0] !== brand || !words.every((word) => /^[a-z]+$/u.test(word))
+        || words.map((word) => word[0]).join("") !== initials) return false;
+      // Require the full English name on the corporate domain as a separate
+      // check. A group name or a shared first letter alone cannot pick a logo.
+      const label = words.join("");
+      return [".jp", ".co.jp", ".com"].some((suffix) => host === label + suffix);
+    });
+  }
+
   function recruitingTenant(value) {
     const site = publicSite(value);
     if (!site) return "";
@@ -90,9 +112,9 @@
   }
 
   // Keep current statements in rank order. Historical logos often remain on Wikidata.
-  function claims(entity, property) {
+  function claims(entity, property, preferredOnly = false) {
     return (entity.claims?.[property] || [])
-      .filter((claim) => claim.rank !== "deprecated" && !claim.qualifiers?.P582?.length)
+      .filter((claim) => (preferredOnly ? claim.rank === "preferred" : claim.rank !== "deprecated") && !claim.qualifiers?.P582?.length)
       .sort((a, b) => Number(b.rank === "preferred") - Number(a.rank === "preferred"))
       .map((claim) => claim.mainsnak?.datavalue?.value);
   }
@@ -102,7 +124,7 @@
       ? value : "";
   }
 
-  function companyRecords(entities) {
+  function companyRecords(entities, { includeEmpty = false } = {}) {
     const records = [];
     for (const entity of Object.values(entities || {}).slice(0, 12)) {
       if (!entity || !/^Q\d+$/u.test(entity.id || "")) continue;
@@ -121,21 +143,46 @@
         return host && !/(?:^|\.)repo\.nii\.ac\.jp$/u.test(host);
       }))];
       const logos = [...new Set(["P8972", "P154"].map((key) => claims(entity, key).map(commonsFile).find(Boolean)).filter(Boolean))];
-      if (websites.length || logos.length) records.push({ id: entity.id, names, websites, logos, description: (descriptions[0] || "").slice(0, 180) });
+      if (!includeEmpty && !websites.length && !logos.length) continue;
+      const preferredWebsites = claims(entity, "P856", true).map(publicSite).filter(Boolean);
+      const numbers = [...new Set(claims(entity, "P3225").filter((value) => typeof value === "string" && /^[1-9]\d{12}$/u.test(value)))];
+      records.push({ id: entity.id, names, websites, preferredWebsites, logos,
+        corporationNumber: numbers.length === 1 ? numbers[0] : "", description: (descriptions[0] || "").slice(0, 180) });
     }
     return records;
   }
 
+  // Some renamed companies have two Wikidata entries for the same legal
+  // entity. Only combine them with both a matching primary name and P3225.
+  function consolidateRecords(records) {
+    const groups = new Map();
+    for (const item of records) {
+      const name = companyKey(item.names[0]);
+      const key = item.corporationNumber && name ? item.corporationNumber + ":" + name : item.id;
+      const other = groups.get(key);
+      if (!other) { groups.set(key, item); continue; }
+      const [first, second] = item.articleMatch && !other.articleMatch ? [item, other] : [other, item];
+      const combine = (field) => [...new Set([...(first[field] || []), ...(second[field] || [])])];
+      groups.set(key, { ...first, names: combine("names"), websites: combine("websites"),
+        preferredWebsites: combine("preferredWebsites"), logos: first.logos.length ? first.logos : second.logos });
+    }
+    return [...groups.values()];
+  }
+
   function rankCandidates(records, name, hint = "", tenant = "") {
     const key = companyKey(name);
+    const brand = recruitingBrand(name, hint);
     const candidates = [];
     const matchesTenant = (site) => Boolean(tenant && domainHint(site).split(".").includes(tenant));
-    const siteScore = (site) => (matchesDomain(site, hint) ? 4 : 0) + (matchesTenant(site) ? 2 : 0) + Number(domainHint(site).endsWith(".jp"));
-    for (const { id, names, websites, logos, description, articleMatch } of records) {
+    for (const { id, names, websites, preferredWebsites, logos, description, articleMatch } of consolidateRecords(records)) {
+      if (!websites.length && !logos.length) continue;
+      const siteScore = (site) => (matchesDomain(site, hint) ? 8 : 0) + (matchesTenant(site) ? 4 : 0)
+        + (preferredWebsites?.includes(site) ? 2 : 0) + Number(domainHint(site).endsWith(".jp"));
       const website = websites.slice().sort((a, b) => siteScore(b) - siteScore(a))[0] || "";
       const keys = names.map(companyKey).filter(Boolean);
-      const exact = Boolean(key && (keys.includes(key) || articleMatch));
-      const domainMatch = matchesDomain(website, hint) || matchesTenant(website);
+      const groupMatch = matchesGroupInitials(names, website, brand, key);
+      const exact = Boolean(key && (keys.includes(key) || articleMatch || groupMatch));
+      const domainMatch = matchesDomain(website, hint) || matchesTenant(website) || groupMatch;
       if (!domainMatch && !exact && !keys.some((label) => label.includes(key) || (label.length >= 3 && key.includes(label)))) continue;
       candidates.push({ id, name: (names[0] || name).slice(0, 120), description, website, logos, articleMatch: Boolean(articleMatch),
         source: "https://www.wikidata.org/wiki/" + id, exact, domainMatch });
@@ -144,7 +191,7 @@
       || Number(b.articleMatch) - Number(a.articleMatch) || Number(companyKey(b.name) === key) - Number(companyKey(a.name) === key)
       || Number(Boolean(b.logos.length)) - Number(Boolean(a.logos.length)));
     // Check ambiguity before trimming the displayed list. A domain alone can belong to an entire group.
-    const matching = candidates.filter((item) => item.exact && (!hint || matchesDomain(item.website, hint)));
+    const matching = candidates.filter((item) => item.exact && (!hint || matchesDomain(item.website, hint) || (brand && item.domainMatch && !tenant)));
     const strong = matching.filter((item) => item.domainMatch);
     const pool = strong.length ? strong : matching;
     const primary = pool.filter((item) => companyKey(item.name) === key);
@@ -318,7 +365,9 @@
         if (item.id !== result.automaticId || !item.exact) continue;
         const knownSite = hint ? matchesDomain(item.website, hint)
           : tenant && domainHint(item.website).split(".").includes(tenant);
-        if (knownSite || (!hint && !tenant && item.id === result.originalId)) confirmed.add(item.id);
+        const readingAndSite = item.id === result.readingId && domain && domainHint(item.website) === domain;
+        if (knownSite || (!tenant && item.id === result.originalId && (!hint || item.domainMatch))
+          || (!hint && !tenant && readingAndSite)) confirmed.add(item.id);
       }
     }
     const sites = [...candidates.values()].sort((a, b) => Number(matchesDomain(b.website, domain)) - Number(matchesDomain(a.website, domain)));
@@ -844,7 +893,7 @@
     return { reset, schedule };
   }
 
-  global.SHUKATSU_ICONS = { searchName, expandGroupName, companyKey, verifiedCandidate, publicSite, domainHint, recruitingTenant, matchesDomain, commonsFile, companyRecords, resetAiCache,
+  global.SHUKATSU_ICONS = { searchName, expandGroupName, companyKey, verifiedCandidate, publicSite, domainHint, recruitingTenant, recruitingBrand, matchesDomain, commonsFile, companyRecords, resetAiCache,
     rankCandidates, makeCandidates, iconSources, imageChoices, createPicker, needsIcon, findAutomaticIcon, fillMissingIcons };
   if (typeof module !== "undefined" && module.exports) module.exports = global.SHUKATSU_ICONS;
 })(typeof window !== "undefined" ? window : globalThis);

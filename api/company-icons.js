@@ -1,7 +1,7 @@
 "use strict";
 const icons = require("../company-icons.js");
 const { addCommonsIconUrls } = require("../lib/commons-icon.js");
-const { articleTitles, companyArticles, applyArticles } = require("../lib/company-articles.js");
+const { articleTitles, companyArticles, applyArticles, confirmReading } = require("../lib/company-articles.js");
 const { findSiteIcons } = require("../lib/site-icons.js");
 const cache = new Map();
 const pending = new Map();
@@ -33,7 +33,9 @@ async function details(ids, timeout) {
   if (!ids.length) return [];
   const data = await wikimedia({ action: "wbgetentities", ids: ids.join("|"), props: "claims|labels|aliases|descriptions", languages: "ja|en" }, { timeout });
   if (!data.entities || typeof data.entities !== "object" || Array.isArray(data.entities)) throw new Error("invalid result");
-  return icons.companyRecords(data.entities);
+  // A company with no site or logo can still acquire a verified infobox
+  // logo below. Ranking ignores it until it actually has an image source.
+  return icons.companyRecords(data.entities, { includeEmpty: true });
 }
 
 async function supplement(records, query, ids, match) {
@@ -51,40 +53,40 @@ async function supplement(records, query, ids, match) {
   return applyArticles([...records, ...additional], articles, query);
 }
 
-async function findRecords(name) {
+async function findRecords(name, { prefix = false } = {}) {
   const query = icons.searchName(name);
-  const key = query.toLowerCase();
+  const key = (prefix ? "prefix:" : "") + query.toLowerCase();
   const saved = cache.get(key);
   if (saved && saved.expires > Date.now()) return saved;
   if (pending.has(key)) return pending.get(key);
   if (pending.size >= 2 || coolingUntil > Date.now()) throw new Error("busy");
   const work = (async () => {
-    const queries = [{ search: query, language: "ja" }];
-    if (/^[\x20-\x7e]+$/u.test(query)) queries.push({ search: query, language: "en" });
-    else if (/[\s・]/u.test(query)) queries.push({ search: query.replace(/[\s・]/gu, ""), language: "ja" });
+    const queries = [{ search: query, language: prefix ? "en" : "ja" }];
+    if (!prefix && /^[\x20-\x7e]+$/u.test(query)) queries.push({ search: query, language: "en" });
+    else if (!prefix && /[\s・]/u.test(query)) queries.push({ search: query.replace(/[\s・]/gu, ""), language: "ja" });
     const expanded = icons.expandGroupName(query);
     if (expanded !== query) queries.push({ search: expanded, language: "ja" });
     const results = await Promise.allSettled(queries.map((parameters) => wikimedia({
-      action: "wbsearchentities", ...parameters, uselang: "ja", limit: "10", type: "item"
-    })));
+      action: "wbsearchentities", ...parameters, uselang: "ja", limit: prefix ? "12" : "10", type: "item"
+    }, { timeout: prefix ? 2400 : 5000 })));
     const searches = results.filter((result) => result.status === "fulfilled" && Array.isArray(result.value.search))
       .map((result) => result.value.search);
     if (!searches.length || coolingUntil > Date.now()) throw new Error("upstream unavailable");
     // Keep the highest hits from both languages, with a single bounded details request.
     const ids = [];
-    for (let i = 0; i < 10 && ids.length < 12; i++) {
+    for (let i = 0; i < 12 && ids.length < 12; i++) {
       for (const search of searches) {
         const id = search[i]?.id;
         if (/^Q\d+$/u.test(id) && !ids.includes(id) && ids.length < 12) ids.push(id);
       }
     }
-    let records = await details(ids);
+    let records = await details(ids, prefix ? 2400 : 5000);
     const ranked = icons.rankCandidates(records, query);
     const match = ranked.candidates.find((item) => item.id === ranked.automaticId);
     let ttl = 3600000;
     // Keep the common path at two requests. An optional lookup failure should
     // neither discard valid Wikidata matches nor cache an incomplete result for an hour.
-    if (!match?.logos.length || !match.website || match.logos.every((file) => /\.jpe?g$/iu.test(file))) {
+    if (!prefix && (!match?.logos.length || !match.website || match.logos.every((file) => /\.jpe?g$/iu.test(file)))) {
       if (articleCoolingUntil > Date.now()) ttl = 60000;
       else {
         try { records = await supplement(records, query, ids, match); }
@@ -128,13 +130,34 @@ module.exports = async function handler(request, response) {
   }
   try {
     const started = Date.now();
-    const { records, complete } = await findRecords(name);
-    const result = icons.rankCandidates(records, name, hint, tenant);
+    const initial = await findRecords(name);
+    const { complete } = initial;
+    let records = initial.records;
+    let result = icons.rankCandidates(records, name, hint, tenant);
+    const brand = icons.recruitingBrand(name, hint);
+    if (complete && brand && !tenant && !result.automaticId && Date.now() - started < 9200) {
+      // Search the public group name and the next initial, never the URL.
+      // The result must independently pass the full initials and site checks.
+      try {
+        const more = await findRecords(brand + " " + icons.companyKey(name)[1], { prefix: true });
+        const seen = new Set(records.map((item) => item.id));
+        records = records.concat(more.records.filter((item) => !seen.has(item.id)));
+        result = icons.rankCandidates(records, name, hint, tenant);
+      } catch { /* Keep any manual candidates from the original search. */ }
+    }
     if (!complete) result.automaticId = "";
     if (complete && original && icons.companyKey(original).length >= 2) {
       result.originalId = icons.rankCandidates(records.map((item) => ({ ...item, articleMatch: false })), original, hint, tenant).automaticId;
     }
     const candidate = result.candidates.find((item) => item.id === result.automaticId);
+    if (candidate?.website && original && !result.originalId && !hint && !tenant && articleCoolingUntil <= Date.now()
+      && Date.now() - started < 10500 && icons.companyKey(name) === icons.companyKey(candidate.name)) {
+      // A phonetic match is weaker than a direct company-name redirect.
+      // The client also requires agreement with the independently found site.
+      try {
+        if (await confirmReading(original, candidate.name, wikimedia)) result.readingId = candidate.id;
+      } catch { /* Keep the candidate available for manual selection. */ }
+    }
     if (candidate?.website && !candidate.logos.length && Date.now() - started < 12500) {
       candidate.siteIcons = await findSiteIcons(candidate.website, userAgent);
     }
