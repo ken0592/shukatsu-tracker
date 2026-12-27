@@ -20,10 +20,35 @@ function group(name, ...rows) {
 const order = (groups, mode) => rankGroups(groups, mode, options).map(g => g.key);
 
 test("extra modes are explicit and unknown modes preserve the order", () => {
-  for (const mode of ["smart", "progress", "event", "industry", "created", "stale"]) assert.equal(isExtra(mode), true);
+  for (const mode of ["smart", "frequent", "progress", "event", "industry", "created", "stale"]) assert.equal(isExtra(mode), true);
   for (const mode of ["name", "manual", "deadline", "priority", "updated", "", undefined]) assert.equal(isExtra(mode), false);
   const groups = [group("B", {}), group("A", {})];
   assert.deepEqual(order(groups, "name"), ["B", "A"]);
+});
+
+test("frequent leads with usage, including finished companies, and breaks ties in smart order", () => {
+  const groups = [
+    group("A", { deadline: options.today }), group("B", { status: "選考中" }),
+    group("C", { status: "採用" }, { priority: "高" }), group("D", { status: "辞退" }),
+    group("E", { status: "不採用" })
+  ];
+  assert.deepEqual(order(groups, "frequent"), order(groups, "smart"));
+  const usage = new Map([["B", 1.1], ["C", 1.1], ["D", 2]]);
+  const ranked = rankGroups(groups, "frequent", { ...options, usage });
+  assert.deepEqual(ranked.map(g => g.key), ["D", "C", "B", "A", "E"]);
+  assert.equal(ranked[1].entries[0].id, "C1");
+});
+
+test("smart uses frequency after near dates and priority without promoting completed companies", () => {
+  const groups = [
+    group("A", { deadline: options.today, status: "選考中" }),
+    group("B", { deadline: options.today, priority: "高" }),
+    group("C", { deadline: options.today }), group("D", { deadline: "2026-12-27" }),
+    group("E", {}), group("F", { status: "採用" }), group("G", { status: "辞退" })
+  ];
+  const usage = new Map([["C", .5], ["D", 20], ["E", 40], ["G", 60]]);
+  assert.deepEqual(rankGroups(groups, "smart", { ...options, usage }).map(g => g.key), ["B", "C", "A", "D", "E", "F", "G"]);
+  assert.deepEqual(rankGroups(groups, "progress", { ...options, usage }).map(g => g.key), order(groups, "progress"));
 });
 
 test("smart prioritizes upcoming week, then ongoing, then completed and respects group priorities", () => {

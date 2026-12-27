@@ -2157,6 +2157,20 @@ button.calendar-cell:hover { background: var(--soft); }
   font-weight: 800;
 }
 
+.detail-id-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.detail-id-heading .detail-copy-id {
+  min-height: 28px;
+  padding: 3px 9px;
+  font-size: 12px;
+}
+
 .detail-info-item strong,
 .detail-info-link {
   min-width: 0;

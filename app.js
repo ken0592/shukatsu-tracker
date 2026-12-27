@@ -89,6 +89,9 @@ const state = {
   statusFilter: "all",
   companySort: "name",
   companyViewSort: "",
+  companyUsageScores: null,
+  companyUsageGroups: null,
+  companyUsagePending: false,
   companyOrderOwner: null,
   companyOrderIds: [],
   deadlineFilter: "all",
@@ -397,6 +400,15 @@ bindEvents();
 init();
 
 function bindEvents() {
+  bindCompanyUsageControls();
+  document.addEventListener("click", handleMypageVisit);
+  document.addEventListener("auxclick", handleMypageVisit);
+  window.addEventListener("focus", refreshUsageOrder);
+  document.addEventListener("visibilitychange", refreshUsageOrder);
+  els.companyDetailDialog.addEventListener("close", refreshUsageOrder);
+  els.companyList.addEventListener("pointerleave", event => {
+    if (event.pointerType === "mouse" && !event.buttons) refreshUsageOrder();
+  });
   document.addEventListener("click", event => {
     if (!els.moreActions.contains(event.target)) els.moreActions.open = false;
   });
@@ -415,6 +427,10 @@ function bindEvents() {
   });
   window.addEventListener("storage", event => {
     const owner = companyOrderOwner();
+    if (owner && event.key === window.SHUKATSU_USAGE.storageKey(owner)) {
+      if (state.companyUsageScores) state.companyUsagePending = true;
+      if (els.moreActions.open) updateCompanyUsageControls();
+    }
     if (owner && (event.key === null || event.key === companyViewSortKey(owner)) && !arrangeCompanies.busy) {
       state.companyViewSort = readCompanyViewSort(owner);
       els.companySortInput.value = state.companyViewSort || state.companySort;
@@ -746,7 +762,7 @@ function bindEvents() {
     const pinButton = event.target.closest("[data-pin-company]");
     if (pinButton) { toggleCompanyPin(pinButton.dataset.pinCompany); return; }
     const copyIdButton = event.target.closest("[data-copy-mypage-id]");
-    if (copyIdButton) { void copyCompanyMypageId(copyIdButton.dataset.copyMypageId); return; }
+    if (copyIdButton) { void copyCompanyMypageId(copyIdButton.dataset.copyMypageId, copyIdButton); return; }
     const switchBranch = event.target.closest("[data-switch-branch]");
     if (switchBranch) { void switchCompanyBranch(switchBranch.dataset.switchBranch); return; }
     const addBranch = event.target.closest("[data-add-company-track]");
@@ -2743,14 +2759,14 @@ function renderDetailInfoSummary(entry) {
     ["種類", entry.trackType],
     ["志望度", entry.priority === "未定" ? "未設定" : entry.priority],
     ["締切", entry.deadline ? formatDate(entry.deadline) : "未設定"],
-    ["次の予定", entry.eventDate ? `${formatDate(entry.eventDate)}　${entry.eventType || "予定"}` : "未設定"],
-    ["マイページID", entry.mypageId || "未登録"]
+    ["次の予定", entry.eventDate ? `${formatDate(entry.eventDate)}　${entry.eventType || "予定"}` : "未設定"]
   ];
 
   els.detailInfoSummary.innerHTML = [
     ...items.map(([label, value]) => detailInfoItem(label, value)),
+    detailMypageIdMarkup(entry),
     officialUrl ? detailInfoLink("企業公式サイト", officialUrl, "公式サイトを開く") : detailInfoItem("企業公式サイト", "未登録"),
-    mypageUrl ? detailInfoLink("企業マイページ", mypageUrl, "マイページを開く") : detailInfoItem("企業マイページ", "未登録")
+    mypageUrl ? detailInfoLink("企業マイページ", mypageUrl, "マイページを開く", isTrashed(entry) ? "" : entry.id) : detailInfoItem("企業マイページ", "未登録")
   ].join("");
 }
 
@@ -2763,11 +2779,25 @@ function detailInfoItem(label, value) {
   `;
 }
 
-function detailInfoLink(label, url, text) {
+function detailMypageIdMarkup(entry) {
+  if (!entry.mypageId?.trim() || isTrashed(entry)) return detailInfoItem("マイページID", entry.mypageId || "未登録");
+  return `
+    <div class="detail-info-item">
+      <div class="detail-id-heading">
+        <span>マイページID</span>
+        <button type="button" class="secondary-button small-button detail-copy-id" data-copy-mypage-id="${escapeAttribute(entry.id)}" aria-live="polite">コピー</button>
+      </div>
+      <strong>${escapeHtml(entry.mypageId)}</strong>
+    </div>
+  `;
+}
+
+function detailInfoLink(label, url, text, mypageEntryId = "") {
+  const visit = mypageEntryId ? ` data-visit-mypage="${escapeAttribute(mypageEntryId)}"` : "";
   return `
     <div class="detail-info-item">
       <span>${escapeHtml(label)}</span>
-      <a class="detail-info-link" href="${escapeAttribute(url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(text)}</a>
+      <a class="detail-info-link"${visit} href="${escapeAttribute(url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(text)}</a>
     </div>
   `;
 }
@@ -3331,6 +3361,82 @@ function companyOrderOwner() {
   return state.session?.user?.id ? `cloud:${state.session.user.id}` : "";
 }
 
+function recordCompanyUsage(id, kind) {
+  const owner = companyOrderOwner();
+  if (!owner || owner !== state.companyOrderOwner || !state.entries.some(entry => entry.id === id && !isTrashed(entry))) return;
+  if (!window.SHUKATSU_USAGE.record(localStorage, owner, id, kind)) return;
+  // Keep the next shortcut under the pointer while the user copies an ID and opens the link.
+  if (state.companyViewSort === "frequent" || state.companyViewSort === "smart") state.companyUsagePending = true;
+}
+
+function getCompanyUsageScores() {
+  const totals = new Map();
+  const owner = companyOrderOwner();
+  if (!owner || owner !== state.companyOrderOwner) return totals;
+  const scores = window.SHUKATSU_USAGE.scores(localStorage, owner);
+  if (!scores.size) return totals;
+  for (const entry of state.entries) {
+    const score = scores.get(entry.id);
+    if (!score || isTrashed(entry)) continue;
+    const key = window.SHUKATSU_GROUPS.key(entry) || `id:${entry.id}`;
+    totals.set(key, (totals.get(key) || 0) + score);
+  }
+  return totals;
+}
+
+function refreshUsageOrder() {
+  if (!state.companyUsagePending || document.hidden || els.companyDetailDialog.open || arrangeCompanies.busy) return;
+  if (state.companyOrderOwner !== companyOrderOwner()) return;
+  state.companyUsagePending = false;
+  if (state.companyViewSort !== "frequent" && state.companyViewSort !== "smart") return;
+  state.companyUsageScores = getCompanyUsageScores();
+  renderCompanySortNote();
+  if (!state.companyUsageGroups?.length) return;
+
+  // Only the ranking changed. Reuse the filtered cards, icons and keyboard focus.
+  const list = els.companyList;
+  const groups = rankCompanyGroups(state.companyUsageGroups).sort((a, b) => Number(b.pinned) - Number(a.pinned));
+  const cards = new Map(Array.from(list.children, card => [card.dataset.companyId, card]));
+  const ordered = groups.map(group => cards.get(group.entries[0].id));
+  if (ordered.length !== list.children.length || ordered.includes(undefined)) return renderCompanyList();
+  const focused = document.activeElement;
+  hideCompanyIconTooltip();
+  ordered.forEach((card, index) => {
+    const current = list.children[index];
+    if (card !== current) list.insertBefore(card, current);
+  });
+  if (list.contains(focused) && document.activeElement !== focused) focused.focus({ preventScroll: true });
+}
+
+function updateCompanyUsageControls() {
+  const owner = companyOrderOwner();
+  document.querySelector("#companyUsageControls").hidden = !owner;
+  document.querySelector("#companyUsageEnabled").checked = window.SHUKATSU_USAGE.enabled(localStorage, owner);
+}
+
+function bindCompanyUsageControls() {
+  const usage = window.SHUKATSU_USAGE;
+  els.moreActions.addEventListener("toggle", () => {
+    if (els.moreActions.open) updateCompanyUsageControls();
+  });
+  document.querySelector("#companyUsageEnabled").addEventListener("change", event => {
+    const enabled = event.target.checked;
+    if (!usage.setEnabled(localStorage, companyOrderOwner(), enabled)) {
+      updateCompanyUsageControls();
+      return showToast("学習の設定を保存できませんでした。");
+    }
+    if (state.companyUsageScores) renderCompanyList();
+    showToast(enabled ? "よく使う企業の学習を再開しました。" : "学習と並び順への反映を停止しました。");
+  });
+  document.querySelector("#resetCompanyUsage").addEventListener("click", () => {
+    const owner = companyOrderOwner();
+    if (!owner || !window.confirm("このブラウザーで学習した利用頻度を消しますか？ 企業情報や手動の配置は変わりません。")) return;
+    if (!usage.reset(localStorage, owner)) return showToast("利用頻度を消去できませんでした。");
+    if (state.companyUsageScores) renderCompanyList();
+    showToast("利用頻度をリセットしました。");
+  });
+}
+
 // A local view can temporarily override the synced layout. Its sort key
 // never goes into company_layouts or replaces the user's manual order.
 function companyViewSortKey(owner) {
@@ -3449,6 +3555,7 @@ function rankCompanyGroups(groups) {
   end.setDate(end.getDate() + 7);
   return window.SHUKATSU_SORT.rankGroups(groups, state.companyViewSort, {
     today: state.todayKey, weekEnd: toDateInputValue(end),
+    usage: state.companyUsageScores,
     priorityScore, simpleStatus, compareCompanyNames, collator: companyNameCollator
   });
 }
@@ -4636,7 +4743,13 @@ function renderCompanySortNote() {
   note.hidden = !mode || state.filter === trashFilterValue;
   if (note.hidden) return;
   const options = els.companySortInput.options;
-  note.querySelector("span").textContent = els.companySortInput.selectedOptions[0].dataset.hint;
+  let hint = els.companySortInput.selectedOptions[0].dataset.hint;
+  if (mode === "frequent" && !state.companyUsageScores?.size) {
+    hint = window.SHUKATSU_USAGE.enabled(localStorage, companyOrderOwner())
+      ? "IDのコピーやマイページを開く操作から学習します。利用前はおすすめ順です。"
+      : "学習を停止中のため、おすすめ順で表示しています。上部の「⋯」から再開できます。";
+  }
+  note.querySelector("span").textContent = hint;
   note.querySelector("small").hidden = state.mode !== "cloud";
   const base = Array.from(options).find(option => option.value === state.companySort);
   els.restoreCompanySort.textContent = base.textContent + "に戻す";
@@ -4760,6 +4873,9 @@ function renderCompanyList() {
   hideCompanyIconTooltip();
   arrangeCompanies.end();
   if (state.companyOrderOwner !== companyOrderOwner()) loadCompanyOrder();
+  state.companyUsagePending = false;
+  state.companyUsageGroups = null;
+  state.companyUsageScores = state.companyViewSort === "frequent" || state.companyViewSort === "smart" ? getCompanyUsageScores() : null;
   renderBulkIcons();
   renderSummerMigration();
   const isTrashView = state.filter === trashFilterValue;
@@ -4883,6 +4999,7 @@ function renderCompanyGroups(visibleEntries, groups = window.SHUKATSU_GROUPS.gro
   }
   for (const group of groups) group.pinned = isCompanyPinned(group.entries[0]);
   groups.sort((a, b) => Number(b.pinned) - Number(a.pinned));
+  if (state.companyUsageScores) state.companyUsageGroups = groups;
   const iconsOnly = state.companyViewMode === "icon";
   const visibleIds = iconsOnly ? null : new Set(visibleEntries.map((entry) => entry.id));
   els.companyList.innerHTML = groups.map((group) => {
@@ -5074,12 +5191,26 @@ async function writeCloudCompanyPin(row) {
   return data;
 }
 
-async function copyCompanyMypageId(id) {
+function handleMypageVisit(event) {
+  const button = event.type === "auxclick" ? 1 : 0;
+  if (event.defaultPrevented || event.button !== button) return;
+  const link = event.target.closest("[data-visit-mypage]");
+  if (link) recordCompanyUsage(link.dataset.visitMypage, "visit");
+}
+
+async function copyCompanyMypageId(id, button) {
   const entry = state.entries.find(item => item.id === id && !isTrashed(item));
   if (!entry?.mypageId?.trim()) return;
   const scope = captureUserScope();
   const copied = await copyTextToClipboard(entry.mypageId);
-  if (isCurrentUserScope(scope)) showToast(copied ? "マイページIDをコピーしました。" : "コピーできませんでした。企業詳細からIDを選択してコピーしてください。");
+  if (!isCurrentUserScope(scope)) return;
+  if (copied) recordCompanyUsage(id, "copy");
+  if (button?.classList.contains("detail-copy-id")) {
+    button.textContent = copied ? "コピー済み" : "再試行";
+    window.setTimeout(() => { button.textContent = "コピー"; }, 1800);
+  } else {
+    showToast(copied ? "マイページIDをコピーしました。" : "コピーできませんでした。企業詳細からIDを選択してコピーしてください。");
+  }
 }
 
 function companyMypageLinks(branches) {
@@ -5088,7 +5219,7 @@ function companyMypageLinks(branches) {
   for (const entry of branches) {
     const url = normalizeExternalUrl(entry.mypageUrl);
     if (url) {
-      if (!destinations.has(url)) destinations.set(url, { companyName: entry.companyName, tracks: [] });
+      if (!destinations.has(url)) destinations.set(url, { id: entry.id, companyName: entry.companyName, tracks: [] });
       const tracks = destinations.get(url).tracks;
       if (!tracks.includes(entry.trackType)) tracks.push(entry.trackType);
     }
@@ -5104,7 +5235,7 @@ function companyMypageLinks(branches) {
   const links = [...destinations].map(([url, destination]) => {
     const label = destinations.size === 1 ? "マイページ" : shorten(destination.tracks);
     const description = `${destination.companyName}・${destination.tracks.join("・")}のマイページを開く（新しいタブ）`;
-    return `<a class="company-mypage-shortcut" href="${escapeAttribute(url)}" target="_blank" rel="noopener noreferrer" aria-label="${escapeAttribute(description)}" title="${escapeAttribute(description)}">${escapeHtml(label)}<span aria-hidden="true">↗</span></a>`;
+    return `<a class="company-mypage-shortcut" data-visit-mypage="${escapeAttribute(destination.id)}" href="${escapeAttribute(url)}" target="_blank" rel="noopener noreferrer" aria-label="${escapeAttribute(description)}" title="${escapeAttribute(description)}">${escapeHtml(label)}<span aria-hidden="true">↗</span></a>`;
   }).join("");
   const copies = [...credentials.values()].map(credential => {
     const label = credentials.size === 1 ? "ID" : shorten(credential.tracks) + "ID";
@@ -6966,11 +7097,13 @@ async function copyTextToClipboard(text) {
     textarea.setAttribute("readonly", "");
     textarea.style.position = "fixed";
     textarea.style.left = "-9999px";
-    document.body.append(textarea);
-    textarea.select();
-    const copied = document.execCommand("copy");
-    textarea.remove();
-    return copied;
+    (document.querySelector("dialog[open]") || document.body).append(textarea);
+    try {
+      textarea.select();
+      return document.execCommand("copy");
+    } finally {
+      textarea.remove();
+    }
   } catch {
     return false;
   }

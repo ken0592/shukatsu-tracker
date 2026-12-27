@@ -1,7 +1,7 @@
 (function (global) {
   "use strict";
 
-  const extra = new Set(["smart", "progress", "event", "industry", "created", "stale"]);
+  const extra = new Set(["smart", "frequent", "progress", "event", "industry", "created", "stale"]);
   const progressRanks = new Map(["選考中", "応募済み", "気になる", "採用", "不採用", "辞退"]
     .map((status, index) => [status, index]));
   function isExtra(mode) {
@@ -10,8 +10,9 @@
 
   // Dates in normalized records use YYYY-MM-DD. Null sorts last, including
   // when newest/oldest is inverted for a company's registration or update.
-  function rankGroups(groups, mode, { today, weekEnd, priorityScore, simpleStatus, compareCompanyNames, collator }) {
+  function rankGroups(groups, mode, { today, weekEnd, priorityScore, simpleStatus, compareCompanyNames, collator, usage }) {
     if (!isExtra(mode)) return groups.slice();
+    const useSmart = mode === "smart" || mode === "frequent";
     function compare(a, b) {
       for (let i = 0; i < a.length; i++) {
         if (a[i] === b[i]) continue;
@@ -59,7 +60,7 @@
           best = key;
           lead = entry;
         }
-        if (mode === "smart" && key[0] !== 2) {
+        if (useSmart && key[0] !== 2) {
           // A company may have its nearest date and highest priority on different tracks.
           priority = Math.min(priority, key[2]);
           progress = Math.min(progress, key[3]);
@@ -67,7 +68,12 @@
         }
       }
       if (!lead) continue;
-      if (mode === "smart" && best[0] !== 2) best = [best[0], best[1], priority, progress, next];
+      if (useSmart) {
+        const score = usage?.get(group.key) || 0;
+        if (best[0] !== 2) best = [best[0], best[1], priority, progress, next];
+        if (mode === "frequent") best.unshift(-score);
+        else if (best[0] !== 2) best.splice(3, 0, -score);
+      }
       if ((mode === "created" || mode === "stale") && best[0] !== null) best = [-best[0]];
       ranked.push({ group, lead, key: best });
     }
