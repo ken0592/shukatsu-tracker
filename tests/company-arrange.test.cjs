@@ -46,7 +46,7 @@ function center({ card }) {
   return [card.offsetLeft + card.offsetWidth / 2, card.offsetTop + card.offsetHeight / 2];
 }
 
-function fixture(count = 4, pinnedCount = 1) {
+function fixture(count = 4, pinnedCount = 1, animate = false) {
   let now = 0, id = 0;
   const timers = new Map(), frames = new Map(), saved = [];
   const windowListeners = {}, documentListeners = {};
@@ -70,7 +70,7 @@ function fixture(count = 4, pinnedCount = 1) {
     fire(type, event = {}) { for (const fn of documentListeners[type] || []) fn(event); }
   };
   const window = {
-    matchMedia: () => ({ matches: true }),
+    matchMedia: () => ({ matches: !animate }),
     addEventListener(type, fn) { (windowListeners[type] ||= []).push(fn); },
     fire(type, event = {}) { for (const fn of windowListeners[type] || []) fn(event); },
     setTimeout(fn, delay) { const timer = ++id; timers.set(timer, { fn, delay }); return timer; },
@@ -82,6 +82,14 @@ function fixture(count = 4, pinnedCount = 1) {
     },
     requestAnimationFrame(fn) { const frame = ++id; frames.set(frame, fn); return frame; },
     cancelAnimationFrame(frame) { frames.delete(frame); },
+    advance(n = 1) {
+      for (let i = 0; i < n; i++) {
+        now += 16;
+        const pending = [...frames.values()];
+        frames.clear();
+        pending.forEach(fn => fn(now));
+      }
+    },
     scrollY: 100,
     scrollBy() {}
   };
@@ -106,6 +114,7 @@ function fixture(count = 4, pinnedCount = 1) {
   list.setPointerCapture = () => {};
   list.hasPointerCapture = () => false;
   list.releasePointerCapture = () => {};
+  const visualOrder = () => [...list.children].sort((a, b) => Number(a.style.order || 0) - Number(b.style.order || 0));
 
   const cards = Array.from({ length: count }, (_, index) => {
     const card = makeTarget();
@@ -130,13 +139,16 @@ function fixture(count = 4, pinnedCount = 1) {
     card.style = { order: "", removeProperty(key) { delete this[key]; } };
     card.cloneNode = () => {
       const copy = makeTarget();
+      copy.style = { removeProperty(key) { delete this[key]; } };
       copy.classList.add("company-group-card");
       copy.classList.remove = card.classList.remove.bind(copy.classList);
       return copy;
     };
     card.dataset = { companyId: `id-${index}` };
-    card.offsetLeft = index % 2 * 320;
-    card.offsetTop = Math.floor(index / 2) * 220;
+    Object.defineProperties(card, {
+      offsetLeft: { get: () => visualOrder().indexOf(card) % 2 * 320 },
+      offsetTop: { get: () => Math.floor(visualOrder().indexOf(card) / 2) * 220 }
+    });
     card.offsetWidth = 300;
     card.offsetHeight = 190;
     card.getBoundingClientRect = () => ({ left: card.offsetLeft, top: card.offsetTop, width: 300, height: 190 });
@@ -173,30 +185,81 @@ function fixture(count = 4, pinnedCount = 1) {
       stopPropagation() {}
     });
   }
-  return { window, document, body, list, cards, start, bar, undo, done, heading, hint, saved, timers, api, touch };
+  const order = () => visualOrder().map(card => card.dataset.companyId);
+  return { window, document, body, list, cards, start, bar, undo, done, heading, hint, saved, timers, api, touch, order, frames };
 }
 
-test("long pressing and dragging swaps two nonadjacent unpinned cards without moving those between them", () => {
+test("long pressing inserts a card in real time, shifts intervening cards, then saves once", () => {
   const h = fixture(5, 1);
   const picked = h.cards[4], target = h.cards[1];
   const [startX, startY] = center(picked), [targetX, targetY] = center(target);
   h.touch("touchstart", picked.titleButton, startX, startY);
   h.window.fireTimer(420);
   assert.equal(h.bar.hidden, false);
-  assert.ok(picked.card.classList.contains("is-vacant"));
+  assert.ok(picked.card.classList.contains("is-drop-space"));
   assert.ok(h.body.children.some(node => node.className.includes("arrange-ghost")));
   h.touch("touchmove", picked.titleButton, ...center(h.cards[2]));
-  assert.ok(h.cards[2].card.classList.contains("is-swap-target"));
+  assert.deepEqual(h.order(), ["id-0", "id-1", "id-4", "id-2", "id-3"]);
   h.touch("touchmove", picked.titleButton, targetX, targetY);
-  assert.equal(h.cards[2].card.classList.contains("is-swap-target"), false);
-  assert.deepEqual(h.list.children.map(card => card.dataset.companyId), ["id-0", "id-1", "id-2", "id-3", "id-4"], "preview does not move any cards");
-  assert.ok(target.card.classList.contains("is-swap-target"));
+  assert.deepEqual(h.order(), ["id-0", "id-4", "id-1", "id-2", "id-3"]);
+  assert.deepEqual(h.list.children.map(card => card.dataset.companyId), ["id-0", "id-1", "id-2", "id-3", "id-4"], "original touch target stays in the DOM");
+  assert.equal(h.saved.length, 0);
+  assert.equal(h.cards[2].card.style.transform, undefined, "reduced motion keeps insertion but skips springs");
   h.touch("touchend", picked.titleButton, targetX, targetY);
-  assert.deepEqual(h.saved[0], ["id-4", "id-2", "id-3", "id-1"]);
-  assert.deepEqual(h.list.children.map(card => card.dataset.companyId), ["id-0", "id-4", "id-2", "id-3", "id-1"]);
-  assert.equal(picked.card.classList.contains("is-vacant"), false);
-  assert.equal(target.card.classList.contains("is-swap-target"), false);
+  assert.deepEqual(h.saved, [["id-4", "id-1", "id-2", "id-3"]]);
+  assert.deepEqual(h.list.children.map(card => card.dataset.companyId), ["id-0", "id-4", "id-1", "id-2", "id-3"]);
+  assert.equal(picked.card.classList.contains("is-drop-space"), false);
+  assert.ok(h.list.children.every(card => !card.style.order));
   assert.equal(h.body.children.length, 0);
+  h.undo.fire("click");
+  assert.deepEqual(h.order(), ["id-0", "id-1", "id-2", "id-3", "id-4"]);
+});
+
+test("direct mouse drag flexes nearby cards before insertion and settles after a forward move", () => {
+  const h = fixture(4, 0, true);
+  const picked = h.cards[0], peer = h.cards[1].card;
+  const mouse = (clientX, clientY) => ({ pointerId: 9, clientX, clientY, cancelable: true, preventDefault() {} });
+  h.list.fire("pointerdown", { ...mouse(150, 95), target: picked.titleButton, pointerType: "mouse", button: 0, isPrimary: true });
+  h.window.fire("pointermove", mouse(278, 95));
+  assert.equal(h.timers.size, 0);
+  assert.match(h.body.children[0].child.style.transform, /scale\(/);
+  h.window.advance(5);
+  assert.match(peer.style.transform, /translate3d\([1-9].+scale\(0\./, "peer compresses in the direction of pressure");
+  h.window.fire("pointermove", mouse(470, 535));
+  assert.deepEqual(h.order(), ["id-0", "id-1", "id-2", "id-3"], "an empty row does not commit the insertion");
+  h.window.fire("pointermove", mouse(470, 315));
+  assert.deepEqual(h.order(), ["id-1", "id-2", "id-3", "id-0"]);
+  h.window.advance(3);
+  h.window.fire("pointerup", mouse(470, 315));
+  assert.deepEqual(h.saved, [["id-1", "id-2", "id-3", "id-0"]]);
+  h.window.advance(80);
+  assert.ok(h.list.children.every(card => !card.style.transform && !card.style.order));
+  assert.equal(h.frames.size, 0);
+  h.undo.fire("click");
+  assert.deepEqual(h.order(), ["id-0", "id-1", "id-2", "id-3"]);
+});
+
+test("reversing a drag or cancelling a preview leaves no partial order", () => {
+  for (const stop of ["back", "touchcancel", "blur", "resize", "escape"]) {
+    const h = fixture(5, 0, true);
+    const picked = h.cards[0], original = h.order();
+    h.touch("touchstart", picked.titleButton, 150, 95);
+    h.window.fireTimer(420);
+    h.touch("touchmove", picked.titleButton, 150, 535);
+    h.window.advance(2);
+    h.touch("touchmove", picked.titleButton, 470, 95);
+    assert.deepEqual(h.order(), ["id-1", "id-0", "id-2", "id-3", "id-4"]);
+    if (stop === "back") h.touch("touchend", picked.titleButton, 150, 95);
+    if (stop === "touchcancel") h.list.fire("touchcancel");
+    if (stop === "blur") h.window.fire("blur");
+    if (stop === "resize") { h.window.innerWidth = 390; h.window.fire("resize"); }
+    if (stop === "escape") h.document.fire("keydown", { key: "Escape", preventDefault() {} });
+    h.window.advance(80);
+    assert.deepEqual(h.order(), original, stop);
+    assert.equal(h.saved.length, 0, stop);
+    assert.equal(h.body.children.length, 0, stop);
+    assert.ok(h.list.children.every(card => !card.style.transform && !card.style.order), stop);
+  }
 });
 
 test("tapping nonadjacent cards swaps just that pair and undo restores their positions", () => {
@@ -212,6 +275,34 @@ test("tapping nonadjacent cards swaps just that pair and undo restores their pos
   assert.deepEqual(h.saved[0], ["id-3", "id-2", "id-1", "id-4"]);
   h.undo.fire("click");
   assert.deepEqual(h.list.children.map(card => card.dataset.companyId), ["id-0", "id-1", "id-2", "id-3", "id-4"]);
+});
+
+test("Space lifts a card for keyboard insertion, with preview, undo and Tab cancellation", () => {
+  const h = fixture(5, 0, true);
+  const original = h.order(), card = h.cards[0].card;
+  const key = key => h.list.fire("keydown", { target: card, key, preventDefault() {} });
+  h.start.fire("click", { detail: 0 });
+  key(" ");
+  key("ArrowRight");
+  key("ArrowDown");
+  const inserted = ["id-1", "id-2", "id-3", "id-0", "id-4"];
+  assert.deepEqual(h.order(), inserted);
+  assert.deepEqual(h.saved, []);
+  assert.match(h.hint.textContent, /4番目/);
+  key(" ");
+  assert.deepEqual(h.saved, [inserted]);
+  assert.deepEqual(h.order(), inserted);
+  assert.equal(h.body.children.length, 0);
+  h.undo.fire("click");
+  assert.deepEqual(h.order(), original);
+  key(" ");
+  key("ArrowDown");
+  key("Tab");
+  h.window.advance(80);
+  assert.deepEqual(h.order(), original);
+  assert.equal(h.body.children.length, 0);
+  assert.equal(h.saved.length, 2);
+  assert.equal(h.frames.size, 0);
 });
 
 test("keyboard arrows swap with their grid partner, leaving intervening cards in place", () => {
@@ -260,11 +351,11 @@ test("dropping onto a pinned card cancels without saving", () => {
   h.touch("touchstart", picked.titleButton, startX, startY);
   h.window.fireTimer(420);
   h.touch("touchmove", picked.titleButton, targetX, targetY);
-  assert.equal(h.cards[0].card.classList.contains("is-swap-target"), false);
+  assert.deepEqual(h.order(), ["id-0", "id-1", "id-2", "id-3", "id-4"]);
   h.touch("touchend", picked.titleButton, targetX, targetY);
   assert.deepEqual(h.saved, []);
   assert.deepEqual(h.list.children.map(card => card.dataset.companyId), ["id-0", "id-1", "id-2", "id-3", "id-4"]);
-  assert.equal(picked.card.classList.contains("is-vacant"), false);
+  assert.equal(picked.card.classList.contains("is-drop-space"), false);
 });
 
 test("dropping a long-pressed card in an empty grid cell cancels without saving", () => {
@@ -274,11 +365,11 @@ test("dropping a long-pressed card in an empty grid cell cancels without saving"
   h.touch("touchstart", picked.titleButton, startX, startY);
   h.window.fireTimer(420);
   h.touch("touchmove", picked.titleButton, 470, 315);
-  assert.equal(picked.card.classList.contains("is-swap-target"), false);
+  assert.deepEqual(h.order(), ["id-0", "id-1", "id-2"]);
   h.touch("touchend", picked.titleButton, 470, 315);
   assert.deepEqual(h.saved, []);
   assert.deepEqual(h.list.children.map(card => card.dataset.companyId), ["id-0", "id-1", "id-2"]);
-  assert.equal(picked.card.classList.contains("is-vacant"), false);
+  assert.equal(picked.card.classList.contains("is-drop-space"), false);
   assert.equal(h.body.children.length, 0);
 });
 
@@ -308,5 +399,5 @@ test("pointer cancellation and Escape remove ghost cards without saving a pendin
   h.document.fire("keydown", { key: "Escape", preventDefault() {} });
   assert.equal(h.body.children.length, 0);
   assert.deepEqual(h.saved, []);
-  assert.equal(card.card.classList.contains("is-vacant"), false);
+  assert.equal(card.card.classList.contains("is-drop-space"), false);
 });

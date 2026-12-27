@@ -8,9 +8,83 @@
   const clamp = (n, min, max) => Math.max(min, Math.min(n, max));
   const point = e => ({ x: e.clientX, y: e.clientY });
 
-  // A gap, an empty cell or a point outside the list is not a swap partner.
   function slotAt(slots, x, y) {
     return slots.findIndex(slot => x >= slot.x && x < slot.x + slot.w && y >= slot.y && y < slot.y + slot.h);
+  }
+
+  function inserted(items, from, to) {
+    const next = items.slice();
+    next.splice(to, 0, ...next.splice(from, 1));
+    return next;
+  }
+
+  function insertCard(list, items, from, to) {
+    const next = items[to + Number(from < to)] || null;
+    list.insertBefore(items[from], next);
+  }
+
+  // Offsets are relative to the live CSS grid. A new insertion changes the
+  // origin, not the current velocity, so reversing direction stays smooth.
+  function springs(enabled) {
+    const active = new Map();
+    let frame = 0, last = 0;
+    function clear(card) {
+      if (active.delete(card)) card.style.removeProperty("transform");
+    }
+    function stop() {
+      cancelAnimationFrame(frame);
+      frame = last = 0;
+      for (const card of active.keys()) clear(card);
+    }
+    function paint(card, s) {
+      const stretch = clamp((Math.abs(s.x) - Math.abs(s.y)) / 16, -1, 1);
+      const squeeze = stretch * (s.held ? -.085 : .082);
+      const tilt = clamp(s.x * (s.held ? .32 : -.14), -2.4, 2.4);
+      card.style.transform = "translate3d(" + s.x + "px," + s.y + "px,0) rotate(" + tilt
+        + "deg) scale(" + (1 - squeeze) + "," + (1 + squeeze * .76) + ")";
+    }
+    function tick(now) {
+      frame = 0;
+      if (!enabled()) return stop();
+      const elapsed = last ? clamp(now - last, 1, 40) : 16;
+      last = now;
+      const steps = Math.ceil(elapsed / 8), dt = elapsed / (steps * 1000);
+      let moving = false;
+      for (const [card, s] of active) {
+        for (let i = 0; i < steps; i++) {
+          s.vx += ((s.tx - s.x) * 540 - s.vx * 32) * dt;
+          s.vy += ((s.ty - s.y) * 540 - s.vy * 32) * dt;
+          s.x += s.vx * dt;
+          s.y += s.vy * dt;
+        }
+        if (Math.abs(s.x - s.tx) + Math.abs(s.y - s.ty) < .1 && Math.abs(s.vx) + Math.abs(s.vy) < 2) {
+          if (!s.tx && !s.ty) { clear(card); continue; }
+          s.x = s.tx; s.y = s.ty; s.vx = s.vy = 0;
+        } else moving = true;
+        paint(card, s);
+      }
+      if (moving) frame = requestAnimationFrame(tick);
+      else last = 0;
+    }
+    function state(card) {
+      if (!active.has(card)) active.set(card, { x: 0, y: 0, vx: 0, vy: 0, tx: 0, ty: 0 });
+      if (!frame) frame = requestAnimationFrame(tick);
+      return active.get(card);
+    }
+    function shift(card, x, y, held = false) {
+      if (!enabled() || (!x && !y)) return;
+      const s = state(card);
+      s.held = held;
+      s.x = held ? clamp(s.x + x, -14, 14) : s.x + x;
+      s.y = held ? clamp(s.y + y, -14, 14) : s.y + y;
+      paint(card, s);
+    }
+    function push(card, x, y) {
+      if (!enabled() || (!x && !y && !active.has(card))) return;
+      const s = state(card);
+      s.tx = x; s.ty = y;
+    }
+    return { shift, push, clear, stop };
   }
 
   function mount({ list, start, bar, save, onEnd }) {
@@ -19,13 +93,13 @@
     const heading = bar.querySelector("strong");
     const hint = bar.querySelector("span");
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const moves = new WeakMap();
     const history = [];
     const cards = () => [...list.querySelectorAll(cardSelector)];
     const canAnimate = () => !reduced.matches && document.documentElement.dataset.motion !== "off";
+    const motion = springs(canAnimate);
     let editing = false, selected = null, press = null;
 
-    function message(title = "2枚を入れ替え", note = "ドラッグか2枚をタップ") {
+    function message(title = "カードの配置変更", note = "ドラッグで挿入、2枚タップで交換") {
       heading.textContent = title;
       hint.textContent = note;
       undo.disabled = !history.length;
@@ -51,7 +125,7 @@
       for (const card of cards()) {
         card.tabIndex = 0;
         card.setAttribute("role", "button");
-        card.setAttribute("aria-label", `${nameOf(card)}${pinned(card) ? "（固定）" : ""}。矢印キーで入れ替え`);
+        card.setAttribute("aria-label", nameOf(card) + (pinned(card) ? "（固定）" : "") + "。ドラッグかスペースキーで挿入、矢印キーで交換");
         card.setAttribute("aria-pressed", "false");
         for (const child of card.children) child.inert = true;
       }
@@ -66,15 +140,15 @@
       bar.hidden = true;
       start.setAttribute("aria-pressed", "false");
       list.classList.remove("is-arranging");
+      motion.stop();
       for (const card of cards()) {
         for (const key of ["tabindex", "role", "aria-label", "aria-pressed"]) card.removeAttribute(key);
         for (const child of card.children) child.inert = false;
-        moves.get(card)?.cancel();
       }
       if (onEnd) queueMicrotask(onEnd);
     }
 
-    // Measure grid positions independently of the wiggle and slide animations.
+    // Layout coordinates exclude the elastic offsets and the ghost.
     function layout(items) {
       return items.map(card => ({ x: card.offsetLeft, y: card.offsetTop, w: card.offsetWidth, h: card.offsetHeight }));
     }
@@ -87,17 +161,16 @@
       const after = layout(items);
       items.forEach((card, i) => {
         const x = before[i].x - after[i].x, y = before[i].y - after[i].y;
-        if ((!x && !y) || card === press?.card || !card.animate) return;
-        moves.get(card)?.cancel();
-        moves.set(card, card.animate([{ transform: `translate(${x}px,${y}px)` }, { transform: "none" }],
-          { duration: 190, easing: "cubic-bezier(.2,.8,.2,1)" }));
+        if (card === press?.card) return;
+        // At a row wrap, tuck in from the edge instead of flying across the row.
+        const wrap = y && Math.abs(x) > after[i].w * 1.5;
+        motion.shift(card, wrap ? -Math.sign(x) * after[i].w * .25 : x, wrap ? y * .3 : y);
       });
     }
 
-    function swapSlots(items, from, to, dragging = false) {
+    function swapSlots(items, from, to) {
       const first = Math.min(from, to), last = Math.max(from, to);
-      // Move just the endpoints. The dragged card is already under the pointer.
-      slide(dragging ? [items[to]] : [items[from], items[to]], () => {
+      slide(items, () => {
         list.insertBefore(items[last], items[first]);
         if (last > first + 1) list.insertBefore(items[first], items[last + 1] || null);
       });
@@ -112,16 +185,22 @@
         message("固定状態が違います", "同じ固定状態の2枚を選択");
         return;
       }
-      const next = items.slice();
-      [next[previous], next[index]] = [partner, card];
+      const insert = input === "drag";
+      const next = insert ? inserted(items, previous, index) : items.slice();
+      if (!insert) [next[previous], next[index]] = [partner, card];
       const peers = next.filter(item => pinned(item) === pinned(card));
       const restore = save(peers.map(item => item.dataset.companyId));
       if (!restore) return;
-      history.push({ previous, index, restore });
+      history.push({ previous, index, restore, insert });
       select(null);
-      swapSlots(items, previous, index, input === "drag");
+      if (insert) {
+        insertCard(list, items, previous, index);
+        message(nameOf(card), (previous + 1) + "番目から" + (index + 1) + "番目に移動しました");
+        return true;
+      }
+      swapSlots(items, previous, index);
       if (input === "keyboard") card.focus({ preventScroll: true });
-      if (input !== "drag") card.scrollIntoView({ block: "nearest" });
+      card.scrollIntoView({ block: "nearest" });
       message("2枚を入れ替えました", `${previous + 1}番目 ↔ ${index + 1}番目`);
     }
 
@@ -137,8 +216,14 @@
     function lift() {
       const p = press;
       if (!p || !list.contains(p.card)) return cancel();
+      window.clearTimeout(p.timer);
+      motion.clear(p.card);
       const rect = p.card.getBoundingClientRect();
       p.items = cards();
+      p.from = p.items.indexOf(p.card);
+      p.index = p.from;
+      p.order = p.items;
+      p.size = { w: rect.width, h: rect.height };
       p.dx = p.origin.x - rect.left;
       p.dy = p.origin.y - rect.top;
       // Attach to the viewport, outside panels with backdrop filters. The
@@ -151,41 +236,85 @@
       p.ghost.style.width = `${rect.width}px`;
       p.ghost.style.height = `${rect.height}px`;
       const copy = p.card.cloneNode(true);
+      p.copy = copy;
       copy.classList.remove("is-picked");
       p.ghost.append(copy);
       document.body.append(p.ghost);
       begin();
       select(null);
-      p.card.classList.add("is-vacant");
+      p.card.classList.add("is-drop-space");
+      p.slots = layout(p.order);
       document.body.classList.add("arrange-dragging");
-      if (!p.touch) {
+      if (!p.touch && !p.keyboard) {
         try { list.setPointerCapture(p.id); } catch { /* Window listeners also track the drag. */ }
       }
-      message(nameOf(p.card), pinned(p.card) ? "固定中の相手の上で離す" : "交換相手の上で離す");
+      message(nameOf(p.card), p.keyboard ? "矢印で移動、スペースで確定"
+        : pinned(p.card) ? "固定したカードの間で移動" : "入れたい位置までドラッグ");
       preview();
+    }
+
+    function previewOrder(p, index) {
+      p.index = index;
+      const next = index < 0 ? p.from : index;
+      if (p.order[next] === p.card) return;
+      p.order = inserted(p.items, p.from, next);
+      // CSS order keeps the original touch target attached on iOS. The grid
+      // can resize rows for taller cards without changing the saved order.
+      slide(p.items, () => {
+        p.order.forEach((card, i) => { card.style.order = String(i); });
+      });
+      p.slots = layout(p.order);
+    }
+
+    function pressure(p, x, y) {
+      if (!canAnimate()) return;
+      const cx = x - p.dx + p.size.w / 2, cy = y - p.dy + p.size.h / 2;
+      p.order.forEach((card, i) => {
+        if (card === p.card || pinned(card) !== pinned(p.card)) return;
+        const box = p.slots[i];
+        const dx = (box.x + box.w / 2 - cx) / ((box.w + p.size.w) / 2);
+        const dy = (box.y + box.h / 2 - cy) / ((box.h + p.size.h) / 2);
+        const distance = Math.hypot(dx, dy);
+        const force = p.index < 0 ? 0 : clamp((1.24 - distance) * 1.5, 0, 1) / Math.max(.25, distance);
+        motion.push(card, dx * force * Math.min(16, box.w * .085), dy * force * Math.min(14, box.h * .09));
+      });
     }
 
     function preview() {
       const p = press;
       if (!p?.ghost) return;
+      if (p.keyboard) {
+        const slot = p.card.getBoundingClientRect();
+        p.pos = { x: slot.left + p.dx, y: slot.top + p.dy };
+      }
       const { x, y } = p.pos;
       p.ghost.style.transform = `translate3d(${x - p.dx}px, ${y - p.dy}px, 0)`;
+      const last = p.last || p.origin;
+      motion.shift(p.copy, (last.x - x) * .42, (last.y - y) * .42, true);
+      p.last = p.pos;
       if (!p.moved) return;
       const rect = list.getBoundingClientRect();
-      // Keep the grid stable while dragging. Crossing a card never reorders it.
-      const index = slotAt(p.slots, x - rect.left, y - rect.top);
-      if (p.index === index) return;
-      p.items[p.index]?.classList.remove("is-swap-target");
-      p.index = index;
-      const partner = p.items[index];
-      if (!partner || partner === p.card) {
-        message(nameOf(p.card), "交換相手の上で離す");
-      } else if (pinned(partner) !== pinned(p.card)) {
-        message("固定状態が違います", "ここでは交換できません");
-      } else {
-        partner.classList.add("is-swap-target");
-        message(nameOf(partner), "離すとこの企業と交換");
+      const localX = x - rect.left, localY = y - rect.top;
+      const inside = x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom;
+      // A taller card can move a row boundary under a stationary finger.
+      // Require fresh pointer or scroll travel before changing slots again.
+      if (!p.keyboard && (!inside || !p.switched || Math.hypot(localX - p.switched.x, localY - p.switched.y) >= 8)) {
+        let index = inside ? slotAt(p.slots, localX, localY) : -1;
+        if (index < 0 && inside) {
+          // Bridge narrow grid gutters without accepting an empty last cell.
+          index = p.slots.findIndex(s => localX >= s.x - 7 && localX < s.x + s.w + 7
+            && localY >= s.y - 7 && localY < s.y + s.h + 7);
+        }
+        const blocked = index >= 0 && pinned(p.order[index]) !== pinned(p.card);
+        if (blocked) index = -1;
+        if (p.index !== index) {
+          p.switched = index < 0 ? null : { x: localX, y: localY };
+          previewOrder(p, index);
+          if (index < 0) message(blocked ? "固定状態が違います" : "移動範囲の外です", "ここで離すと元に戻ります");
+          else message(nameOf(p.card), index === p.from ? "元の位置です" : "離すと" + (index + 1) + "番目に入ります");
+        }
       }
+      pressure(p, localX, localY);
     }
 
     function scrollEdge() {
@@ -218,44 +347,62 @@
     function move(event, pos) {
       const p = press;
       const distance = Math.hypot(pos.x - p.origin.x, pos.y - p.origin.y);
-      if (!editing && distance > 9) return cancel();
+      if (!editing && distance > 9) {
+        if (p.touch) return cancel();
+        lift();
+      }
       p.pos = pos;
       if (!editing) return;
       if (event.cancelable) event.preventDefault();
       if (!p.moved && distance < 5) return;
       if (!p.ghost) lift();
       if (!p.ghost) return;
-      if (!p.moved) p.slots = layout(p.items);
       p.moved = true;
       preview();
       if (!p.frame) p.frame = requestAnimationFrame(scrollEdge);
     }
 
-    function cancel() {
+    function cancel(committed = false) {
       const p = press;
       if (!p) return;
-      press = null;
       window.clearTimeout(p.timer);
-      if (!p.ghost) return;
+      if (!p.ghost) { press = null; return; }
       cancelAnimationFrame(p.frame);
+      motion.clear(p.copy);
       p.ghost.remove();
-      p.card.classList.remove("is-vacant");
-      p.items[p.index]?.classList.remove("is-swap-target");
+      const reset = () => {
+        p.items.forEach(card => {
+          card.style.removeProperty("order");
+          motion.push(card, 0, 0);
+        });
+        p.card.classList.remove("is-drop-space");
+      };
+      if (committed) reset();
+      else slide(p.items, reset);
+      press = null;
       document.body.classList.remove("arrange-dragging");
-      if (!p.touch && list.hasPointerCapture?.(p.id)) list.releasePointerCapture(p.id);
-      message();
+      if (!p.keyboard && !p.touch && list.hasPointerCapture?.(p.id)) list.releasePointerCapture(p.id);
+      if (committed && canAnimate()) {
+        const target = p.card.getBoundingClientRect();
+        motion.shift(p.card, p.pos.x - p.dx - target.left, p.pos.y - p.dy - target.top);
+        p.card.animate?.([{ scale: "1.045" }, { scale: ".954 1.036", offset: .38 },
+          { scale: "1.015 .985", offset: .68 }, { scale: "1" }], { duration: 330, easing: "ease-out" });
+      }
+      if (!committed) message();
     }
 
     function release(event, pos) {
       const p = press;
-      if (p.ghost && (p.moved || Math.hypot(pos.x - p.origin.x, pos.y - p.origin.y) >= 5)) move(event, pos);
-      cancel();
-      if (!editing) return;
+      if (p.ghost && !p.keyboard && (p.moved || Math.hypot(pos.x - p.origin.x, pos.y - p.origin.y) >= 5)) move(event, pos);
+      if (!editing) return cancel();
       if (event.cancelable) event.preventDefault();
-      if (p.moved) {
-        if (p.items[p.index] && p.items[p.index] !== p.card) place(p.card, p.index, "drag");
-        else message("交換を取り消しました", "ドラッグか2枚をタップ");
+      if (p.moved || p.keyboard) {
+        const saved = p.index >= 0 && p.index !== p.from && place(p.card, p.index, "drag");
+        cancel(Boolean(saved));
+        if (p.keyboard) p.card.focus({ preventScroll: true });
+        if (!saved) message("移動を取り消しました", "ドラッグで挿入、2枚タップで交換");
       } else {
+        cancel();
         pickOrPlace(p.card);
       }
     }
@@ -293,7 +440,8 @@
     }
     list.addEventListener("touchmove", trackTouch(move), { passive: false });
     list.addEventListener("touchend", trackTouch(release), { passive: false });
-    list.addEventListener("touchcancel", cancel);
+    list.addEventListener("touchcancel", () => cancel());
+    window.addEventListener("scroll", () => { if (press?.ghost) preview(); }, { passive: true });
     for (const type of ["contextmenu", "dragstart"]) {
       list.addEventListener(type, event => {
         if (event.target.closest(cardSelector) && (editing || !event.target.closest(controls))) event.preventDefault();
@@ -322,21 +470,29 @@
     });
     undo.addEventListener("click", () => {
       if (press || !history.length) return;
-      const { previous, index, restore } = history.pop();
+      const { previous, index, restore, insert } = history.pop();
       if (!restore()) return end();
       const items = cards();
       select(null);
-      swapSlots(items, index, previous);
+      if (insert) slide(items, () => insertCard(list, items, index, previous));
+      else swapSlots(items, index, previous);
       items[index].scrollIntoView({ block: "nearest" });
-      message(nameOf(items[index]), "交換を元に戻しました");
+      message(nameOf(items[index]), insert ? "移動を元に戻しました" : "交換を元に戻しました");
     });
     list.addEventListener("keydown", event => {
-      if (!editing || press) return;
+      if (!editing || (press && !press.keyboard)) return;
       const card = event.target.closest(cardSelector);
       if (!card) return;
+      if (press && event.key === "Tab") { cancel(); return; }
       if (event.key === "Enter" || event.key === " ") {
         event.preventDefault();
-        pickOrPlace(card);
+        if (event.repeat) return;
+        if (press) return release(event, press.pos);
+        if (event.key === "Enter") return pickOrPlace(card);
+        const rect = card.getBoundingClientRect();
+        const pos = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+        press = { keyboard: true, card, pos, origin: pos, moved: false };
+        lift();
         return;
       }
       if (!event.key.startsWith("Arrow")) return;
@@ -344,8 +500,14 @@
       const items = cards();
       const columns = items.filter(item => item.offsetTop === items[0].offsetTop).length;
       const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -columns, ArrowDown: columns }[event.key];
-      const index = items.indexOf(card);
-      place(card, index + step, "keyboard");
+      const index = (press ? press.index : items.indexOf(card)) + step;
+      if (!press) return place(card, index, "keyboard");
+      if (!items[index] || pinned(items[index]) !== pinned(card)) return;
+      press.moved = true;
+      previewOrder(press, index);
+      card.scrollIntoView({ block: "nearest" });
+      preview();
+      message(nameOf(card), (index + 1) + "番目・スペースで確定");
     });
     document.addEventListener("keydown", event => {
       if (event.key !== "Escape" || (!editing && !press)) return;
@@ -354,6 +516,7 @@
       start.focus({ preventScroll: true });
     });
     document.addEventListener("pointerdown", event => {
+      if (press?.keyboard) cancel();
       if (press?.touch && !event.isPrimary) return cancel();
       if (editing && !press && !list.contains(event.target) && !bar.contains(event.target) && !start.contains(event.target)) end();
     }, true);
