@@ -83,6 +83,26 @@ test("実画像の読み込みを確認し、候補が曖昧なら保存用URL�
   } finally { global.Image = originalImage; global.fetch = originalFetch; }
 });
 
+test("一時的な502では通常検索だけを一度再試行し、停止中や混雑時には再送しない", async (t) => {
+  const entries = [entry("a")], calls = [];
+  const controller = new AbortController();
+  let status = 502;
+  t.mock.method(global, "fetch", async (url) => {
+    calls.push(url);
+    if (calls.length === 2) return Response.json({ candidates: [], automaticId: "" });
+    if (calls.length === 3) queueMicrotask(() => controller.abort());
+    return new Response("", { status });
+  });
+  const run = (signal) => icons.findAutomaticIcon(entries[0], { signal });
+  assert.equal(await run(new AbortController().signal), "");
+  assert.deepEqual(calls, ["/api/company-icons", "/api/company-icons"]);
+  await assert.rejects(run(controller.signal), { name: "AbortError" });
+  assert.equal(calls.length, 3);
+  status = 429;
+  await assert.rejects(run(new AbortController().signal), { stopBatch: true });
+  assert.equal(calls.length, 4);
+});
+
 test("公式サイトに画像がない場合は同一ドメインの企業ロゴだけを使う", async () => {
   const originalImage = global.Image, originalFetch = global.fetch;
   const loaded = [];

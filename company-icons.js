@@ -290,8 +290,25 @@
   }
 
   async function searchByName(name, hint, tenant, signal, original) {
-    const response = await fetch("/api/company-icons", { method: "POST", headers: { "Content-Type": "application/json" },
+    const request = () => fetch("/api/company-icons", { method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ name, hint, tenant, original }), signal });
+    let response = await request();
+    // A temporary gateway error is not a negative match. Retry only the
+    // ordinary search once, never a quota-consuming request or a rate limit.
+    if ([502, 503, 504].includes(response.status) && !response.headers.has("Retry-After")) {
+      signal.throwIfAborted();
+      await new Promise((resolve) => {
+        const timer = setTimeout(done, 700);
+        function done() {
+          clearTimeout(timer);
+          signal.removeEventListener("abort", done);
+          resolve();
+        }
+        signal.addEventListener("abort", done, { once: true });
+      });
+      signal.throwIfAborted();
+      response = await request();
+    }
     if (!response.ok) {
       const error = new Error(response.status === 429 ? "検索が混み合っています。少し待って再度お試しください。" : "企業名で検索できませんでした。公式サイトURLを入力してお試しください。");
       error.stopBatch = response.status === 429;
