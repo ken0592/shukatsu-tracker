@@ -7,7 +7,7 @@ const templateStoragePendingKey = `${templateStorageKey}-pending`;
 const mascotPositionKey = "shukatsu-tracker-mascot-position";
 const companyPinStoragePrefix = "shukatsu-tracker-company-pin:";
 const companyViewModeStorageKey = "shukatsu-tracker-company-view-mode";
-const companyViewModes = ["normal", "medium", "compact", "ultra-compact"];
+const companyViewModes = ["normal", "medium", "compact", "ultra-compact", "icon"];
 const detailTabs = ["basic", "es"];
 const detailEsModes = ["read", "edit"];
 const trashFilterValue = "trash";
@@ -4684,9 +4684,7 @@ function renderCompanyList() {
   renderSummerMigration();
   const isTrashView = state.filter === trashFilterValue;
   const trashEntries = trashedEntries();
-  const isCompact = !isTrashView && state.companyViewMode === "compact";
-  const isUltraCompact = !isTrashView && state.companyViewMode === "ultra-compact";
-  const isMedium = !isTrashView && state.companyViewMode === "medium";
+  updateCompanyViewClasses(isTrashView);
   const words = normalizeSearchText(state.searchQuery).split(/\s+/u);
   // Evaluate large ES answers only once per selection, including for the counts.
   const resultIds = companyResultIds(state.entries, state.statusFilter);
@@ -4695,12 +4693,10 @@ function renderCompanyList() {
   const entries = candidates.filter(matchesListFilter).sort(isTrashView ? sortTrashedEntries : sortCompanyEntries);
   updateCompanyViewButtons();
   updateCompanyFilterButtons(candidates);
-  const count = isTrashView ? entries.length : window.SHUKATSU_GROUPS.group(entries).length;
+  const visibleGroups = isTrashView ? null : window.SHUKATSU_GROUPS.group(entries);
+  const count = isTrashView ? entries.length : visibleGroups.length;
   renderFilterSummary(isTrashView, count);
   arrangeCompanies.start.hidden = isTrashView || count < 2;
-  els.companyList.classList.toggle("compact-view", isCompact);
-  els.companyList.classList.toggle("ultra-compact-view", isUltraCompact);
-  els.companyList.classList.toggle("medium-view", isMedium);
   els.companyList.classList.toggle("trash-view", isTrashView);
   // Do not offer a bulk deletion of hidden records when the trash is filtered.
   els.emptyTrashButton.hidden = !isTrashView || !entries.length || entries.length !== trashEntries.length;
@@ -4764,7 +4760,7 @@ function renderCompanyList() {
     return;
   }
 
-  renderCompanyGroups(entries);
+  renderCompanyGroups(entries, visibleGroups);
 }
 
 function branchDatesMarkup(entry) {
@@ -4794,20 +4790,31 @@ function companyResultBadge(result) {
   return `<div class="company-result"><span><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true">${symbol}</svg>${escapeHtml(result.label)}</span></div>`;
 }
 
-function renderCompanyGroups(visibleEntries) {
+function renderCompanyGroups(visibleEntries, groups = window.SHUKATSU_GROUPS.group(visibleEntries)) {
   const model = window.SHUKATSU_GROUPS;
   const byCompany = new Map(model.group(state.entries).map(group => [group.key, group.entries]));
-  let groups = model.group(visibleEntries);
   if (state.companySort === "manual") {
     const visible = new Map(groups.map(group => [group.key, group]));
     groups = orderedCompanyGroups().map(group => visible.get(group.key)).filter(Boolean);
   }
   for (const group of groups) group.pinned = isCompanyPinned(group.entries[0]);
   groups.sort((a, b) => Number(b.pinned) - Number(a.pinned));
-  const visibleIds = new Set(visibleEntries.map((entry) => entry.id));
+  const iconsOnly = state.companyViewMode === "icon";
+  const visibleIds = iconsOnly ? null : new Set(visibleEntries.map((entry) => entry.id));
   els.companyList.innerHTML = groups.map((group) => {
     const source = group.entries[0];
     const related = byCompany.get(group.key);
+    if (iconsOnly) {
+      const icon = related?.find(entry => !entry.deletedAt && entry.logoUrl) || source;
+      const name = escapeAttribute(source.companyName);
+      return `<article class="company-card company-group-card${group.pinned ? " is-pinned" : ""}" data-company-card data-company-id="${escapeAttribute(source.id)}">
+        <div class="company-group-heading">
+          <button class="company-group-open" data-detail-id="${escapeAttribute(source.id)}" type="button" aria-label="${name}の詳細" title="${name}の詳細">
+            ${companyIconMarkup(icon)}<span><strong>${escapeHtml(source.companyName)}</strong></span>
+          </button>
+        </div>
+      </article>`;
+    }
     const branches = model.branches(related, source);
     const icon = branches.find((entry) => entry.logoUrl) || source;
     const available = [...model.availableTracks(related, source), ...model.restorableBranches(related, source)];
@@ -5126,10 +5133,22 @@ async function handleSummerMigration() {
 }
 
 function setCompanyViewMode(viewMode) {
-  state.companyViewMode = companyViewModes.includes(viewMode) ? viewMode : "normal";
+  const nextMode = companyViewModes.includes(viewMode) ? viewMode : "normal";
+  if (nextMode === state.companyViewMode) return;
+  const rebuild = nextMode === "icon" || state.companyViewMode === "icon";
+  arrangeCompanies.end();
+  state.companyViewMode = nextMode;
   localStorage.setItem(companyViewModeStorageKey, state.companyViewMode);
   updateCompanyViewButtons();
-  renderCompanyList();
+  if (rebuild) renderCompanyList();
+  else updateCompanyViewClasses(state.filter === trashFilterValue);
+}
+
+function updateCompanyViewClasses(isTrashView) {
+  for (const [mode, className] of [["medium", "medium-view"], ["compact", "compact-view"],
+    ["ultra-compact", "ultra-compact-view"], ["icon", "icon-view"]]) {
+    els.companyList.classList.toggle(className, !isTrashView && state.companyViewMode === mode);
+  }
 }
 
 function updateCompanyViewButtons() {

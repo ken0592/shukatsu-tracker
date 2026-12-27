@@ -161,14 +161,14 @@
       message(nameOf(card), pinned(card) ? "固定中の相手をタップ" : "交換相手をタップ");
     }
 
-    function begin() {
+    function begin(items) {
       if (editing) return;
       editing = true;
       list.classList.add("is-arranging");
       start.setAttribute("aria-pressed", "true");
       bar.hidden = false;
       message();
-      for (const card of cards()) {
+      for (const card of items) {
         card.tabIndex = 0;
         card.setAttribute("role", "button");
         card.setAttribute("aria-label", nameOf(card) + (pinned(card) ? "（固定）" : "") + "。ドラッグかスペースキーで挿入、矢印キーで交換");
@@ -194,9 +194,27 @@
       if (onEnd) queueMicrotask(onEnd);
     }
 
-    // Layout coordinates exclude the elastic offsets and the ghost.
-    function layout(items) {
-      return items.map(card => ({ x: card.offsetLeft, y: card.offsetTop, w: card.offsetWidth, h: card.offsetHeight }));
+    function columnCount(items) {
+      const top = items[0].offsetTop;
+      let columns = 1;
+      while (columns < items.length && items[columns].offsetTop === top) columns++;
+      return columns;
+    }
+
+    // Cards stretch to their grid tracks. Measure each column and row once,
+    // ignoring elastic transforms. Items must be in current DOM order.
+    function layout(items, columns) {
+      const slots = [];
+      for (let row = 0; row < items.length; row += columns) {
+        const y = items[row].offsetTop, h = items[row].offsetHeight;
+        const count = Math.min(columns, items.length - row);
+        for (let col = 0; col < count; col++) {
+          const x = row ? slots[col].x : items[col].offsetLeft;
+          const w = row ? slots[col].w : items[col].offsetWidth;
+          slots.push({ x, y, w, h });
+        }
+      }
+      return slots;
     }
 
     function displace(card, before, after) {
@@ -207,13 +225,15 @@
     }
 
     function slide(items, update) {
-      const animate = canAnimate();
-      const before = animate && layout(items);
+      if (!canAnimate()) return update();
+      const columns = columnCount(items);
+      const before = layout(items, columns);
+      const home = new Map(items.map((card, i) => [card, before[i]]));
       update();
-      if (!animate) return;
-      const after = layout(items);
-      items.forEach((card, i) => {
-        if (card !== press?.card) displace(card, before[i], after[i]);
+      const next = cards();
+      const after = list.classList.contains("icon-view") ? before : layout(next, columns);
+      next.forEach((card, i) => {
+        if (card !== press?.card) displace(card, home.get(card), after[i]);
       });
     }
 
@@ -231,13 +251,14 @@
       const previous = insert ? press.from : items.indexOf(card);
       const partner = items[index];
       if (previous < 0 || !partner || partner === card) return;
-      if (pinned(partner) !== pinned(card)) {
+      const fixed = pinned(card);
+      if (pinned(partner) !== fixed) {
         message("固定状態が違います", "同じ固定状態の2枚を選択");
         return;
       }
       const next = insert ? press.order : items.slice();
       if (!insert) [next[previous], next[index]] = [partner, card];
-      const peers = next.filter(item => pinned(item) === pinned(card));
+      const peers = next.filter(item => pinned(item) === fixed);
       const restore = save(peers.map(item => item.dataset.companyId));
       if (!restore) return;
       history.push({ previous, index, restore, insert });
@@ -274,14 +295,15 @@
       p.order = p.items.slice();
       // Measure the grid before changing the bar, focusability or appearance.
       // These slots stay fixed under the finger until commit.
-      p.slots = layout(p.items);
+      p.columns = columnCount(p.items);
+      p.slots = layout(p.items, p.columns);
       p.home = new Map(p.items.map((card, i) => [card, p.slots[i]]));
-      p.columns = p.slots.findIndex(slot => slot.y !== p.slots[0].y);
-      if (p.columns < 0) p.columns = p.slots.length;
+      p.fixed = pinned(p.card);
       p.bounds = list.getBoundingClientRect();
       p.top = Math.max(0, document.querySelector(".app-header").getBoundingClientRect().bottom);
       p.bottom = bar.hidden ? null : bar.getBoundingClientRect().top;
       p.nearby = new Set();
+      p.contacts = new Set();
       p.size = { w: rect.width, h: rect.height };
       p.dx = p.origin.x - rect.left;
       p.dy = p.origin.y - rect.top;
@@ -299,7 +321,7 @@
       copy.classList.remove("is-picked");
       p.ghost.append(copy);
       document.body.append(p.ghost);
-      begin();
+      begin(p.items);
       select(null);
       p.card.classList.add("is-drop-space");
       document.body.classList.add("arrange-dragging");
@@ -307,7 +329,7 @@
         try { list.setPointerCapture(p.id); } catch { /* Window listeners also track the drag. */ }
       }
       message(nameOf(p.card), p.keyboard ? "矢印で移動、スペースで確定"
-        : pinned(p.card) ? "固定したカードの間で移動" : "入れたい位置までドラッグ");
+        : p.fixed ? "固定したカードの間で移動" : "入れたい位置までドラッグ");
       preview();
     }
 
@@ -373,7 +395,8 @@
     function pressure(p, x, y) {
       if (!canAnimate()) return;
       const cx = x - p.dx + p.size.w / 2, cy = y - p.dy + p.size.h / 2;
-      const nearby = new Set();
+      const nearby = p.contacts;
+      nearby.clear();
       // Bound the contact search to the immediate neighborhood, even for a
       // board with hundreds of companies. Release previous contacts once.
       if (p.index >= 0) {
@@ -384,12 +407,13 @@
           const limit = Math.min(end, row + Math.min(p.columns, column + 3));
           for (let i = row + Math.max(0, column - 2); i < limit; i++) {
             const card = p.order[i];
-            if (card === p.card || pinned(card) !== pinned(p.card)) continue;
+            if (card === p.card) continue;
             const box = p.slots[i];
             const dx = (box.x + box.w / 2 - cx) / ((box.w + p.size.w) / 2);
             const dy = (box.y + box.h / 2 - cy) / ((box.h + p.size.h) / 2);
-            const distance = Math.hypot(dx, dy);
-            if (distance >= 1.13 || !distance) continue;
+            const squared = dx * dx + dy * dy;
+            if (squared >= 1.13 * 1.13 || !squared || pinned(card) !== p.fixed) continue;
+            const distance = Math.sqrt(squared);
             const force = Math.min(1, (1.13 - distance) * 1.9);
             const nx = dx / distance, ny = dy / distance;
             motion.push(card, nx * force * Math.min(26, box.w * .13), ny * force * Math.min(23, box.h * .14), force);
@@ -398,6 +422,7 @@
         }
       }
       for (const card of p.nearby) if (!nearby.has(card)) motion.push(card, 0, 0);
+      p.contacts = p.nearby;
       p.nearby = nearby;
     }
 
@@ -427,7 +452,7 @@
           // Bridge narrow grid gutters without accepting an empty last cell.
           index = slotAt(p.slots, localX, localY, 7);
         }
-        const blocked = index >= 0 && pinned(p.order[index]) !== pinned(p.card);
+        const blocked = index >= 0 && pinned(p.order[index]) !== p.fixed;
         if (blocked) index = -1;
         if (p.index !== index) {
           p.switched = index < 0 ? null : { x: localX, y: localY };
@@ -479,7 +504,7 @@
 
     function move(event, pos) {
       const p = press;
-      const distance = Math.hypot(pos.x - p.origin.x, pos.y - p.origin.y);
+      const distance = p.moved ? 0 : Math.hypot(pos.x - p.origin.x, pos.y - p.origin.y);
       if (!editing && distance > 9) {
         if (p.touch) return cancel();
         lift();
@@ -517,7 +542,7 @@
       if (committed && canAnimate()) {
         const slot = p.slots[p.index];
         let x = p.bounds.left + slot.x, y = p.bounds.top + slot.y;
-        if (slot.y !== p.slots[p.from].y) {
+        if (slot.y !== p.slots[p.from].y && !list.classList.contains("icon-view")) {
           const target = p.card.getBoundingClientRect();
           x = target.left;
           y = target.top;
@@ -609,8 +634,9 @@
 
     start.addEventListener("click", event => {
       if (editing) return end();
-      begin();
-      const first = cards()[0];
+      const items = cards();
+      begin(items);
+      const first = items[0];
       if (first && list.getBoundingClientRect().top + Math.min(360, first.offsetHeight * 2) > bar.getBoundingClientRect().top) {
         first.scrollIntoView({ block: "start" });
       }
@@ -650,7 +676,7 @@
       if (!event.key.startsWith("Arrow")) return;
       event.preventDefault();
       const items = press ? press.items : cards();
-      const columns = press ? press.columns : items.filter(item => item.offsetTop === items[0].offsetTop).length;
+      const columns = press ? press.columns : columnCount(items);
       const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -columns, ArrowDown: columns }[event.key];
       const index = (press ? press.index : items.indexOf(card)) + step;
       if (!press) return place(card, index, "keyboard");

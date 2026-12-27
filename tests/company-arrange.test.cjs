@@ -327,6 +327,32 @@ test("many pointer events use one preview per frame without rescanning distant c
   assert.equal(h.body.children.length, 0);
 });
 
+test("an icon drag measures each grid track once and reuses it on release and undo", () => {
+  const h = fixture(119, 0, true);
+  h.list.classList.add("icon-view");
+  let widths = 0, heights = 0;
+  for (const { card } of h.cards) {
+    Object.defineProperties(card, {
+      offsetWidth: { get() { widths++; return 300; } },
+      offsetHeight: { get() { heights++; return 190; } }
+    });
+  }
+  const target = h.cards[0].titleButton;
+  h.touch("touchstart", target, 150, 95);
+  h.window.fireTimer(420);
+  assert.deepEqual([widths, heights], [2, 60], "two columns and a partial last row");
+  h.touch("touchmove", target, 470, 315);
+  h.window.advance();
+  h.touch("touchend", target, 470, 315);
+  h.window.advance(80);
+  assert.deepEqual(h.order().slice(0, 4), ["id-1", "id-2", "id-3", "id-0"]);
+  assert.deepEqual([widths, heights], [2, 60], "no forced measurement on icon drop");
+  h.undo.fire("click");
+  h.window.advance(80);
+  assert.deepEqual(h.order().slice(0, 4), ["id-0", "id-1", "id-2", "id-3"]);
+  assert.deepEqual([widths, heights], [4, 120], "undo measures before the change only");
+});
+
 test("moving across rows uses cached slots and only one spring paint per frame", () => {
   const h = fixture(120, 0, true);
   const picked = h.cards[0].titleButton;
