@@ -89,6 +89,22 @@ test("記事の転送先が製品名など別名でも、企業名の裏付け�
   assert.deepEqual(applyArticles([record], articles, "東雲"), [record]);
 });
 
+test("英語の別名でも日本語の企業記事を照合し、地域別のJPEGより記事のロゴを優先する", async (t) => {
+  const company = entity("Q90909", "曙工業", "https://akebono.example");
+  company.aliases = { en: [{ value: "Akebono Works" }] };
+  company.claims.P154 = [claim("Regional photo.jpg")];
+  t.mock.method(global, "fetch", async (url) => {
+    const p = new URL(url).searchParams;
+    if (p.get("action") === "wbsearchentities") return Response.json({ search: [{ id: "Q90909" }] });
+    if (p.get("action") === "wbgetentities") return Response.json({ entities: { Q90909: company } });
+    assert.ok(p.get("titles").split("|").includes("曙工業"));
+    return Response.json({ query: { pages: [page("曙工業", "Q90909", infobox("曙工業", "Akebono.svg"))] } });
+  });
+  const res = response();
+  await handler(request("Akebono Works"), res);
+  assert.deepEqual(res.body.candidates[0].logos, ["Akebono.svg"]);
+});
+
 test("略称の一致でも同名企業を勝手に確定せず、ドメインの手がかりを優先する", () => {
   const records = [
     { id: "Q1", names: ["東雲"], websites: ["https://one.example"], logos: [] },

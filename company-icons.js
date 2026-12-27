@@ -271,7 +271,9 @@
       }
       for (const item of result.candidates) {
         if (!item.exact && !item.domainMatch) continue;
-        candidates.set(item.id, item);
+        const previous = candidates.get(item.id);
+        if (!previous || !previous.logos?.length || (!previous.logos.some((file) => /\.svg$/iu.test(file))
+          && item.logos?.some((file) => /\.svg$/iu.test(file)))) candidates.set(item.id, item);
         if (item.id !== result.automaticId || !item.exact) continue;
         const knownSite = hint ? matchesDomain(item.website, hint)
           : tenant && domainHint(item.website).split(".").includes(tenant);
@@ -279,7 +281,7 @@
       }
     }
     const sites = [...candidates.values()].sort((a, b) => Number(matchesDomain(b.website, domain)) - Number(matchesDomain(a.website, domain)));
-    const unverified = domain && domainHint("https://" + domain) && !sites.some((item) => matchesDomain(item.website, domain)) ? domain : "";
+    const unverified = domain && domainHint("https://" + domain) && !sites.some((item) => item.website) ? domain : "";
     if (!sites.length && !unverified && failure) throw failure;
     return { candidates: sites, aliases, unverified, automaticId: !failure && confirmed.size === 1 ? [...confirmed][0] : "" };
   }

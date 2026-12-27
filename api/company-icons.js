@@ -36,9 +36,11 @@ async function details(ids, timeout) {
   return icons.companyRecords(data.entities);
 }
 
-async function supplement(records, query, ids) {
+async function supplement(records, query, ids, match) {
   const titles = articleTitles(query);
   if (!titles.length) return records;
+  // The alias may be English even when the company's article is in Japanese.
+  if (match?.name && !titles.includes(match.name)) titles.push(...articleTitles(match.name));
   const data = await wikimedia({
     action: "query", formatversion: "2", titles: titles.join("|"), redirects: "1",
     prop: "pageprops|revisions", ppprop: "wikibase_item|disambiguation", rvprop: "content", rvslots: "main", rvsection: "0"
@@ -82,10 +84,10 @@ async function findRecords(name) {
     let ttl = 3600000;
     // Keep the common path at two requests. An optional lookup failure should
     // neither discard valid Wikidata matches nor cache an incomplete result for an hour.
-    if (!match?.logos.length || !match.website) {
+    if (!match?.logos.length || !match.website || match.logos.every((file) => /\.jpe?g$/iu.test(file))) {
       if (articleCoolingUntil > Date.now()) ttl = 60000;
       else {
-        try { records = await supplement(records, query, ids); }
+        try { records = await supplement(records, query, ids, match); }
         catch { ttl = 60000; }
       }
     }
