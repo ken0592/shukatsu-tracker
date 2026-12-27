@@ -49,17 +49,13 @@
       pending = null;
       for (const card of active.keys()) clear(card);
     }
-    // The shape springs rebound independently of position. A push on the
-    // side flattens that axis, while a corner push also shears the card.
+    // Keep the card face parallel to the board. A side push compresses one
+    // axis, and a corner push shears both axes within the same plane.
     function paint(card, s) {
       const q = clamp(s.squash, -1, 1), shear = clamp(s.shear, -1, 1) * -9;
       const sx = 1 - q * (q > 0 ? .235 : .135);
       const sy = 1 + q * (q < 0 ? .235 : .135);
-      const tilt = clamp(s.x * (s.held ? .33 : -.17), -3.5, 3.5);
-      const bendX = clamp(-s.y * .65, -12, 12), bendY = clamp(s.x * .65, -12, 12);
-      card.style.transform = "translate3d(" + s.x + "px," + s.y + "px,0) rotate(" + tilt
-        + "deg) scale(" + sx + "," + sy + ") perspective(750px) rotateX(" + bendX
-        + "deg) rotateY(" + bendY + "deg) skew(" + shear + "deg," + shear + "deg)";
+      card.style.transform = `translate(${s.x}px,${s.y}px) scale(${sx},${sy}) skew(${shear}deg,${shear}deg)`;
     }
     function tick(now) {
       frame = 0;
@@ -112,7 +108,6 @@
     function shift(card, x, y, held = false) {
       if ((!x && !y) || !enabled()) return;
       const s = wake(card);
-      s.held = held;
       s.x = held ? clamp(s.x + x, -10, 10) : s.x + x;
       s.y = held ? clamp(s.y + y, -10, 10) : s.y + y;
       // A fast swipe can cross a whole cell in one frame. Give the displaced
@@ -411,7 +406,7 @@
       }
       const { x, y } = p.pos;
       if (!releasing && (!p.last || x !== p.last.x || y !== p.last.y)) {
-        p.ghost.style.transform = `translate3d(${x - p.dx}px, ${y - p.dy}px, 0)`;
+        p.ghost.style.transform = `translate(${x - p.dx}px, ${y - p.dy}px)`;
         const last = p.last || p.origin;
         motion.shift(p.copy, (last.x - x) * .35, (last.y - y) * .35, true);
         p.last = p.pos;

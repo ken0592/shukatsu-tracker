@@ -231,7 +231,7 @@ test("direct mouse drag flexes nearby cards before insertion and settles after a
   h.window.advance();
   assert.match(h.body.children[0].child.style.transform, /scale\(/);
   h.window.advance(5);
-  assert.match(peer.style.transform, /translate3d\([1-9].+scale\(0\./, "peer compresses in the direction of pressure");
+  assert.match(peer.style.transform, /translate\([1-9].+scale\(0\./, "peer compresses in the direction of pressure");
   h.window.fire("pointermove", mouse(470, 535));
   h.window.advance();
   assert.deepEqual(h.order(), ["id-0", "id-1", "id-2", "id-3"], "an empty row does not commit the insertion");
@@ -246,6 +246,31 @@ test("direct mouse drag flexes nearby cards before insertion and settles after a
   assert.equal(h.frames.size, 0);
   h.undo.fire("click");
   assert.deepEqual(h.order(), ["id-0", "id-1", "id-2", "id-3"]);
+});
+
+test("displaced cards slide and rebound in the board plane without tilting into depth", () => {
+  const h = fixture(6, 0, true);
+  const picked = h.cards[0].titleButton;
+  const seen = new Set();
+  function checkFrame() {
+    h.window.advance();
+    for (const { card } of h.cards) {
+      if (!card.style.transform) continue;
+      seen.add(card);
+      assert.match(card.style.transform, /^translate\([^)]+\) scale\([^)]+\) skew\([^)]+\)$/);
+    }
+  }
+  h.touch("touchstart", picked, 150, 95);
+  h.window.fireTimer(420);
+  for (const [x, y] of [[284, 95], [470, 95], [290, 185], [150, 315]]) {
+    h.touch("touchmove", picked, x, y);
+    for (let i = 0; i < 4; i++) checkFrame();
+  }
+  assert.ok(seen.has(h.cards[1].card) && seen.has(h.cards[2].card));
+  h.touch("touchend", picked, 150, 315);
+  for (let i = 0; i < 80; i++) checkFrame();
+  assert.equal(h.frames.size, 0);
+  assert.deepEqual(h.order().slice(0, 3), ["id-1", "id-2", "id-0"]);
 });
 
 test("contact squashes the pressed axis, widens the other, shears corners and springs past rest", () => {
