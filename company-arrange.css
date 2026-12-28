@@ -39,6 +39,9 @@
   box-shadow: none;
 }
 #companyList.is-arranging .company-group-card > * { pointer-events: none; }
+body.arrange-dragging #companyList .company-group-card { pointer-events: none; }
+body.arrange-dragging .scene > .weather::before,
+body.arrange-dragging .scene > .weather::after { animation-play-state: paused !important; }
 #companyList.is-arranging .company-group-card:is(.is-picked,:focus-visible) {
   outline: 2px solid var(--accent);
 }

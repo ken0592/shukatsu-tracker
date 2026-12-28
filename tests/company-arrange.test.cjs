@@ -430,6 +430,51 @@ test("scrolling updates cached bounds and an interrupted frame never moves a car
   assert.equal(h.frames.size, 0);
 });
 
+test("nearby cards keep their layers across repeated contacts and release them on cancellation", () => {
+  const h = fixture(120, 0, true);
+  h.window.innerHeight = 500;
+  const target = h.cards[0].titleButton;
+  const peer = h.cards[1].card;
+  let promotions = 0;
+  peer.style = new Proxy(peer.style, {
+    set(style, key, value) {
+      if (key === "willChange" && value === "transform") promotions++;
+      style[key] = value;
+      return true;
+    }
+  });
+  h.touch("touchstart", target, 150, 95);
+  h.window.fireTimer(420);
+  assert.equal(peer.style.willChange, "transform", "the next card is ready before contact");
+  assert.ok(h.list.children.filter(card => card.style.willChange).length < 12);
+  for (let i = 0; i < 2; i++) {
+    h.touch("touchmove", target, 284, 95);
+    h.window.advance(8);
+    assert.match(peer.style.transform, /scale\(0\./);
+    h.touch("touchmove", target, 30, 95);
+    h.window.advance(70);
+    assert.equal(peer.style.transform, undefined, "fully released");
+    assert.equal(peer.style.willChange, "transform");
+  }
+  assert.equal(promotions, 1, "re-contact should not cause another promotion");
+  h.list.fire("touchcancel");
+  h.window.advance(80);
+  assert.ok(h.list.children.every(card => !card.style.willChange));
+  assert.equal(h.frames.size, 0);
+});
+
+test("reduced motion does not promote any neighboring cards", () => {
+  const h = fixture(20, 0, false);
+  const target = h.cards[0].titleButton;
+  h.touch("touchstart", target, 150, 95);
+  h.window.fireTimer(420);
+  h.touch("touchmove", target, 470, 95);
+  h.window.advance();
+  assert.ok(h.list.children.every(card => !card.style.willChange && !card.style.transform));
+  h.touch("touchend", target, 470, 95);
+  assert.equal(h.saved[0][1], "id-0");
+});
+
 test("long drags render only nearby slots and reuse bounds while scrolling", () => {
   const h = fixture(120, 0, true);
   let boundsReads = 0;
@@ -451,6 +496,8 @@ test("long drags render only nearby slots and reuse bounds while scrolling", () 
   assert.equal(boundsReads, 1, "document scrolling needs no new grid measurement");
   assert.equal(h.cards[45].card.style.translate, undefined, "offscreen slots are not painted");
   assert.equal(h.cards[45].card.style.willChange, undefined);
+  assert.equal(h.cards[5].card.style.willChange, undefined, "release layers left behind while scrolling");
+  assert.equal(h.cards[104].card.style.willChange, "transform", "prepare newly visible neighbors");
   assert.ok(h.cards[100].card.style.translate, "newly visible slots show the insertion");
   h.touch("touchend", picked, 470, 315);
   h.window.advance(80);

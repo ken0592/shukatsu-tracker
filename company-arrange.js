@@ -33,20 +33,34 @@
   // then paint each moving card once, including when the direction reverses.
   function springs(enabled) {
     const active = new Map();
+    let prepared = new Set();
     let frame = 0, last = 0, pending = null, drawing = false;
     function schedule(draw) {
       if (draw) pending = draw;
       if (!frame && !drawing) frame = requestAnimationFrame(tick);
     }
+    // Keep a stable set of composited cards around the viewport. Promoting
+    // each neighbor on first contact makes a fast sweep stutter at each edge.
+    function prepareLayers(cards = []) {
+      const next = new Set(cards);
+      for (const card of next) {
+        if (!prepared.has(card) && !active.has(card)) card.style.willChange = "transform";
+      }
+      for (const card of prepared) {
+        if (!next.has(card) && !active.has(card)) card.style.removeProperty("will-change");
+      }
+      prepared = next;
+    }
     function clear(card) {
       if (!active.delete(card)) return;
       card.style.removeProperty("transform");
-      card.style.removeProperty("will-change");
+      if (!prepared.has(card)) card.style.removeProperty("will-change");
     }
     function stop() {
       cancelAnimationFrame(frame);
       frame = last = 0;
       pending = null;
+      prepareLayers();
       for (const card of active.keys()) clear(card);
     }
     // At a corner, stay on the same compression axis until the other one
@@ -59,9 +73,13 @@
     }
     function paint(card, s) {
       const q = clamp(s.squash, -1, 1);
+      // Integrate every spring at full precision. Skip subpixel changes at
+      // the tail of a rebound, comparing against the last *painted* state.
+      if (Math.abs(s.x - s.px) < .08 && Math.abs(s.y - s.py) < .08 && Math.abs(q - s.pq) < .002) return;
+      s.px = s.x; s.py = s.y; s.pq = q;
       const sx = 1 - q * (q > 0 ? .235 : .135);
       const sy = 1 + q * (q < 0 ? .235 : .135);
-      card.style.transform = `translate(${s.x}px,${s.y}px) scale(${sx},${sy})`;
+      card.style.transform = `translate(${s.x.toFixed(2)}px,${s.y.toFixed(2)}px) scale(${sx.toFixed(4)},${sy.toFixed(4)})`;
     }
     function tick(now) {
       frame = 0;
@@ -98,8 +116,7 @@
     }
     function wake(card) {
       if (!active.has(card)) {
-        // Keep only actively deforming cards on their own compositor layers.
-        card.style.willChange = "transform";
+        if (!prepared.has(card)) card.style.willChange = "transform";
         active.set(card, {
           x: 0, y: 0, vx: 0, vy: 0, tx: 0, ty: 0, squash: 0, vq: 0, tq: 0
         });
@@ -130,7 +147,7 @@
       const s = wake(card);
       s.tx = x; s.ty = y; s.tq = squash;
     }
-    return { shift, push, clear, stop, schedule, cancelDraw() { pending = null; } };
+    return { shift, push, prepareLayers, clear, stop, schedule, cancelDraw() { pending = null; } };
   }
 
   function mount({ list, start, bar, save, onEnd }) {
@@ -322,6 +339,7 @@
       p.copy = copy;
       copy.classList.remove("is-picked");
       p.ghost.append(copy);
+      updateViewport(p);
       document.body.append(p.ghost);
       begin(p.items);
       select(null);
@@ -356,7 +374,7 @@
 
     // Preview only the viewport and a small buffer. The logical order remains
     // complete so a card entering view after scrolling gets its correct slot.
-    function renderSlots(p, first = 0, last = p.order.length - 1, step = 0) {
+    function updateViewport(p) {
       const top = p.top - p.bounds.top - 180;
       const bottom = (p.bottom ?? window.innerHeight ?? Infinity) - p.bounds.top + 180;
       let lo = 0, hi = p.slots.length;
@@ -369,6 +387,15 @@
       const start = Math.max(0, lo - 1);
       while (lo < p.slots.length && p.slots[lo].y <= bottom) lo++;
       const end = Math.min(p.slots.length, lo + 1);
+      if (p.start === start && p.end === end) return;
+      p.start = start;
+      p.end = end;
+      // Use original slots so crossing a cell never churns the layer set.
+      if (canAnimate()) motion.prepareLayers(p.items.slice(start, end));
+    }
+
+    function renderSlots(p, first = 0, last = p.order.length - 1, step = 0) {
+      const { start, end } = p;
       for (const [card, entry] of p.rendered) {
         if ((card !== p.card && (entry.index < start || entry.index >= end)) || p.order[entry.index] !== card) {
           resetSlot(card);
@@ -405,6 +432,7 @@
       }
       p.scrollY = window.scrollY;
       p.measure = false;
+      updateViewport(p);
       renderSlots(p);
     }
 
@@ -589,6 +617,7 @@
       if (!p.ghost) { press = null; return; }
       motion.cancelDraw();
       motion.clear(p.copy);
+      motion.prepareLayers();
       p.ghost.remove();
       for (const [card, { box }] of p.rendered) {
         resetSlot(card);
