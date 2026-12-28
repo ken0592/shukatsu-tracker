@@ -89,6 +89,7 @@ const state = {
   archive: { ids: new Set(), count: 0, rejected: [] },
   archivePrompt: null,
   archiveSaving: false,
+  archiveSelection: null,
   companyRefreshPending: false,
   searchQuery: "",
   statusFilter: "all",
@@ -272,6 +273,11 @@ const els = {
   trackTypeHint: document.querySelector("#trackTypeHint"),
   clearFiltersButton: document.querySelector("#clearFiltersButton"),
   toggleArchive: document.querySelector("#toggleArchive"),
+  selectCompanies: document.querySelector("#selectCompanies"),
+  archiveSelectionBar: document.querySelector("#archiveSelectionBar"),
+  selectVisibleCompanies: document.querySelector("#selectVisibleCompanies"),
+  cancelCompanySelection: document.querySelector("#cancelCompanySelection"),
+  moveSelectedCompanies: document.querySelector("#moveSelectedCompanies"),
   archiveCompany: document.querySelector("#archiveCompany"),
   archiveRejected: document.querySelector("#archiveRejected"),
   archiveDialog: document.querySelector("#archiveDialog"),
@@ -769,6 +775,7 @@ function bindEvents() {
   });
   els.trackTypeInput.addEventListener("change", updateTrackTypeHint);
   els.clearFiltersButton.addEventListener("click", clearCompanyFilters);
+  bindArchiveSelection();
   els.toggleArchive.addEventListener("click", () => {
     state.archiveView = !state.archiveView;
     clearCompanyFilters();
@@ -966,6 +973,7 @@ async function init() {
 }
 
 function clearUserScopedUiState(options = {}) {
+  endArchiveSelection();
   state.archiveView = false;
   state.archiveSaving = false;
   state.archivePrompt = null;
@@ -4813,37 +4821,146 @@ function renderArchiveControls() {
   document.querySelector("#archiveTools").hidden = !viewing;
   document.querySelector("#archiveStorageNote").textContent = archiveStorageNote();
   const count = state.archive.rejected.length;
-  els.archiveRejected.hidden = !viewing || !count;
+  els.archiveRejected.hidden = !viewing || !count || Boolean(state.archiveSelection);
   els.archiveRejected.disabled = archiveUnavailable() || state.pendingStatusChanges.size > 0;
   els.archiveRejected.textContent = `全選考不採用の${count}社をまとめて移す`;
+  els.selectCompanies.disabled = state.archiveSaving || (!state.archiveSelection && archiveUnavailable());
+  if (state.archiveSelection) updateArchiveSelectionBar();
   if (state.detailEditingId) updateArchiveAction();
 }
 
-function archiveTargets(id) {
-  if (!id) return state.archive.rejected;
+function bindArchiveSelection() {
+  const cancel = () => {
+    if (state.archiveSaving) return;
+    endArchiveSelection();
+    const focusTarget = els.selectCompanies.hidden ? els.companySearchInput : els.selectCompanies;
+    focusTarget.focus({ preventScroll: true });
+  };
+  els.selectCompanies.addEventListener("click", event => {
+    if (state.archiveSelection) return cancel();
+    if (archiveUnavailable() || state.filter === trashFilterValue) return;
+    state.archiveSelection = { view: state.archiveView, keys: new Set(), buttons: [] };
+    els.selectCompanies.setAttribute("aria-pressed", "true");
+    els.companyList.classList.add("is-selecting");
+    els.archiveSelectionBar.hidden = false;
+    renderCompanyList();
+    if (!event.detail) state.archiveSelection.buttons[0]?.focus();
+  });
+  els.cancelCompanySelection.addEventListener("click", cancel);
+  document.addEventListener("keydown", event => {
+    if (event.key !== "Escape" || !state.archiveSelection || event.defaultPrevented || document.querySelector("dialog[open]")) return;
+    event.preventDefault();
+    cancel();
+  });
+  els.companyList.addEventListener("click", event => {
+    const selection = state.archiveSelection;
+    const button = event.target.closest("[data-select-company]");
+    if (!selection || !button || state.archiveSaving) return;
+    const key = button.dataset.selectCompany;
+    setCompanySelected(button, !selection.keys.has(key));
+    updateArchiveSelectionBar();
+  });
+  els.selectVisibleCompanies.addEventListener("click", () => {
+    const selection = state.archiveSelection;
+    if (!selection || state.archiveSaving) return;
+    const select = selection.buttons.some(button => !selection.keys.has(button.dataset.selectCompany));
+    for (const button of selection.buttons) setCompanySelected(button, select);
+    updateArchiveSelectionBar();
+  });
+  els.moveSelectedCompanies.addEventListener("click", () => {
+    if (state.archiveSelection?.keys.size) requestCompanyArchive("", new Set(state.archiveSelection.keys));
+  });
+}
+
+function setCompanySelected(button, selected) {
+  const { keys } = state.archiveSelection;
+  if (selected) keys.add(button.dataset.selectCompany);
+  else keys.delete(button.dataset.selectCompany);
+  button.setAttribute("aria-pressed", String(selected));
+}
+
+function updateArchiveSelectionBar() {
+  const { keys, buttons, view } = state.archiveSelection;
+  const selectedHere = buttons.filter(button => keys.has(button.dataset.selectCompany)).length;
+  const hidden = keys.size - selectedHere;
+  document.querySelector("#selectedCompanyCount").textContent = `${keys.size}社選択中`;
+  document.querySelector("#hiddenCompanyCount").textContent = hidden ? `うち表示外 ${hidden}社` : "";
+  els.selectVisibleCompanies.textContent = buttons.length && selectedHere === buttons.length ? "表示中を解除" : "表示中を全選択";
+  els.selectVisibleCompanies.disabled = state.archiveSaving || !buttons.length;
+  els.cancelCompanySelection.disabled = state.archiveSaving;
+  els.moveSelectedCompanies.disabled = !keys.size || archiveUnavailable();
+  els.moveSelectedCompanies.querySelector("span").textContent = state.archiveSaving ? "保存中…" : view ? "企業一覧に戻す" : "アーカイブに移す";
+}
+
+function renderArchiveSelection(groups) {
+  const selection = state.archiveSelection;
+  // Selections survive search and sort, but never follow a company to another collection.
+  if (selection.keys.size) selection.keys = new Set(archiveTargets("", selection.keys).map(group => group.key));
+  selection.buttons = groups.map((group, index) => {
+    const card = els.companyList.children[index];
+    let button = card.querySelector("[data-select-company]");
+    if (!button) {
+      // Keep the existing layout and loaded icons. A single native button
+      // handles taps, Space and Enter instead of the card's normal actions.
+      for (const child of card.children) child.inert = true;
+      button = document.createElement("button");
+      button.type = "button";
+      button.className = "company-select";
+      card.append(button);
+    }
+    button.dataset.selectCompany = group.key;
+    button.setAttribute("aria-label", group.companyName + "を選択");
+    button.setAttribute("aria-pressed", String(selection.keys.has(group.key)));
+    return button;
+  });
+  updateArchiveSelectionBar();
+}
+
+function endArchiveSelection() {
+  if (!state.archiveSelection) return;
+  const { buttons } = state.archiveSelection;
+  state.archiveSelection = null;
+  hideCompanyIconTooltip();
+  els.archiveSelectionBar.hidden = true;
+  els.selectCompanies.setAttribute("aria-pressed", "false");
+  els.companyList.classList.remove("is-selecting");
+  for (const button of buttons) {
+    const card = button.parentElement;
+    button.remove();
+    for (const child of card.children) child.inert = false;
+  }
+  els.selectCompanies.hidden = !buttons.length;
+  arrangeCompanies.start.hidden = state.archiveView || buttons.length < 2;
+  renderArchiveControls();
+}
+
+function archiveTargets(id, keys) {
+  if (!id && !keys) return state.archive.rejected;
   const groups = window.SHUKATSU_GROUPS.group(activeEntries());
+  if (keys) return groups.filter(group => keys.has(group.key) && state.archive.ids.has(group.entries[0].id) === state.archiveView);
   return groups.filter(group => group.entries.some(entry => entry.id === id));
 }
 
-function requestCompanyArchive(id = "") {
-  if (archiveUnavailable() || state.archivePrompt || (!id && !state.archiveView)) return;
-  const groups = archiveTargets(id);
+function requestCompanyArchive(id = "", keys = null) {
+  if (archiveUnavailable() || state.archivePrompt || (!id && !keys && !state.archiveView)) return;
+  const groups = archiveTargets(id, keys);
   if (!groups.length) return;
-  const moving = !id || !state.archive.ids.has(id);
+  const moving = keys ? !state.archiveView : !id || !state.archive.ids.has(id);
   const action = moving ? "アーカイブに移す" : "企業一覧に戻す";
   const targets = document.querySelector("#archiveTargets");
   targets.innerHTML = groups.map(group => {
     const tracks = group.entries.map(entry => `${entry.trackType}（${simpleStatus(entry.status)}）`);
     return `<li>${escapeHtml(group.companyName)}<small>${escapeHtml(tracks.join(" ・ "))}</small></li>`;
   }).join("");
-  document.querySelector("#archiveTitle").textContent = id ? action : `全選考不採用の${groups.length}社を移す`;
+  document.querySelector("#archiveTitle").textContent = keys ? `選択した${groups.length}社を${action}`
+    : id ? action : `全選考不採用の${groups.length}社を移す`;
   document.querySelector("#archiveDescription").textContent = moving
     ? "以下の企業の全選考を一覧・締切・カレンダーから外します。ESやメモ、選考結果は残り、いつでも戻せます。"
-    : "この企業の全選考を一覧に戻し、締切や予定を再表示します。";
+    : "以下の企業の全選考を一覧に戻し、締切や予定を再表示します。";
   const save = id && hasUnsavedSelectionDetails(id) ? "編集中のES・メモも保存します。" : "";
   document.querySelector("#archiveSaveNote").textContent = save + archiveStorageNote();
   document.querySelector("#confirmArchive").textContent = action;
-  state.archivePrompt = { id, moving, groups, scope: captureUserScope() };
+  state.archivePrompt = { id, keys, moving, groups, scope: captureUserScope() };
   els.archiveDialog.showModal();
   document.querySelector("#cancelArchive").focus();
 }
@@ -4851,7 +4968,7 @@ function requestCompanyArchive(id = "") {
 async function confirmCompanyArchive() {
   const prompt = state.archivePrompt;
   if (!prompt || state.archiveSaving) return;
-  const { id, moving, groups, scope } = prompt;
+  const { id, keys, moving, groups, scope } = prompt;
   state.archivePrompt = null;
   els.archiveDialog.close();
   if (!isCurrentUserScope(scope) || archiveUnavailable()) return;
@@ -4865,7 +4982,7 @@ async function confirmCompanyArchive() {
     const signature = list => JSON.stringify(list.flatMap(group =>
       group.entries.map(entry => [group.key, entry.id, entry.trackType, entry.status])));
     const ids = groups.flatMap(group => group.entries.map(entry => entry.id));
-    if (signature(groups) !== signature(archiveTargets(id)) || ids.some(key =>
+    if (signature(groups) !== signature(archiveTargets(id, keys)) || ids.some(key =>
       state.pendingStatusChanges.has(key) || state.pendingSelectionChanges.has(key) || state.archive.ids.has(key) === moving)) {
       showToast("選考に変更がありました。移動する企業をもう一度確認してください。");
       return;
@@ -4873,6 +4990,7 @@ async function confirmCompanyArchive() {
     const saved = await companyArchive.set(ids, moving);
     if (!isCurrentUserScope(scope)) return;
     if (!saved) return showToast("アーカイブを保存できませんでした。しばらくしてからもう一度お試しください。");
+    if (keys) endArchiveSelection();
     const target = id ? groups[0].companyName : `${groups.length}社`;
     showToast(target + (moving ? "をアーカイブに移しました。" : "を企業一覧に戻しました。"));
     els.toggleArchive.focus({ preventScroll: true });
@@ -4939,6 +5057,7 @@ function renderCompanySortNote() {
 }
 
 function renderFilterSummary(isTrashView, count) {
+  els.selectCompanies.hidden = isTrashView || (!count && !state.archiveSelection);
   renderArchiveControls();
   const labels = [];
   if (state.filter !== "all") labels.push(isTrashView ? "ゴミ箱" : state.filter === "インターン" ? "未分類インターン" : state.filter);
@@ -5064,6 +5183,7 @@ function renderCompanyList() {
   renderBulkIcons();
   renderSummerMigration();
   const isTrashView = state.filter === trashFilterValue;
+  if (state.archiveSelection && (isTrashView || state.archiveSelection.view !== state.archiveView)) endArchiveSelection();
   const trashEntries = trashedEntries();
   updateCompanyViewClasses(isTrashView);
   const words = normalizeSearchText(state.searchQuery).split(/\s+/u);
@@ -5079,7 +5199,7 @@ function renderCompanyList() {
   const visibleGroups = isTrashView ? null : window.SHUKATSU_GROUPS.group(entries);
   const count = isTrashView ? entries.length : visibleGroups.length;
   renderFilterSummary(isTrashView, count);
-  arrangeCompanies.start.hidden = isTrashView || state.archiveView || count < 2;
+  arrangeCompanies.start.hidden = isTrashView || state.archiveView || Boolean(state.archiveSelection) || count < 2;
   els.companyList.classList.toggle("trash-view", isTrashView);
   // Do not offer a bulk deletion of hidden records when the trash is filtered.
   els.emptyTrashButton.hidden = !isTrashView || !entries.length || entries.length !== trashEntries.length;
@@ -5089,6 +5209,7 @@ function renderCompanyList() {
     : `ゴミ箱を空にする (${trashEntries.length})`;
 
   if (entries.length === 0) {
+    if (state.archiveSelection) renderArchiveSelection([]);
     if (state.loading) {
       els.companyList.innerHTML = emptyState("企業データを読み込んでいます…");
     } else if (state.cloudLoadError && !state.entries.length) {
@@ -5241,6 +5362,7 @@ function renderCompanyGroups(visibleEntries, groups = window.SHUKATSU_GROUPS.gro
     const pinPending = !iconsOnly && state.mode === "cloud" && companyPins.isPending(model.key(source) || source.id);
     return { id: source.id, html: renderCard(group), pinPending };
   }));
+  if (state.archiveSelection) renderArchiveSelection(groups);
 }
 
 // Keep the longest run of cards that are already in the right relative order.
@@ -5345,7 +5467,8 @@ function bindCompanyIconTooltip(list, tooltip) {
   }
   function show() {
     if (!current || !list.contains(current) || arrangeCompanies.busy) return hide();
-    const source = state.entries.find(entry => entry.id === current.dataset.detailId && !entry.deletedAt);
+    const id = current.dataset.detailId || current.closest("[data-company-card]")?.dataset.companyId;
+    const source = state.entries.find(entry => entry.id === id && !entry.deletedAt);
     if (!source) return hide();
     tooltip.innerHTML = companyIconTooltipMarkup(source);
     tooltip.hidden = false;
@@ -5354,7 +5477,7 @@ function bindCompanyIconTooltip(list, tooltip) {
   }
   function enter(event) {
     if (!list.classList.contains("icon-view") || arrangeCompanies.busy || event.buttons || event.pointerType === "touch") return;
-    const button = event.target.closest(".company-group-open[data-detail-id]");
+    const button = event.target.closest(".company-group-open[data-detail-id], [data-select-company]");
     const focus = event.type === "focusin";
     if (!button || (focus && !button.matches(":focus-visible")) || (button === current && !focus)) return;
     hide();

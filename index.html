@@ -228,6 +228,10 @@
                   <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="5" rx="1.5"/><path d="M5 9v10q0 1 1 1h12q1 0 1-1V9M10 13h4"/></svg>
                   <span>アーカイブ</span><strong id="archiveCount">0</strong>
                 </button>
+                <button type="button" class="secondary-button" id="selectCompanies" aria-pressed="false" aria-controls="companyList archiveSelectionBar" hidden>
+                  <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="m7 12 3 3 7-7"/></svg>
+                  複数選択
+                </button>
               </div>
               <div class="view-toggle" role="group" aria-label="企業一覧の表示切り替え">
                 <button class="view-button active" data-view-mode="normal" type="button"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><rect x="2" y="3" width="16" height="14" rx="2"/><path d="M2 8h16"/></svg>通常</button>
@@ -239,7 +243,7 @@
             </div>
             <div class="archive-tools" id="archiveTools" hidden>
               <div>
-                <p>ここに移した企業は、通常の一覧や締切・予定から外れます。企業詳細からいつでも戻せます。</p>
+                <p>ここに移した企業は通常の一覧や締切・予定から外れます。企業詳細や「複数選択」からいつでも戻せます。</p>
                 <small id="archiveStorageNote"></small>
               </div>
               <button type="button" class="secondary-button small-button" id="archiveRejected" hidden>全選考不採用の企業をまとめて移す</button>
@@ -792,6 +796,15 @@
     </section>
 
     <div id="companyIconTooltip" role="tooltip" hidden></div>
+    <div id="archiveSelectionBar" role="group" aria-label="企業の複数選択" hidden>
+      <div role="status" aria-atomic="true"><strong id="selectedCompanyCount">0社選択中</strong><small id="hiddenCompanyCount"></small></div>
+      <button type="button" class="secondary-button" id="selectVisibleCompanies">表示中を全選択</button>
+      <button type="button" class="secondary-button" id="cancelCompanySelection">キャンセル</button>
+      <button type="button" class="primary-button" id="moveSelectedCompanies" disabled>
+        <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="5" rx="1.5"/><path d="M5 9v10q0 1 1 1h12q1 0 1-1V9M10 13h4"/></svg>
+        <span>アーカイブに移す</span>
+      </button>
+    </div>
     <div id="arrangeBar" role="group" aria-label="企業カードの配置変更" hidden>
       <div role="status" aria-atomic="true"><strong></strong><span></span></div>
       <button type="button" class="secondary-button" data-undo-order disabled>

@@ -25,7 +25,7 @@ function harness() {
   for (const name of ["isTrashed", "isActive", "isFinished", "collectCompanyArchive",
     "matchesStandaloneListFilter", "countEntriesForListFilter", "scheduleItems",
     "priorityScore", "normalizeSearchText", "matchesSearchQuery", "activeEntries", "archiveTargets",
-    "archiveUnavailable", "confirmCompanyArchive",
+    "archiveUnavailable", "confirmCompanyArchive", "bindArchiveSelection", "setCompanySelected", "updateArchiveSelectionBar",
     "deadlineDates", "matchesDeadlineFilter", "matchesPriorityFilter"]) {
     const start = source.search(new RegExp(`(?:async )?function ${name}\\(`));
     assert.ok(start >= 0, name);
@@ -60,6 +60,119 @@ function actionHarness(id = "a1", archived = false) {
   h.state.archivePrompt = { id, moving: !archived, groups: h.archiveTargets(id), scope };
   return { h, writes };
 }
+
+function bulkActionHarness(moving = true) {
+  const h = harness();
+  const writes = [], notices = [];
+  const entries = [
+    entry("a1", "A社", "選考中", { memo: "残すメモ" }),
+    entry("a2", "Ａ社", "気になる", { trackType: "夏インターン" }),
+    entry("a3", "A社", "辞退", { deletedAt: "2026-01-01" }),
+    entry("b", "B社", "不採用"),
+    entry("c", "C社", "採用"),
+    entry("d", "D社", "不採用")
+  ];
+  const saved = new Set(moving ? [] : ["a1", "a2", "c"]);
+  const scope = {};
+  Object.assign(h.state, {
+    entries, archiveView: !moving, archive: h.collectCompanyArchive(entries, saved),
+    pendingStatusChanges: new Set(), pendingSelectionChanges: new Set()
+  });
+  let ended = 0;
+  Object.assign(h, {
+    els: { archiveDialog: { close() {} }, toggleArchive: { focus() {} } },
+    companyArchive: { mode: "local", set: async (ids, value) => { writes.push([[...ids], value]); return true; } },
+    isCurrentUserScope: current => current === scope,
+    endArchiveSelection() { ended++; },
+    renderArchiveControls() {}, showToast(message) { notices.push(message); }
+  });
+  const keys = new Set(["a社", "c社"]);
+  h.state.archivePrompt = { id: "", keys, moving, groups: h.archiveTargets("", keys), scope };
+  return { h, writes, notices, ended: () => ended };
+}
+
+test("絞り込み後の全選択と解除は表示中の企業だけに適用し、確認には表示外の選択も含める", () => {
+  const h = harness();
+  const node = () => ({
+    addEventListener(type, listener) { this[type] = listener; },
+    setAttribute(key, value) { this[key] = value; },
+    querySelector: () => ({})
+  });
+  const count = {}, hidden = {};
+  h.document = { ...node(), querySelector: key => key === "#selectedCompanyCount" ? count : hidden };
+  h.els = {
+    companyList: node(), selectCompanies: node(), cancelCompanySelection: node(),
+    selectVisibleCompanies: node(), moveSelectedCompanies: node()
+  };
+  h.companyArchive = { mode: "local" };
+  const buttons = ["a社", "b社", "c社"].map(selectCompany => ({
+    ...node(), dataset: { selectCompany }, closest() { return this; }
+  }));
+  const selection = h.state.archiveSelection = { keys: new Set(), buttons, view: false };
+  let targets;
+  h.requestCompanyArchive = (id, keys) => { targets = keys; };
+  h.bindArchiveSelection();
+  h.els.companyList.click({ target: buttons[0] });
+  selection.buttons = buttons.slice(1);
+  h.els.selectVisibleCompanies.click();
+  assert.equal(count.textContent, "3社選択中");
+  assert.equal(hidden.textContent, "うち表示外 1社");
+  assert.equal(h.els.selectVisibleCompanies.textContent, "表示中を解除");
+  h.els.moveSelectedCompanies.click();
+  h.els.selectVisibleCompanies.click();
+  assert.deepEqual([...selection.keys], ["a社"]);
+  assert.deepEqual([...targets], ["a社", "b社", "c社"]);
+  selection.buttons = buttons;
+  h.els.companyList.click({ target: buttons[0] });
+  assert.equal(h.els.moveSelectedCompanies.disabled, true);
+  assert.equal(hidden.textContent, "");
+});
+
+test("手動一括移動と復帰は選択した企業の全非ゴミ箱選考を一度だけ保存する", async () => {
+  for (const moving of [true, false]) {
+    const { h, writes, ended } = bulkActionHarness(moving);
+    const before = structuredClone(h.state.entries);
+    assert.deepEqual(Array.from(h.state.archivePrompt.groups, group => group.key), ["a社", "c社"]);
+    await h.confirmCompanyArchive();
+    await h.confirmCompanyArchive();
+    assert.equal(writes.length, 1);
+    assert.deepEqual(writes[0][0].sort(), ["a1", "a2", "c"]);
+    assert.equal(writes[0][1], moving);
+    assert.deepEqual(h.state.entries, before);
+    assert.equal(ended(), 1);
+    assert.equal(h.state.archiveSaving, false);
+  }
+});
+
+test("手動選択では未選択の全不採用企業やゴミ箱の選考を含めない", () => {
+  const { h } = bulkActionHarness();
+  const selected = h.archiveTargets("", new Set(["a社"]));
+  assert.deepEqual(Array.from(selected, group => group.key), ["a社"]);
+  assert.deepEqual(Array.from(selected[0].entries, item => item.id), ["a1", "a2"]);
+  assert.deepEqual(Array.from(h.archiveTargets("", new Set()), group => group.key), []);
+});
+
+test("手動一括は確認後の追加選考・進捗変更・処理中・アカウント変更で保存しない", async () => {
+  for (const reason of ["new-track", "status", "pending", "signed-out"]) {
+    const { h, writes, ended } = bulkActionHarness();
+    if (reason === "new-track") h.state.entries.push(entry("a4", "A社", "気になる", { trackType: "冬インターン" }));
+    if (reason === "status") h.state.entries[0] = { ...h.state.entries[0], status: "不採用" };
+    if (reason === "pending") h.state.pendingStatusChanges.add("a1");
+    if (reason === "signed-out") h.isCurrentUserScope = () => false;
+    await h.confirmCompanyArchive();
+    assert.deepEqual(writes, [], reason);
+    assert.equal(ended(), 0, reason);
+  }
+});
+
+test("手動一括の保存失敗では成功扱いせず再選択できる", async () => {
+  const { h, writes, ended } = bulkActionHarness();
+  h.companyArchive.set = async (ids, value) => { writes.push([[...ids], value]); return false; };
+  await h.confirmCompanyArchive();
+  assert.equal(writes.length, 1);
+  assert.equal(ended(), 0);
+  assert.equal(h.state.archiveSaving, false);
+});
 
 test("移動・復帰は全選考の内部IDだけを一括で保存し、元のESやゴミ箱は変更しない", async () => {
   for (const archived of [false, true]) {
