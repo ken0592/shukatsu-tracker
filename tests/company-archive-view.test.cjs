@@ -25,7 +25,8 @@ function harness() {
   for (const name of ["isTrashed", "isActive", "isFinished", "collectCompanyArchive",
     "matchesStandaloneListFilter", "countEntriesForListFilter", "scheduleItems",
     "priorityScore", "normalizeSearchText", "matchesSearchQuery", "activeEntries", "archiveTargets",
-    "archiveUnavailable", "confirmCompanyArchive", "bindArchiveSelection", "setCompanySelected", "updateArchiveSelectionBar",
+    "companyNameSearchKey", "companySearchWords", "archiveUnavailable", "requestCompanyArchive", "confirmCompanyArchive",
+    "bindArchiveSelection", "setCompanySelected", "updateArchiveSelectionBar",
     "deadlineDates", "matchesDeadlineFilter", "matchesPriorityFilter"]) {
     const start = source.search(new RegExp(`(?:async )?function ${name}\\(`));
     assert.ok(start >= 0, name);
@@ -126,6 +127,43 @@ test("絞り込み後の全選択と解除は表示中の企業だけに適用�
   h.els.companyList.click({ target: buttons[0] });
   assert.equal(h.els.moveSelectedCompanies.disabled, true);
   assert.equal(hidden.textContent, "");
+});
+
+test("一括移動と復帰の確認に、現在の絞り込みに含まれない企業の印と社数を出す", () => {
+  for (const moving of [true, false]) {
+    const { h } = bulkActionHarness(moving);
+    const nodes = {};
+    h.document = { querySelector: id => nodes[id] ??= { focus() {} } };
+    h.els.archiveDialog.showModal = () => {};
+    h.captureUserScope = () => ({});
+    h.escapeHtml = value => value;
+    h.archiveStorageNote = () => "";
+    const { keys } = h.state.archivePrompt;
+    h.state.archiveSelection = { keys, buttons: [{ dataset: { selectCompany: "a社" } }] };
+    h.state.archivePrompt = null;
+    h.requestCompanyArchive("", keys);
+    assert.match(nodes["#archiveDescription"].textContent, /表示されていない1社も含みます/);
+    assert.match(nodes["#archiveTargets"].innerHTML, /C社<span[^>]+>表示外/);
+    assert.doesNotMatch(nodes["#archiveTargets"].innerHTML, /A社<span/);
+    assert.equal(h.state.archivePrompt.moving, moving);
+  }
+});
+
+test("別の一覧での検索件数は同じ条件で企業単位に数え、ゴミ箱は除外する", () => {
+  const h = harness();
+  h.state.entries = [
+    entry("a", "サンプル商事"), entry("a2", "サンプル商事", "応募済み", { trackType: "夏インターン" }),
+    entry("b", "さんぷる食品"), entry("c", "さんぷる電力", "不採用", { deletedAt: "2026-01-01" }),
+    entry("d", "別会社")
+  ];
+  h.state.archive = h.collectCompanyArchive(h.state.entries, new Set(["a", "a2", "d"]));
+  h.state.searchQuery = "さんぷる";
+  const candidates = h.state.entries.filter(e => h.matchesSearchQuery(e));
+  assert.equal(h.countEntriesForListFilter("all", candidates, true), 1);
+  assert.equal(h.countEntriesForListFilter("夏インターン", candidates, true), 1);
+  assert.equal(h.countEntriesForListFilter("夏インターン", candidates, false), 0);
+  assert.equal(h.countEntriesForListFilter("all", candidates, false), 1);
+  assert.equal(h.state.archiveView, false);
 });
 
 test("手動一括移動と復帰は選択した企業の全非ゴミ箱選考を一度だけ保存する", async () => {

@@ -54,7 +54,7 @@ function harness(today = "2026-12-13") {
   vm.createContext(context);
   for (const name of [
     "normalizeSearchText", "countCharacters", "startOfDay", "toDateInputValue", "daysUntil",
-    "priorityScore", "compareCompanyNames", "scheduleItems", "agendaGroups", "matchesSearchQuery",
+    "priorityScore", "compareCompanyNames", "scheduleItems", "agendaGroups", "companyNameSearchKey", "companySearchWords", "matchesSearchQuery", "clearCompanyFilter",
     "deadlineDates", "compareDeadlineDates", "matchesDeadlineFilter", "sortCompanyEntries",
     "scheduleItemMarkup", "renderAgenda", "refreshLocalDate", "handleCalendarKeydown",
     "hasStructuredEs", "entryEsText", "matchesStatusFilter"
@@ -132,6 +132,45 @@ test("予定が3件を超える日は件数を保ち、初期表示を3件、展
   h.state.agendaExpanded = true;
   h.renderAgenda();
   assert.equal((h.els.agendaList.innerHTML.match(/class="schedule-item"/gu) || []).length, 5);
+});
+
+test("企業名の検索はかな・半角・空白・中点を吸収し、企業名のみに切り替えるとメモやURLは除外する", () => {
+  const h = harness();
+  const candidate = entry({ companyName: "ＡＢＣ　ﾃｽﾄ・しすてむ", memo: "面接対策", mypageUrl: "https://example.com" });
+  h.state.searchNamesOnly = true;
+  for (const query of ["abcてすとシステム", "テスト しすてむ", "てすと・システム", "ＡＢＣ"]) {
+    h.state.searchQuery = query;
+    assert.equal(h.matchesSearchQuery(candidate), true, query);
+  }
+  for (const query of ["てすと 面接対策", "example.com"]) {
+    h.state.searchQuery = query;
+    h.state.searchNamesOnly = true;
+    assert.equal(h.matchesSearchQuery(candidate), false, query);
+    h.state.searchNamesOnly = false;
+    assert.equal(h.matchesSearchQuery(candidate), true, query);
+  }
+  h.state.searchQuery = "・";
+  assert.equal(h.matchesSearchQuery(entry()), false, "区切りだけで全社に一致しない");
+});
+
+test("個別解除では対象の入力と状態だけを戻し、検索語・他の条件・選択した企業を保つ", () => {
+  const h = harness();
+  let renders = 0;
+  h.renderCompanyList = () => { renders++; };
+  h.els.statusFilterInput = { value: "不採用" };
+  Object.assign(h.state, { filter: "本選考", statusFilter: "不採用", deadlineFilter: "today",
+    searchQuery: "食品", searchNamesOnly: true, archiveSelection: { keys: new Set(["a社"]) } });
+  h.clearCompanyFilter("statusFilter");
+  assert.equal(h.state.statusFilter, "all");
+  assert.equal(h.els.statusFilterInput.value, "all");
+  assert.equal(h.state.filter, "本選考");
+  h.clearCompanyFilter("filter");
+  assert.equal(h.state.filter, "all");
+  assert.equal(h.state.deadlineFilter, "today");
+  assert.equal(h.state.searchQuery, "食品");
+  assert.equal(h.state.searchNamesOnly, true);
+  assert.deepEqual([...h.state.archiveSelection.keys], ["a社"]);
+  assert.equal(renders, 2);
 });
 
 test("NFKC、大文字小文字、複数語検索で会社名とES本文を探せる", () => {

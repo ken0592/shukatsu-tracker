@@ -92,6 +92,7 @@ const state = {
   archiveSelection: null,
   companyRefreshPending: false,
   searchQuery: "",
+  searchNamesOnly: false,
   statusFilter: "all",
   companySort: "name",
   companyViewSort: "",
@@ -256,6 +257,10 @@ const els = {
   toggleFilters: document.querySelector("#toggleFilters"),
   companyFilters: document.querySelector("#companyFilters"),
   listNotice: document.querySelector("#listNotice"),
+  activeCompanyFilters: document.querySelector("#activeCompanyFilters"),
+  searchNamesOnly: document.querySelector("#searchNamesOnly"),
+  otherCompanyMatches: document.querySelector("#otherCompanyMatches"),
+  clearListNotice: document.querySelector("#clearListNotice"),
   agendaDate: document.querySelector("#agendaDate"),
   agendaButtons: document.querySelectorAll("[data-agenda]"),
   agendaList: document.querySelector("#agendaList"),
@@ -755,14 +760,32 @@ function bindEvents() {
     renderCompanyList();
     els.companySortInput.focus({ preventScroll: true });
   });
-  els.listNotice.addEventListener("click", (event) => {
-    if (event.target.closest("button")) {
-      clearCompanyFilters();
-      els.companySearchInput.focus();
+  els.clearListNotice.addEventListener("click", event => {
+    clearCompanyFilters();
+    if (!event.detail) els.companySearchInput.focus();
+  });
+  els.activeCompanyFilters.addEventListener("click", event => {
+    const button = event.target.closest("[data-clear-filter]");
+    if (!button) return;
+    clearCompanyFilter(button.dataset.clearFilter);
+    if (!event.detail) {
+      const next = els.activeCompanyFilters.querySelector("button") || els.companySearchInput;
+      next.focus();
     }
+  });
+  els.searchNamesOnly.addEventListener("click", () => {
+    state.searchNamesOnly = !state.searchNamesOnly;
+    renderCompanyList();
+  });
+  els.otherCompanyMatches.addEventListener("click", () => {
+    if (state.archiveSelection || state.filter === trashFilterValue) return;
+    state.archiveView = !state.archiveView;
+    renderCompanyList();
+    els.toggleArchive.focus({ preventScroll: true });
   });
   els.companySearchInput.addEventListener("input", () => {
     state.searchQuery = els.companySearchInput.value.trim();
+    if (!state.searchQuery) state.searchNamesOnly = false;
     renderCompanyList();
   });
   els.deadlineFilterInput.addEventListener("change", () => {
@@ -2724,7 +2747,7 @@ function openCompanyDetail(id) {
   ].filter(Boolean).join(" ・ ");
   els.detailMemoInput.value = values.memo;
   els.detailInterviewNotesInput.value = values.interviewNotes;
-  document.querySelector("#detailInterviewField").hidden = !values.interviewNotes;
+  document.querySelector("#detailInterviewField").open = Boolean(values.interviewNotes?.trim());
   renderDetailTasks();
   els.detailEsSearchInput.value = "";
   state.detailEsMode = values.esItems.length > 0 ? "read" : "edit";
@@ -4848,7 +4871,8 @@ function bindArchiveSelection() {
   });
   els.cancelCompanySelection.addEventListener("click", cancel);
   document.addEventListener("keydown", event => {
-    if (event.key !== "Escape" || !state.archiveSelection || event.defaultPrevented || document.querySelector("dialog[open]")) return;
+    if (event.key !== "Escape" || !state.archiveSelection || event.isComposing || event.defaultPrevented || document.querySelector("dialog[open]")) return;
+    if (event.target === els.companySearchInput && els.companySearchInput.value) return;
     event.preventDefault();
     cancel();
   });
@@ -4948,15 +4972,20 @@ function requestCompanyArchive(id = "", keys = null) {
   const moving = keys ? !state.archiveView : !id || !state.archive.ids.has(id);
   const action = moving ? "アーカイブに移す" : "企業一覧に戻す";
   const targets = document.querySelector("#archiveTargets");
+  const visible = keys && new Set(state.archiveSelection.buttons.map(button => button.dataset.selectCompany));
+  let hiddenCount = 0;
   targets.innerHTML = groups.map(group => {
     const tracks = group.entries.map(entry => `${entry.trackType}（${simpleStatus(entry.status)}）`);
-    return `<li>${escapeHtml(group.companyName)}<small>${escapeHtml(tracks.join(" ・ "))}</small></li>`;
+    const hidden = visible && !visible.has(group.key);
+    if (hidden) hiddenCount++;
+    return `<li>${escapeHtml(group.companyName)}${hidden ? '<span class="outside-filter">表示外</span>' : ""}<small>${escapeHtml(tracks.join(" ・ "))}</small></li>`;
   }).join("");
   document.querySelector("#archiveTitle").textContent = keys ? `選択した${groups.length}社を${action}`
     : id ? action : `全選考不採用の${groups.length}社を移す`;
-  document.querySelector("#archiveDescription").textContent = moving
+  const hiddenNote = hiddenCount ? `現在の絞り込みで表示されていない${hiddenCount}社も含みます。` : "";
+  document.querySelector("#archiveDescription").textContent = hiddenNote + (moving
     ? "以下の企業の全選考を一覧・締切・カレンダーから外します。ESやメモ、選考結果は残り、いつでも戻せます。"
-    : "以下の企業の全選考を一覧に戻し、締切や予定を再表示します。";
+    : "以下の企業の全選考を一覧に戻し、締切や予定を再表示します。");
   const save = id && hasUnsavedSelectionDetails(id) ? "編集中のES・メモも保存します。" : "";
   document.querySelector("#archiveSaveNote").textContent = save + archiveStorageNote();
   document.querySelector("#confirmArchive").textContent = action;
@@ -5012,8 +5041,8 @@ function updateCompanyFilterButtons(candidates) {
   });
 }
 
-function countEntriesForListFilter(filter, candidates = state.entries.filter(entry => matchesSearchQuery(entry)).filter(matchesDeadlineFilter).filter(matchesPriorityFilter)) {
-  const entries = candidates.filter(entry => matchesStandaloneListFilter(entry, filter));
+function countEntriesForListFilter(filter, candidates = state.entries.filter(entry => matchesSearchQuery(entry)).filter(matchesDeadlineFilter).filter(matchesPriorityFilter), archiveView = state.archiveView) {
+  const entries = candidates.filter(entry => matchesStandaloneListFilter(entry, filter, archiveView));
   return filter === trashFilterValue ? entries.length : window.SHUKATSU_GROUPS.group(entries).length;
 }
 
@@ -5056,14 +5085,23 @@ function renderCompanySortNote() {
   els.restoreCompanySort.textContent = base.textContent + "に戻す";
 }
 
-function renderFilterSummary(isTrashView, count) {
+function clearCompanyFilter(key) {
+  if (key === "filter") state.filter = "all";
+  else if (["statusFilter", "deadlineFilter", "priorityFilter"].includes(key)) {
+    state[key] = "all";
+    els[key + "Input"].value = "all";
+  }
+  renderCompanyList();
+}
+
+function renderFilterSummary(isTrashView, count, candidates) {
   els.selectCompanies.hidden = isTrashView || (!count && !state.archiveSelection);
   renderArchiveControls();
   const labels = [];
-  if (state.filter !== "all") labels.push(isTrashView ? "ゴミ箱" : state.filter === "インターン" ? "未分類インターン" : state.filter);
-  if (!isTrashView && state.statusFilter !== "all") labels.push(els.statusFilterInput.selectedOptions[0].textContent);
-  if (state.deadlineFilter !== "all") labels.push(`締切 ${els.deadlineFilterInput.selectedOptions[0].textContent}`);
-  if (state.priorityFilter !== "all") labels.push(`志望度 ${els.priorityFilterInput.selectedOptions[0].textContent}`);
+  if (state.filter !== "all") labels.push(["filter", isTrashView ? "ゴミ箱" : state.filter === "インターン" ? "未分類インターン" : state.filter]);
+  if (!isTrashView && state.statusFilter !== "all") labels.push(["statusFilter", els.statusFilterInput.selectedOptions[0].textContent]);
+  if (state.deadlineFilter !== "all") labels.push(["deadlineFilter", `締切 ${els.deadlineFilterInput.selectedOptions[0].textContent}`]);
+  if (state.priorityFilter !== "all") labels.push(["priorityFilter", `志望度 ${els.priorityFilterInput.selectedOptions[0].textContent}`]);
   els.companyResultCount.textContent = isTrashView ? `ゴミ箱 ${count}件` : `${count}社`;
   els.toggleFilters.querySelector("span").textContent = labels.length ? `絞り込み ${labels.length}` : "絞り込み";
   els.toggleFilters.classList.toggle("has-filter", labels.length > 0);
@@ -5073,15 +5111,25 @@ function renderFilterSummary(isTrashView, count) {
   const filtered = labels.length > 0 || Boolean(state.searchQuery);
   els.clearFiltersButton.disabled = !filtered;
   els.listNotice.hidden = !filtered;
-  els.listNotice.innerHTML = filtered
-    ? `<span>${escapeHtml(labels.join(" ・ ") || "キーワード検索中")}</span><button type="button">すべて解除</button>`
-    : "";
+  els.activeCompanyFilters.innerHTML = labels.map(([key, label]) =>
+    `<button type="button" data-clear-filter="${key}" aria-label="${escapeAttribute(label)}を解除">${escapeHtml(label)}<span aria-hidden="true">×</span></button>`
+  ).join("");
+  els.searchNamesOnly.hidden = !state.searchQuery;
+  els.searchNamesOnly.setAttribute("aria-pressed", String(state.searchNamesOnly));
+  els.clearListNotice.textContent = labels.length ? "すべて解除" : "検索を解除";
+  els.clearListNotice.hidden = !state.searchQuery && labels.length === 1;
+  // The candidates already include keyword, status, priority and deadline matches.
+  const otherCount = state.searchQuery && !isTrashView
+    ? countEntriesForListFilter(state.filter, candidates, !state.archiveView) : 0;
+  els.otherCompanyMatches.hidden = !otherCount;
+  els.otherCompanyMatches.textContent = otherCount
+    ? `${state.archiveView ? "企業一覧" : "アーカイブ"}の${otherCount}社を見る` : "";
 }
 
-function matchesStandaloneListFilter(entry, filter) {
+function matchesStandaloneListFilter(entry, filter, archiveView = state.archiveView) {
   if (filter === trashFilterValue) return isTrashed(entry);
   if (isTrashed(entry)) return false;
-  if (Boolean(state.archive?.ids.has(entry.id)) !== Boolean(state.archiveView)) return false;
+  if (Boolean(state.archive?.ids.has(entry.id)) !== Boolean(archiveView)) return false;
   if (filter === "all") return true;
   if (filter === "active") return isActive(entry);
   if (filter === "finished") return isFinished(entry);
@@ -5186,7 +5234,7 @@ function renderCompanyList() {
   if (state.archiveSelection && (isTrashView || state.archiveSelection.view !== state.archiveView)) endArchiveSelection();
   const trashEntries = trashedEntries();
   updateCompanyViewClasses(isTrashView);
-  const words = normalizeSearchText(state.searchQuery).split(/\s+/u);
+  const words = state.searchQuery ? companySearchWords(state.searchQuery) : [];
   // Evaluate large ES answers only once per selection, including for the counts.
   const resultIds = companyResultIds(state.entries, state.statusFilter);
   const candidates = state.entries.filter(entry => (isTrashed(entry) || (resultIds ? resultIds.has(entry.id) : matchesStatusFilter(entry)))
@@ -5198,7 +5246,7 @@ function renderCompanyList() {
   updateCompanyFilterButtons(candidates);
   const visibleGroups = isTrashView ? null : window.SHUKATSU_GROUPS.group(entries);
   const count = isTrashView ? entries.length : visibleGroups.length;
-  renderFilterSummary(isTrashView, count);
+  renderFilterSummary(isTrashView, count, candidates);
   arrangeCompanies.start.hidden = isTrashView || state.archiveView || Boolean(state.archiveSelection) || count < 2;
   els.companyList.classList.toggle("trash-view", isTrashView);
   // Do not offer a bulk deletion of hidden records when the trash is filtered.
@@ -5217,7 +5265,7 @@ function renderCompanyList() {
     } else if (isTrashView && !trashEntries.length) {
       els.companyList.innerHTML = emptyState("ゴミ箱は空です。削除した選考はここから復元できます。");
     } else if (state.archiveView && !state.archive.count) {
-      els.companyList.innerHTML = emptyState("アーカイブは空です。企業詳細の「企業をアーカイブ」から移せます。");
+      els.companyList.innerHTML = emptyState("アーカイブは空です。企業一覧の「複数選択」や企業詳細から移せます。");
     } else if (!state.archiveView && state.archive?.count && els.listNotice.hidden) {
       els.companyList.innerHTML = emptyState("すべての企業がアーカイブにあります。上の「アーカイブ」から確認できます。");
     } else if (!isTrashView && !activeEntries().length && els.listNotice.hidden) {
@@ -5225,7 +5273,11 @@ function renderCompanyList() {
         <p>企業名だけで始められます。締切日や面接日を入れると、予定にも表示されます。</p>
         <button class="primary-button" type="button" data-create-company>＋ 企業を追加</button></div>`;
     } else {
-      els.companyList.innerHTML = emptyState("条件に合う選考がありません。キーワードや絞り込み条件を変えてみてください。");
+      const collection = isTrashView ? "ゴミ箱" : state.archiveView ? "アーカイブ" : "企業一覧";
+      const hint = !state.archiveSelection && !els.otherCompanyMatches.hidden
+        ? "上のリンクから同じ条件で検索した結果を確認できます。"
+        : state.searchNamesOnly ? "「企業名のみ」を外すとESやメモも検索できます。" : "検索語や絞り込み条件を変えてみてください。";
+      els.companyList.innerHTML = emptyState(`${collection}には条件に合う選考がありません。${hint}`);
     }
     return;
   }
@@ -6151,7 +6203,7 @@ function fillEntryForm(entry) {
     ? "ESプレビュー（設問・回答の編集は企業詳細の「具体的なES」から）"
     : "ES簡易メモ";
   setFormValue("interviewNotes", values.interviewNotes);
-  document.querySelector("#entryInterviewField").hidden = !values.interviewNotes && !state.entryDraftKind?.startsWith("ai");
+  document.querySelector("#entryInterviewField").open = Boolean(values.interviewNotes?.trim() || state.entryDraftKind?.startsWith("ai"));
   setFormValue("memo", entry ? values.memo : "");
   state.iconPicker?.schedule(normalizeExternalImageUrl(values.logoUrl));
 }
@@ -6227,6 +6279,7 @@ function updateTrackTypeHint() {
 function resetCompanyFilters() {
   state.filter = "all";
   state.searchQuery = "";
+  state.searchNamesOnly = false;
   state.statusFilter = "all";
   state.deadlineFilter = "all";
   state.priorityFilter = "all";
@@ -7043,14 +7096,31 @@ function priorityScore(priority) {
   return scores[priority] ?? 4;
 }
 
-function matchesSearchQuery(entry, words = normalizeSearchText(state.searchQuery).split(/\s+/u)) {
+function companyNameSearchKey(normalizedText) {
+  return normalizedText.replace(/[\s・]+/gu, "")
+    .replace(/[ァ-ヶ]/gu, kana => String.fromCharCode(kana.charCodeAt(0) - 0x60));
+}
+
+function companySearchWords(query) {
+  return normalizeSearchText(query).split(/\s+/u).map(word => ({ word, name: companyNameSearchKey(word) }));
+}
+
+function matchesSearchQuery(entry, words = companySearchWords(state.searchQuery)) {
   if (!state.searchQuery) return true;
-  // Saves replace the entry object. Reuse its normalized ES answers while the query changes.
+  // Only names ignore kana and separators. Keep the original spellings for IDs and long text.
   const cache = state.searchTextByEntry ??= new WeakMap();
-  const cached = cache.get(entry);
-  if (cached !== undefined) return words.every(word => cached.includes(word));
-  const target = normalizeSearchText([
-    entry.companyName, entry.industry, entry.trackType, entry.status, simpleStatus(entry.status),
+  let index = cache.get(entry);
+  if (!index) {
+    const rawName = normalizeSearchText(entry.companyName);
+    index = { name: companyNameSearchKey(rawName), rawName };
+    cache.set(entry, index);
+  }
+  const inName = ({ word, name }) => name ? index.name.includes(name) : index.rawName.includes(word);
+  if (words.every(inName)) return true;
+  if (state.searchNamesOnly) return false;
+  // Saves replace the entry object. Reuse its normalized ES answers while the query changes.
+  index.text ??= normalizeSearchText([
+    entry.industry, entry.trackType, entry.status, simpleStatus(entry.status),
     entry.priority, entry.mypageId, entry.officialUrl, entry.logoUrl, entry.mypageUrl,
     entry.deadline, entry.eventDate, entry.eventType, entry.esContent,
     ...(entry.esItems || []).flatMap(item => [
@@ -7058,8 +7128,7 @@ function matchesSearchQuery(entry, words = normalizeSearchText(state.searchQuery
     ]),
     entry.interviewNotes, entry.memo
   ].join(" "));
-  cache.set(entry, target);
-  return words.every(word => target.includes(word));
+  return words.every(term => inName(term) || index.text.includes(term.word));
 }
 
 function deadlineDates(entry) {

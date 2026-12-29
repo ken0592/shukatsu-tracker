@@ -71,3 +71,76 @@ test('志望度4段階はAI・CSVと優先順位の並びで維持される', ()
   assert.equal(csv.importCsv('企業名,志望度\nA社,第一志望').cards[0].priority, '最優先');
   assert.equal(context.priorityScore('未定'), 4);
 });
+
+test('面接対策メモは新規・既存・AI取込のいずれでも展開できる', () => {
+  const html = fs.readFileSync(require.resolve('../index.html'), 'utf8');
+  for (const [field, input] of [['entryInterviewField', 'interviewNotesInput'], ['detailInterviewField', 'detailInterviewNotesInput']]) {
+    const markup = html.match(new RegExp(`<details[^>]*id="${field}"[^>]*>([\\s\\S]*?)</details>`));
+    assert.ok(markup, field);
+    assert.match(markup[1], /<summary>面接対策メモ<\/summary>/);
+    assert.ok(markup[1].includes(`id="${input}"`));
+    assert.match(markup[1], /aria-label="面接対策メモ"/);
+    assert.doesNotMatch(markup[0].split('>')[0], /hidden/);
+  }
+  const fields = { '#entryInterviewField': {}, '#detailInterviewField': {}, '#entryEsLabel': {} };
+  const state = { entryDraftKind: null };
+  const context = vm.createContext({
+    state, document: { querySelector: key => fields[key] },
+    els: { entryForm: { dataset: {}, querySelector: () => ({}), elements: { esContent: {} } } },
+    normalizeEntry: entry => entry, simpleStatus: value => value, setFormValue() {},
+    entryEsText: () => '', hasStructuredEs: () => false
+  });
+  load(context, 'fillEntryForm');
+  for (const [notes, kind, expected] of [['', null, false], ['面接質問', null, true], ['', 'ai', true], ['  ', null, false]]) {
+    state.entryDraftKind = kind;
+    context.fillEntryForm({ interviewNotes: notes });
+    assert.equal(fields['#entryInterviewField'].open, expected);
+  }
+});
+
+test('企業詳細で空欄から入力した面接対策メモを保存し、基本編集でも保持する', async () => {
+  const original = { id: 'a', companyName: 'A社', trackType: '本選考', status: '選考中', interviewNotes: '', memo: '', esItems: [], esContent: '' };
+  const state = { entries: [original], detailEditingId: 'a', detailBaseEntry: original, mode: 'local' };
+  const context = vm.createContext({
+    state, els: { detailInterviewNotesInput: { value: '  質問を準備  ' }, detailMemoInput: { value: '' } },
+    normalizeEntry: e => ({ ...e }), collectDetailEsItems: () => [], esItemsToLegacyText: () => '',
+    saveLocalEntries: () => true, closeCompanyDetail() {}, updateDetailSaveButton() {}, render() {}, showToast() {}
+  });
+  load(context, 'handleDetailSubmit');
+  await context.handleDetailSubmit({ preventDefault() {} });
+  assert.equal(state.entries[0].interviewNotes, '質問を準備');
+  const values = { ...state.entries[0] };
+  Object.assign(context, {
+    FormData: class { get(name) { return values[name] ?? null; } },
+    entryEsText: e => e.esContent, normalizeEsItems: () => [], aiImportIdentityKey: e => e.companyName + e.trackType,
+    nextCompanySortOrder: () => 0, getEntryCelebration: () => null, updateEntrySaveButton() {}, resetEntryForm() {},
+  });
+  Object.assign(state, { editingId: 'a', editingBaseEntry: state.entries[0] });
+  Object.assign(context.els, { entryForm: {}, entryDialog: { close() {} } });
+  load(context, 'handleEntrySubmit');
+  await context.handleEntrySubmit({ preventDefault() {} });
+  assert.equal(state.entries[0].interviewNotes, '質問を準備');
+});
+
+test('企業詳細を開き直すと保存済みの面接対策メモだけ展開する', () => {
+  const field = {};
+  const entries = [{ id: 'a', companyName: 'A社', esItems: [], interviewNotes: '' }];
+  const context = vm.createContext({
+    state: { entries, detailTab: 'basic' },
+    els: {
+      detailCompanyTitle: {}, detailCompanyMeta: {}, detailMemoInput: {}, detailInterviewNotesInput: {},
+      detailEsSearchInput: {}, companyDetailDialog: { showModal() {} }
+    },
+    document: { querySelector: () => field },
+    normalizeEntry: e => ({ ...e }), simpleStatus: value => value,
+    renderDetailTasks() {}, renderDetailInfoSummary() {}, renderDetailBranches() {},
+    renderDetailEsItems() {}, createEsItem: () => ({}), renderTemplateOptions() {}, setDetailTab() {}
+  });
+  load(context, 'openCompanyDetail');
+  context.openCompanyDetail('a');
+  assert.equal(field.open, false);
+  entries[0].interviewNotes = '面接質問';
+  context.openCompanyDetail('a');
+  assert.equal(field.open, true);
+  assert.equal(context.els.detailInterviewNotesInput.value, '面接質問');
+});

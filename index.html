@@ -351,7 +351,12 @@
               <button type="button" class="secondary-button" data-layout="remote">クラウドの配置を使う</button>
               <button type="button" class="secondary-button" data-layout="retry">再試行</button>
             </div>
-            <div class="list-notice" id="listNotice" hidden></div>
+            <div class="list-notice" id="listNotice" hidden>
+              <button id="searchNamesOnly" type="button" aria-label="企業名のみ" aria-pressed="false" hidden>企業名のみ</button>
+              <div id="activeCompanyFilters"></div>
+              <button id="otherCompanyMatches" type="button" hidden></button>
+              <button id="clearListNotice" type="button">すべて解除</button>
+            </div>
             <button class="delete-button empty-trash-button" id="emptyTrashButton" type="button" hidden>ゴミ箱を空にする</button>
             <div class="company-list" id="companyList"></div>
             <details class="track-guide">
@@ -609,10 +614,10 @@
         </label>
 
 
-        <label id="entryInterviewField" hidden>
-          面接対策メモ
-          <textarea id="interviewNotesInput" name="interviewNotes" rows="4"></textarea>
-        </label>
+        <details class="interview-notes" id="entryInterviewField">
+          <summary>面接対策メモ</summary>
+          <textarea id="interviewNotesInput" name="interviewNotes" rows="4" aria-label="面接対策メモ" placeholder="想定質問や話す内容など"></textarea>
+        </details>
         <label>
           その他メモ
           <textarea id="memoInput" name="memo" rows="4" placeholder="企業研究、連絡履歴、気になることなど"></textarea>
@@ -689,10 +694,10 @@
 
             <section class="detail-section">
               <div id="detailTasks" class="organizer-tasks" hidden></div>
-              <label id="detailInterviewField" hidden>
-                面接対策メモ
-                <textarea id="detailInterviewNotesInput" name="detailInterviewNotes" rows="5"></textarea>
-              </label>
+              <details class="interview-notes" id="detailInterviewField">
+                <summary>面接対策メモ</summary>
+                <textarea id="detailInterviewNotesInput" name="detailInterviewNotes" rows="5" aria-label="面接対策メモ" placeholder="想定質問や話す内容など"></textarea>
+              </details>
               <label>
                 その他メモ
                 <textarea id="detailMemoInput" name="detailMemo" rows="5" placeholder="企業研究、連絡履歴、気になることなど"></textarea>
