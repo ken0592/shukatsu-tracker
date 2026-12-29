@@ -20,20 +20,21 @@ class Element {
 function setup({ rpc, loadScene, origin = "https://example.test" } = {}) {
   let now = 1000000, interval, joined = 0;
   class Clock extends Date { static now() { return now; } }
-  const keys = ["Action", "Revoke", "Stage", "Status", "Hint", "Time", "Label", "Room", "Qr", "Plain", "SceneName", "Close", "Faces", "Prev", "Next", "Species", "Index"];
+  const keys = ["Action", "Revoke", "Stage", "Status", "Hint", "Time", "Label", "Room", "Qr", "Plain", "SceneName", "Close", "Faces", "Rotate", "Side", "Tilt", "Unavailable", "Prev", "Next", "Species", "Index"];
   const nodes = Object.fromEntries(keys.map(k => [k, new Element()]));
   const dialog = new Element();
   const doc = new Element();
   doc.documentElement = { dataset: { season: "spring" } };
   doc.getElementById = key => key === "labInvite" ? dialog : nodes[key.slice(6)];
   const urls = [], calls = [], scenes = [];
+  let tiltCallback;
   const root = { document: doc, location: { origin, search: "?private=ignored", hash: "#ignored" },
     SHUKATSU_INVITE_QR: { matrix(url) { urls.push(url); return [[true, false], [false, true]]; } },
     setInterval(fn) { interval = fn; return 1; }, clearInterval() { interval = null; } };
   vm.runInNewContext(source, { window: root, URL, Date: Clock, btoa });
   const scene = { view: (top, matrix, welcome, finish) => {
-    scenes.push(["view", top, welcome, matrix]); finish();
-  }, turn: x => scenes.push(["turn", x]), step: x => scenes.push(["step", x]),
+    scenes.push(["view", top, welcome, matrix]); finish?.();
+  }, turn: x => scenes.push(["turn", x]), step: x => scenes.push(["step", x]), tilt: x => scenes.push(["tilt", x]),
     settle: () => scenes.push(["settle"]), destroy: () => scenes.push(["destroy"]) };
   const client = { rpc: async (name, args) => {
     calls.push([name, args]);
@@ -43,8 +44,8 @@ function setup({ rpc, loadScene, origin = "https://example.test" } = {}) {
     return { data: true };
   } };
   const api = root.SHUKATSU_LAB_INVITE.mount({ client, onJoined: () => joined++,
-    loadScene: loadScene || (async () => ({ createRoom: () => scene })) });
-  return { api, nodes, dialog, doc, urls, calls, scenes, root, joined: () => joined,
+    loadScene: loadScene || (async () => ({ createRoom: (_room, _face, onTilt) => { tiltCallback = onTilt; return scene; } })) });
+  return { api, nodes, dialog, doc, urls, calls, scenes, root, tiltFrame: value => tiltCallback?.(value), joined: () => joined,
     tick: async ms => { now += ms; interval?.(); await settle(); } };
 }
 test("invite URL uses only the same origin and fragment, with quiet zone", async () => {
@@ -62,7 +63,7 @@ test("invite URL uses only the same origin and fragment, with quiet zone", async
   await s.nodes.Plain.fire("click");
   assert.equal(s.nodes.Qr.hidden, false);
   assert.equal(s.nodes.Room.hidden, true);
-  assert.equal(s.nodes.Plain.textContent, "水槽のQRに切替");
+  assert.equal(s.nodes.Plain.textContent, "立体QRに切替");
   await s.nodes.Plain.fire("click");
   assert.equal(s.nodes.Qr.hidden, true);
   assert.equal(s.nodes.Room.hidden, false);
@@ -162,20 +163,22 @@ test("insecure origins and invalid tokens cannot generate QR URLs", () => {
 test("the readable QR still works if the diorama module is unavailable", async () => {
   const s = setup({ loadScene: async () => { throw new Error("offline"); } });
   s.api.setScope("admin"); s.api.open(); await settle();
-  assert.equal(s.nodes.Stage.hidden, true);
+  assert.equal(s.nodes.Stage.hidden, false);
+  assert.equal(s.nodes.Unavailable.hidden, false);
   await s.nodes.Action.fire("click");
   assert.equal(s.nodes.Stage.hidden, false);
   assert.equal(s.nodes.Qr.hidden, false);
   assert.equal(s.nodes.Plain.hidden, true);
   await s.nodes.Action.fire("click");
-  assert.equal(s.nodes.Stage.hidden, true);
+  assert.equal(s.nodes.Stage.hidden, false);
+  assert.equal(s.nodes.Unavailable.hidden, false);
 });
 
-test("swiping and keyboard navigation only rotate the tank, never issue an invitation", async () => {
+test("swiping and keyboard navigation only rotate the launch pad, never issue an invitation", async () => {
   const s = setup(); s.api.setScope("admin"); s.api.open(); await settle();
-  const { Stage, Faces, Prev, Next, Species } = s.nodes;
-  assert.equal(Faces.hidden, false);
-  assert.equal(Species.textContent, "ジンベエザメ");
+  const { Stage, Rotate, Side, Prev, Next, Species } = s.nodes;
+  assert.equal(Rotate.hidden, false);
+  assert.equal(Species.textContent, "正面");
   await Prev.fire("click");
   await Next.fire("click");
   await Stage.fire("keydown", {key:"ArrowRight", preventDefault() {}});
@@ -188,17 +191,18 @@ test("swiping and keyboard navigation only rotate the tank, never issue an invit
   assert.deepEqual(s.scenes.slice(-2), [["turn",-.32],["settle"]]);
   assert.equal(Stage.dataset.qr, "false");
   await Stage.fire("click", {detail:0});
-  assert.equal(Faces.hidden, true);
+  assert.equal(Rotate.hidden, true);
+  assert.equal(Side.hidden, false);
   assert.equal(s.calls.length,0);
 });
-test("the aquarium can be previewed without issuing an invitation", async () => {
+test("the launch pad can be previewed without issuing an invitation", async () => {
   const s = setup(); s.api.setScope("admin"); s.api.open(); await settle();
   await s.nodes.Stage.fire("click");
   assert.equal(s.calls.length, 0);
   assert.equal(s.nodes.Label.textContent, "プレビュー（招待未発行）");
   assert.equal(s.nodes.Qr.hidden, true); assert.equal(s.nodes.Plain.hidden, true);
   assert.ok(s.scenes.some(([n, top, , matrix]) => n === "view" && top && matrix === null));
-  assert.equal(s.nodes.Stage.attrs["aria-label"], "水槽を横から見る");
+  assert.equal(s.nodes.Stage.attrs["aria-label"], "発射台を横から見る");
   await s.nodes.Action.fire("click");
   assert.equal(s.calls.filter(([n]) => n === "lab_issue_invite").length, 1);
   assert.ok(s.scenes.some(([n, top, , matrix]) => n === "view" && top && matrix));
@@ -206,4 +210,44 @@ test("the aquarium can be previewed without issuing an invitation", async () => 
   assert.equal(s.nodes.Plain.hidden, true);
   await s.nodes.Stage.fire("click");
   assert.equal(s.nodes.Plain.hidden, false);
+});
+
+test("manual tilt keeps the side controls available until the overhead view", async () => {
+  const s = setup(); s.api.setScope("admin"); s.api.open(); await settle();
+  const { Tilt, Stage, Rotate, Side, Plain } = s.nodes;
+  assert.equal(Tilt.disabled, false);
+  s.tiltFrame(.42);
+  assert.equal(Tilt.value, "42"); assert.equal(Tilt.attrs["aria-valuetext"], "42%");
+  Tilt.value = "63"; await Tilt.fire("input");
+  assert.deepEqual(s.scenes.at(-1), ["tilt", .63]);
+  assert.equal(Stage.dataset.qr, "false"); assert.equal(Rotate.hidden, false);
+  Tilt.value = "100"; await Tilt.fire("input");
+  assert.deepEqual(s.scenes.at(-1), ["tilt", 1]);
+  assert.equal(Stage.dataset.qr, "true"); assert.equal(Side.hidden, false);
+  assert.equal(s.calls.length, 0); assert.equal(Plain.hidden, true);
+  await Side.fire("click");
+  assert.equal(Stage.dataset.qr, "false"); assert.equal(Side.hidden, true);
+  Tilt.value = "50"; await Tilt.fire("input");
+  await s.nodes.Action.fire("click");
+  assert.equal(Stage.dataset.qr, "true"); assert.equal(Plain.hidden, false);
+  await Plain.fire("click"); assert.equal(Tilt.disabled, true);
+  await Plain.fire("click"); assert.equal(Tilt.disabled, false);
+});
+
+test("hiding or expiring an invite clears the scene matrix, and tilting can restore it", async () => {
+  const s = setup(); s.api.setScope("admin"); s.api.open(); await settle();
+  await s.nodes.Action.fire("click");
+  const matrix = s.scenes.at(-1)[3];
+  assert.ok(matrix);
+  await s.nodes.Side.fire("click");
+  assert.deepEqual(s.scenes.at(-1), ["view",false,false,null]);
+  s.nodes.Tilt.value = "70"; await s.nodes.Tilt.fire("input");
+  assert.equal(s.scenes.at(-2)[3], matrix);
+  s.nodes.Tilt.value = "0"; await s.nodes.Tilt.fire("input");
+  assert.deepEqual(s.scenes.at(-2), ["view",false,false,null]);
+  s.nodes.Tilt.value = "70"; await s.nodes.Tilt.fire("input");
+  await s.tick(600001);
+  assert.ok(s.scenes.some(([name, top, , code]) => name === "view" && !top && code === null));
+  assert.equal(s.nodes.Qr.width, 1);
+  assert.match(s.nodes.Status.textContent, /期限/);
 });

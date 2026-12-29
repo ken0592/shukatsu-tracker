@@ -36,14 +36,24 @@
     const action = get("Action"), revoke = get("Revoke"), stage = get("Stage");
     const status = get("Status"), hint = get("Hint"), time = get("Time"), label = get("Label");
     const room = get("Room"), qr = get("Qr"), plainButton = get("Plain");
-    const faces = get("Faces"), prev = get("Prev"), next = get("Next");
-    const animals = ["ジンベエザメ", "アオウミガメ", "マンタ", "ミズクラゲ"];
+    const prev = get("Prev"), next = get("Next"), rotateControls = get("Rotate"), side = get("Side");
+    const tilt = get("Tilt"), unavailableMessage = get("Unavailable");
+    const faces = ["正面", "右側面", "背面", "左側面"];
     function showFace(i) {
       get("Index").textContent = "0" + (i+1) + " / 04";
-      get("Species").textContent = animals[i];
+      get("Species").textContent = faces[i];
+    }
+    function showTilt(value) {
+      if (!Number.isFinite(value)) return;
+      const n = Math.round(Math.max(0, Math.min(1, value)) * 100);
+      if (tilt.value === String(n) && tiltText === n) return;
+      tilt.value = String(n);
+      tiltText = n;
+      tilt.setAttribute("aria-valuetext", n === 0 ? "横" : n === 100 ? "真上" : n + "%");
     }
     let scope, active, busy, drag, scene, timer, checking, plain = false, unavailable = false;
     let serial = 0, viewSerial = 0, lastCheck = 0, mode = "ready", top = false, moved = false;
+    let tiltText = -1, sceneHasInvite = false;
     const stillOpen = n => scope && dialog.open && n === serial;
     function say(text, error = false) {
       status.dataset.error = String(error);
@@ -61,23 +71,28 @@
       else time.textContent = done ? "参加完了" : "発行後10分間有効";
       revoke.hidden = !active;
       action.disabled = revoke.disabled = Boolean(busy);
-      action.textContent = busy ? "処理中…" : active ? top ? unavailable ? "QRを隠す" : "水槽に戻る" : "QRを表示"
+      action.textContent = busy ? "処理中…" : active ? top ? "QRを隠す" : "QRを表示"
         : mode === "ready" ? "招待QRを発行" : "新しいQRを発行";
-      stage.disabled = Boolean(busy);
+      stage.disabled = Boolean(busy || (unavailable && !top));
       stage.dataset.qr = String(top);
-      faces.hidden = !scene || top;
+      rotateControls.hidden = !scene || top;
+      side.hidden = !top;
+      side.disabled = Boolean(busy);
+      side.textContent = unavailable ? "QRを隠す" : "横から見る";
+      tilt.disabled = Boolean(!scene || plain || busy || unavailable);
+      unavailableMessage.hidden = !(unavailable && !top);
       prev.disabled = next.disabled = Boolean(busy);
       dialog.dataset.scanning = String(Boolean(top && active));
-      stage.hidden = unavailable && !top;
-      stage.setAttribute("aria-label", top ? unavailable ? "白黒QRを隠す" : "水槽を横から見る" : active ? "真上から招待QRを見る" : "真上から水槽をプレビュー");
+      stage.hidden = false;
+      stage.setAttribute("aria-label", top ? unavailable ? "白黒QRを隠す" : "発射台を横から見る" : active ? "真上から招待QRを見る" : "真上から発射台をプレビュー");
       hint.textContent = top ? active ? (plain || unavailable ? "白い余白までカメラに収めてください" : "白い余白まで写してください。読めないときは「白黒QRに切替」") : "見本です。参加には招待QRを発行してください"
-        : unavailable ? active ? "「QRを表示」で白黒QRを表示します" : "水槽を表示できないため、発行後は白黒QRを表示します"
-        : done ? "小さなクラゲが仲間入りしました"
-        : "左右に回して4つの面を見る · タップで真上へ";
+        : unavailable ? active ? "「QRを表示」で白黒QRを表示します" : "発行後は白黒QRを表示します"
+        : done ? "ロケットが飛び立ち、新しい仲間が参加しました"
+        : "左右に回して発射台を見る · タップで真上へ";
       if (plainButton) {
         plainButton.hidden = !(top && active && scene);
         plainButton.disabled = Boolean(busy);
-        plainButton.textContent = plain ? "水槽のQRに切替" : "白黒QRに切替";
+        plainButton.textContent = plain ? "立体QRに切替" : "白黒QRに切替";
       }
     }
     function display(showQr, welcome = false) {
@@ -92,9 +107,10 @@
         // The scene stays visible at the overhead angle. A plain QR remains
         // available for cameras that have difficulty reading the miniature.
         qr.hidden = !(goal && unavailable && active);
-        room.hidden = Boolean(goal && unavailable && active);
+        room.hidden = unavailable;
       };
-      if (scene) scene.view(top, active?.matrix || null, welcome, finish);
+      sceneHasInvite = Boolean(top && active);
+      if (scene) scene.view(top, sceneHasInvite ? active.matrix : null, welcome, finish);
       else finish();
       render();
     }
@@ -128,7 +144,7 @@
       if (!active || !dialog.open || doc.hidden || busy) return;
       count();
       const due = Date.now() >= active.deadline;
-      if (due && top) display(false);
+      if (due && (top || sceneHasInvite)) display(false);
       if (checking || (!force && Date.now() - lastCheck < (due ? 1000 : 4000))) return;
       lastCheck = Date.now();
       const n = serial, invite = active;
@@ -209,7 +225,8 @@
       qr.width = qr.height = room.width = room.height = 1;
       qr.hidden = true;
       room.hidden = false;
-      busy = top = moved = plain = unavailable = false;
+      busy = top = moved = plain = unavailable = sceneHasInvite = false;
+      tiltText = -1;
       viewSerial++;
       if (plainButton) plainButton.hidden = true;
     }
@@ -237,7 +254,7 @@
       void Promise.resolve().then(loadScene).then(module => {
         if (!stillOpen(n)) return;
         showFace(0);
-        scene = module.createRoom(room, showFace);
+        scene = module.createRoom(room, showFace, showTilt);
         if (active || mode === "used") display(top, mode === "used");
         else render();
       }).catch(() => {
@@ -258,6 +275,26 @@
       display(!top);
     });
     plainButton?.addEventListener("click", togglePlain);
+    side.addEventListener("click", () => {
+      if (!busy && top) display(false, mode === "used");
+    });
+    tilt.addEventListener("input", () => {
+      if (!scene || plain || busy || unavailable) return;
+      const value = Number(tilt.value) / 100;
+      if (!Number.isFinite(value)) return;
+      viewSerial++;
+      top = value >= 1;
+      qr.hidden = true;
+      room.hidden = false;
+      const showInvite = Boolean(active && Date.now() < active.deadline && value > 0);
+      if (showInvite !== sceneHasInvite) {
+        sceneHasInvite = showInvite;
+        scene.view(showInvite, showInvite ? active.matrix : null, false);
+      }
+      scene.tilt(Math.max(0, Math.min(1, value)));
+      showTilt(value);
+      render();
+    });
     const rotate = direction => {
       if (!busy && scene && !top) scene.step(direction);
     };

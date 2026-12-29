@@ -203,22 +203,32 @@
     <dialog id="labInvite" aria-labelledby="inviteTitle">
       <header>
         <div>
-          <p id="inviteSceneName"><svg viewBox="0 0 28 20" aria-hidden="true"><path d="M2 8q3-4 6 0t6 0 6 0 6 0M2 14q3-4 6 0t6 0 6 0 6 0"/></svg>月夜の水族館</p>
+          <p id="inviteSceneName"><svg viewBox="0 0 28 20" aria-hidden="true"><path d="M11 16V8q3-5 6 0v8M11 12l-3 4h3m6-4 3 4h-3M5 18h18M14 3V1"/></svg>夜の発射台</p>
           <h2 id="inviteTitle">研究室に招待</h2>
         </div>
         <button class="invite-close" id="inviteClose" type="button" aria-label="招待画面を閉じる">×</button>
       </header>
       <div class="invite-studio">
-        <button class="invite-stage" id="inviteStage" type="button" aria-label="水槽を真上から見る" aria-describedby="inviteHint">
+        <button class="invite-stage" id="inviteStage" type="button" aria-label="発射台を真上から見る" aria-describedby="inviteHint">
           <canvas id="inviteRoom" aria-hidden="true"></canvas>
           <canvas id="inviteQr" hidden aria-hidden="true"></canvas>
+          <span id="inviteUnavailable" hidden>発射台の表示を利用できません</span>
         </button>
-        <div id="inviteFaces" role="group" aria-label="水槽の面" hidden>
-          <button id="invitePrev" type="button" aria-label="左に回す"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg></button>
-          <div class="invite-species" aria-live="polite" aria-atomic="true"><span id="inviteIndex">01 / 04</span><strong id="inviteSpecies">ジンベエザメ</strong></div>
-          <button id="inviteNext" type="button" aria-label="右に回す"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>
+        <div id="inviteFaces" role="group" aria-label="発射台を見る方向を切り替える">
+          <div id="inviteRotate">
+            <button id="invitePrev" type="button" aria-label="左に回す"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg></button>
+            <div class="invite-species" aria-live="polite" aria-atomic="true"><span id="inviteIndex">01 / 04</span><strong id="inviteSpecies">正面</strong></div>
+            <button id="inviteNext" type="button" aria-label="右に回す"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>
+          </div>
+          <button id="inviteSide" type="button" hidden>横から見る</button>
         </div>
-        <p id="inviteHint">左右に回して4つの面を見る · タップで真上へ</p>
+        <div class="invite-tilt">
+          <label for="inviteTilt">視点の高さ</label>
+          <span aria-hidden="true">横</span>
+          <input id="inviteTilt" type="range" min="0" max="100" step="1" value="0" aria-valuetext="横" />
+          <span aria-hidden="true">真上</span>
+        </div>
+        <p id="inviteHint">左右に回して発射台を見る · タップで真上へ</p>
       </div>
       <div class="invite-controls">
         <div class="invite-terms">
