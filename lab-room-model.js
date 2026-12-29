@@ -6,7 +6,8 @@
   const collator = new Intl.Collator("ja", { numeric: true, sensitivity: "base" });
   const clean = value => typeof value === "string" ? value.trim() : "";
   const length = value => Array.from(value).length;
-  const normalize = value => clean(value).normalize("NFKC").toLowerCase().replace(/\s+/gu, "");
+  const normalize = value => clean(value).normalize("NFKC").toLowerCase().replace(/\s+/gu, "")
+    .replace(/[ぁ-ゖ]/gu, kana => String.fromCharCode(kana.charCodeAt(0) + 0x60));
   function companyKey(value) {
     const raw = normalize(value);
     const key = raw.replace(/^(?:株式会社|有限会社|合同会社|\(株\)|\(有\)|\(同\))/u, "")
@@ -51,22 +52,62 @@
     }
     return { company, year, track, stage, note };
   }
-  function groupPosts(posts, { query = "", year = "", track = "" } = {}) {
+  const seniorNames = Object.freeze([
+    "シロクマ", "アオウサギ", "ミドリカメ", "キイロヒヨコ", "アカギツネ", "クロネコ",
+    "ムラサキフクロウ", "モモイロイルカ", "ハイイロオオカミ", "シロフクロウ",
+    "アカリス", "アオペンギン", "シロウサギ", "キツネ", "カワウソ", "パンダ"
+  ]);
+  const validSeniorCode = code => typeof code === "string" && /^[A-F0-9]{10}$/u.test(code);
+  function seniorLabel(code) {
+    if (!validSeniorCode(code)) return "";
+    return seniorNames[parseInt(code.slice(0, 4), 16) % seniorNames.length] + "先輩 #" + code.slice(-6);
+  }
+  function filters({ query = "", year = "", track = "", stage = "", mine = false } = {}) {
     const keyword = normalize(query), keyQuery = companyKey(query);
     const yearFilter = year == null || String(year).trim() === "" || String(year) === "all" ? null : Number(year);
     const trackFilter = track && track !== "all" ? track : "";
+    const stageFilter = stage && stage !== "all" ? stage : "";
+    const matchesCompany = company => !keyword || normalize(company).includes(keyword)
+      || Boolean(keyQuery && companyKey(company).includes(keyQuery));
+    const matchesFields = post => (yearFilter === null || post.year === yearFilter)
+      && (!trackFilter || post.track === trackFilter) && (!stageFilter || post.stage === stageFilter)
+      && (mine !== true || post.mine === true);
+    return { keyword, matchesCompany, matchesFields };
+  }
+  function groupPosts(posts, options = {}) {
+    const { matchesCompany, matchesFields } = filters(options);
     const groups = new Map();
     if (Array.isArray(posts)) for (const post of posts) {
-      if (!post || !clean(post.company) || (yearFilter !== null && post.year !== yearFilter)
-        || (trackFilter && post.track !== trackFilter)) continue;
+      if (!post || !clean(post.company) || !matchesFields(post) || !matchesCompany(post.company)) continue;
       const company = clean(post.company), key = companyKey(company);
-      if (keyword && !normalize(company).includes(keyword) && !(keyQuery && key.includes(keyQuery))) continue;
       if (!groups.has(key)) groups.set(key, { company, posts: [] });
       groups.get(key).posts.push(post);
     }
     return [...groups.values()].sort((a, b) => compare(a.company, b.company));
   }
-  const api = { tracks, stages, companies, buildPost, groupPosts, companyKey, hasContact };
+  function groupSeniors(posts, options = {}) {
+    const { keyword, matchesCompany, matchesFields } = filters(options);
+    if (keyword === "#") return [];
+    const groups = new Map();
+    if (Array.isArray(posts)) for (const post of posts) {
+      if (!post || !validSeniorCode(post.senior_code) || !clean(post.company)) continue;
+      const code = post.senior_code;
+      if (!groups.has(code)) groups.set(code, { code, label: seniorLabel(code), posts: [], matched: [] });
+      const group = groups.get(code);
+      group.posts.push(post);
+      const codeQuery = keyword.replace(/^#/u, "");
+      const seniorMatch = !keyword || normalize(group.label).includes(keyword)
+        || Boolean(codeQuery && code.toLowerCase().includes(codeQuery));
+      if (matchesFields(post) && (seniorMatch || matchesCompany(post.company))) group.matched.push(post);
+    }
+    function latest(group) {
+      return group.matched.reduce((year, post) => Number.isInteger(post.year) ? Math.max(year, post.year) : year, 0);
+    }
+    return [...groups.values()].filter(group => group.matched.length).sort((a, b) =>
+      latest(b) - latest(a) || b.matched.length - a.matched.length
+      || collator.compare(a.label, b.label) || a.code.localeCompare(b.code));
+  }
+  const api = { tracks, stages, companies, buildPost, groupPosts, groupSeniors, seniorLabel, companyKey, hasContact };
   global.SHUKATSU_LAB_MODEL = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })(typeof window !== "undefined" ? window : globalThis);

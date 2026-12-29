@@ -17,10 +17,63 @@
     if (previous && values.some(value => String(value) === previous)) select.value = previous;
   }
 
+  // The calendar only reveals a button. Supabase checks access on every room request.
+  function createEntrance(client, header, calendar) {
+    let owner = null;
+    let member = false;
+    let selectedDay = "";
+    let revealed = false;
+    let version = 0;
+    let checkedAt = 0;
+
+    function draw() {
+      header.hidden = !owner || !(member || revealed);
+      calendar.hidden = !owner || member || !revealed;
+    }
+    function setDay(day) {
+      if (day === selectedDay) return;
+      selectedDay = day;
+      revealed = Boolean(owner && !member && day === "2003-01-10");
+      draw();
+    }
+    function setMember(value, hide = false) {
+      version++;
+      member = value;
+      checkedAt = Date.now();
+      if (value || hide) revealed = false;
+      draw();
+    }
+    async function refresh(force = false) {
+      if (!owner || (!force && Date.now() - checkedAt < 15000)) return;
+      const current = ++version;
+      checkedAt = Date.now();
+      try {
+        const { data, error } = await client.rpc("lab_is_member");
+        if (current === version && !error && typeof data === "boolean") setMember(data);
+      } catch {
+        // A temporary network failure must not affect personal data or grant membership.
+      }
+    }
+    function setScope(userId) {
+      if (owner === userId) return;
+      owner = userId;
+      selectedDay = "";
+      setMember(false, true);
+      return refresh(true);
+    }
+    return { setDay, setMember, setScope, refresh };
+  }
+
   function mount({ client, entries }) {
     const dialog = document.getElementById("labRoom");
     const open = document.getElementById("openLabRoom");
-    if (!dialog || !open || !client || !model) return null;
+    const calendar = document.getElementById("calendarLabRoom");
+    if (!dialog || !open || !calendar || !client || !model) return null;
+    const entrance = createEntrance(client, open, calendar);
+    global.addEventListener("online", () => entrance.refresh(true));
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden && !dialog.open) entrance.refresh();
+    });
 
     const ui = Object.fromEntries([...dialog.querySelectorAll("[data-lab]")].map(el => [el.dataset.lab, el]));
     const names = dialog.querySelector("datalist");
@@ -31,6 +84,9 @@
     options(field("track"), model.tracks);
     options(field("stage"), model.stages);
     options(ui.track, model.tracks, "全ての選考");
+    options(ui.stage, model.stages, "全ての段階");
+    let bySenior = false;
+    const privacy = ui.privacy.textContent;
     let scope = null;
     let generation = 0;
     let busy = false;
@@ -51,6 +107,9 @@
       ui.browse.hidden = ui.compose.hidden = ui.reload.hidden = mode !== "browse";
       ui.post.hidden = mode !== "post";
       ui.preview.hidden = mode !== "preview";
+      ui.privacy.textContent = mode === "browse" && bySenior
+        ? "本人が掲載を選んだ体験だけを匿名名でまとめています。企業名で探すと、その先輩が受けた他の企業も読めます。"
+        : privacy;
       dialog.scrollTop = 0;
     }
 
@@ -62,13 +121,22 @@
     }
 
     function clearFilters() {
-      ui.query.value = ui.track.value = ui.year.value = "";
+      ui.query.value = ui.track.value = ui.year.value = ui.stage.value = "";
       ui.mine.checked = false;
+    }
+
+    function setSearchMode(senior) {
+      bySenior = senior;
+      ui.companies.setAttribute("aria-pressed", String(!senior));
+      ui.seniors.setAttribute("aria-pressed", String(senior));
+      ui.query.placeholder = senior ? "匿名名・企業名で探す" : "企業名で探す";
+      ui.query.setAttribute("aria-label", senior ? "先輩の匿名名・企業名で検索" : "研究室の企業名で検索");
     }
 
     function clearRoom() {
       clearDraft();
       clearFilters();
+      setSearchMode(false);
       ui.year.replaceChildren();
       posts = [];
       ui.list.replaceChildren();
@@ -92,59 +160,107 @@
     }
 
     function setScope(userId) {
-      open.hidden = !userId;
       if (scope === userId) return;
       scope = userId;
+      entrance.setScope(userId);
       if (dialog.open) dialog.close();
       reset();
     }
 
-    function displayPost(post) {
+    function browse(senior, query) {
+      if (query !== undefined) {
+        clearFilters();
+        ui.query.value = query;
+      }
+      notice();
+      setSearchMode(senior);
+      view("browse");
+      renderList();
+      if (query !== undefined) ui.query.focus();
+    }
+
+    function link(label, action) {
+      const node = element("button", label, "lab-link");
+      node.type = "button";
+      node.addEventListener("click", action);
+      return node;
+    }
+
+    function displayPost(post, senior = false) {
       const article = element("article", "", "lab-post");
+      const label = model.seniorLabel(post.senior_code);
+      if (senior) {
+        article.append(link(post.company, () => browse(false, post.company)));
+      } else if (label) {
+        article.append(link(label, () => browse(true, label)));
+      }
       const top = element("div", "", "lab-post-top");
       if (post.year) top.append(element("span", post.year + "年度"));
       top.append(element("span", post.track));
       if (post.stage !== "非公開") top.append(element("span", post.stage));
+      if (post.mine) top.append(element("span", "自分の投稿"));
+      article.append(top);
+      if (post.note) article.append(element("p", post.note));
       if (post.mine) {
-        top.append(element("span", "自分の投稿"));
-        const remove = element("button", "削除", "lab-link");
-        remove.type = "button";
-        remove.addEventListener("click", () => {
+        const actions = element("div", "", "lab-actions lab-own-actions");
+        const listing = link(label ? "先輩検索から外す" : "先輩検索に掲載", () => {
+          const question = label
+            ? "この体験を先輩検索から外しますか？ 企業検索には匿名で残ります。"
+            : "この体験を先輩検索に掲載しますか？\n掲載した体験は同じ匿名名でまとまり、企業の組み合わせからあなたがわかる場合があります。";
+          if (!busy && global.confirm(question)) run("lab_set_listing", { p_id: post.id, p_listed: !label });
+        });
+        const remove = link("削除", () => {
           if (!busy && global.confirm("「" + post.company + "」のこの投稿を削除しますか？\n削除すると元に戻せません。")) {
             run("lab_delete", { p_id: post.id });
           }
         });
-        top.append(remove);
+        actions.append(listing, remove);
+        article.append(actions);
       }
-      article.append(top);
-      if (post.note) article.append(element("p", post.note));
       return article;
     }
 
     function renderList(newPostId) {
-      const groups = model.groupPosts(ui.mine.checked ? posts.filter(post => post.mine) : posts, {
-        query: ui.query.value, year: ui.year.value, track: ui.track.value
-      });
-      const count = groups.reduce((sum, group) => sum + group.posts.length, 0);
-      ui.results.textContent = groups.length + "社・" + count + "件の体験";
+      const filters = {
+        query: ui.query.value, year: ui.year.value, track: ui.track.value, stage: ui.stage.value, mine: ui.mine.checked
+      };
+      const senior = bySenior;
+      ui.clear.hidden = !Object.values(filters).some(Boolean);
+      const groups = senior ? model.groupSeniors(posts, filters) : model.groupPosts(posts, filters);
+      const count = groups.reduce((sum, group) => sum + (group.matched || group.posts).length, 0);
+      ui.results.textContent = groups.length + (senior ? "人" : "社") + "・" + count + "件の体験";
       const fragment = document.createDocumentFragment();
       if (!groups.length) {
         const message = !posts.length ? "まだ投稿はありません。受けた企業と選考種別だけでも、後輩の参考になります。"
           : ui.mine.checked && !posts.some(post => post.mine) ? "自分の投稿はまだありません。"
-          : "条件に合う投稿がありません。企業名や絞り込みを変えてみてください。";
+          : senior && !posts.some(post => (!ui.mine.checked || post.mine) && post.senior_code)
+            ? "先輩検索に掲載された体験はまだありません。「企業から探す」で個別の体験を読めます。"
+          : "条件に合う投稿がありません。検索語や絞り込みを変えてみてください。";
         fragment.append(element("p", message, "lab-empty"));
       }
       for (const group of groups) {
         const details = element("details", "", "lab-company");
         const summary = element("summary");
-        const latest = group.posts.find(post => post.year)?.year;
-        const label = (latest ? latest + "年度" + (group.posts.some(post => post.year && post.year !== latest) ? " ほか" : "") + " · " : "") + group.posts.length + "件";
-        summary.append(element("strong", group.company), element("small", label));
+        const matches = group.matched || group.posts;
+        const latest = matches.find(post => post.year)?.year;
+        const title = element("div", "", "lab-title");
+        title.append(element("strong", senior ? group.label : group.company));
+        if (senior) {
+          const companies = model.companies(matches.map(post => ({ companyName: post.company })));
+          title.append(element("small", companies.slice(0, 3).join("・") + (companies.length > 3 ? " ほか" : "")));
+        }
+        const label = (latest ? latest + "年度" + (matches.some(p => p.year && p.year !== latest) ? " ほか" : "") + " · " : "") + matches.length + "件";
+        summary.append(title, element("small", label));
         details.append(summary);
-        // 長いメモはその企業を展開した時だけ描画する。
+        // 長いメモはグループを展開した時だけ描画する。
         const expand = () => {
           if (details.open && details.childElementCount === 1) {
-            for (const post of group.posts) details.append(displayPost(post));
+            for (const post of matches) details.append(displayPost(post, senior));
+            if (matches.length < group.posts.length) {
+              const included = new Set(matches);
+              details.append(element("h4", "この先輩のほかの体験", "lab-others"));
+              for (const post of group.posts) if (!included.has(post)) details.append(displayPost(post, true));
+            }
           }
         };
         details.addEventListener("toggle", expand);
@@ -157,12 +273,14 @@
 
     function showRoom(data, newPostId) {
       if (data?.member === false) {
+        entrance.setMember(false);
         clearRoom();
         view("join");
         ui.code.focus();
         return;
       }
       if (!data?.member || !Array.isArray(data.posts)) throw new Error();
+      entrance.setMember(true);
       posts = data.posts;
       ui.counts.textContent = "参加者 " + data.member_count + "人 · 投稿 " + posts.length + "件";
       options(ui.year, [...new Set(posts.map(post => post.year).filter(Boolean))].sort((a, b) => b - a), "全ての年度", "年度");
@@ -183,7 +301,11 @@
         let newPostId;
         if (!reading) {
           const { data, error } = await client.rpc(action, args);
-          if (!active()) return;
+          if (!active()) {
+            // A join/leave can finish after the dialog closes. Check only the current account.
+            if (action === "lab_join" || action === "lab_leave") entrance.refresh(true);
+            return;
+          }
           if (error) throw error;
           if (action === "lab_join") {
             if (data !== "joined") {
@@ -196,18 +318,25 @@
               ui.code.focus();
               return;
             }
-            success = "研究室に参加しました。";
+            entrance.setMember(true);
+            success = "研究室に参加しました。次回からは画面上部の「研究室」から入れます。";
           } else if (action === "lab_leave") {
+            entrance.setMember(false, true);
             clearRoom();
             view("join");
             notice("研究室を退出しました。個人の就活管理は引き続き使えます。");
             return;
-          } else if (action === "lab_post") {
+          } else if (action === "lab_post" || action === "lab_post_listed") {
             if (!data) throw new Error();
             newPostId = data;
             clearDraft();
             clearFilters();
+            setSearchMode(false);
             success = "選考体験を匿名で投稿しました。";
+          } else if (action === "lab_set_listing") {
+            newPostId = args.p_id;
+            success = !data ? "掲載設定を変更できませんでした。"
+              : args.p_listed ? "この体験を先輩検索に掲載しました。" : "先輩検索から外しました。企業検索には匿名で残ります。";
           } else if (action === "lab_delete") {
             success = data ? "投稿を削除しました。" : "この投稿はすでに削除されたか、削除できません。";
           }
@@ -238,12 +367,14 @@
       }
     }
 
-    open.addEventListener("click", () => {
+    function openRoom() {
       if (!scope || dialog.open) return;
       reset();
       dialog.showModal();
       run();
-    });
+    }
+    open.addEventListener("click", openRoom);
+    calendar.addEventListener("click", openRoom);
     function mayClose() {
       return (!preview && !field("company").value && !field("note").value)
         || global.confirm(busy ? "通信中です。閉じても送信は取り消されません。閉じますか？" : "入力した投稿内容を破棄しますか？");
@@ -277,12 +408,14 @@
       event.preventDefault();
       try {
         preview = model.buildPost(Object.fromEntries(new FormData(ui.post)));
+        preview.listed = ui.listed.checked;
       } catch (error) {
         notice(error.message, true);
         return;
       }
       notice();
-      ui.summary.replaceChildren(element("strong", preview.company), displayPost(preview));
+      const visibility = preview.listed ? "企業検索と先輩検索に掲載。同じ匿名名で他の掲載済みの体験とまとまります。" : "企業検索だけに掲載。他の投稿と結び付きません。";
+      ui.summary.replaceChildren(element("strong", preview.company), displayPost(preview), element("p", visibility));
       view("preview");
       ui.edit.focus();
     });
@@ -296,15 +429,18 @@
     ui.submit.addEventListener("click", () => {
       if (!preview || ui.preview.hidden) return;
       const { company, year, track, stage, note } = preview;
-      run("lab_post", { p_company: company, p_year: year, p_track: track, p_stage: stage, p_note: note });
+      run(preview.listed ? "lab_post_listed" : "lab_post", { p_company: company, p_year: year, p_track: track, p_stage: stage, p_note: note });
     });
+    ui.companies.addEventListener("click", () => browse(false, bySenior && ui.query.value.includes("#") ? "" : undefined));
+    ui.seniors.addEventListener("click", () => browse(true));
+    ui.clear.addEventListener("click", () => browse(bySenior, ""));
     ui.query.addEventListener("input", () => renderList());
-    for (const input of [ui.mine, ui.year, ui.track]) input.addEventListener("change", () => renderList());
+    for (const input of [ui.mine, ui.year, ui.track, ui.stage]) input.addEventListener("change", () => renderList());
     ui.leave.addEventListener("click", () => {
       if (global.confirm("研究室を退出しますか？ 再参加にはキーコードが必要です。\n投稿は残ります。消したい投稿は退出前に削除してください。")) run("lab_leave");
     });
-    return { setScope };
+    return { setScope, setDay: entrance.setDay };
   }
 
-  global.SHUKATSU_LAB_ROOM = { mount };
+  global.SHUKATSU_LAB_ROOM = { mount, createEntrance };
 })(window);

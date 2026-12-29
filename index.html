@@ -200,7 +200,7 @@
               <button class="primary-button small-button" type="button" data-lab="compose">＋ 匿名で投稿</button>
             </div>
           </div>
-          <p class="lab-privacy">ここに表示されるのは、研究室のメンバーが自分で投稿した内容だけです。</p>
+          <p class="lab-privacy" data-lab="privacy">ここに表示されるのは、研究室のメンバーが自分で投稿した内容だけです。</p>
           <form class="lab-compose" data-lab="post" autocomplete="off" hidden>
             <h3>選考体験を匿名で投稿</h3>
             <label>企業名<input name="company" list="labCompanyNames" placeholder="企業名を入力、または自分の一覧から選択" maxlength="80" required /></label>
@@ -211,6 +211,12 @@
               <label>進んだ段階<select name="stage"></select></label>
             </div>
             <label>体験メモ（任意）<textarea name="note" rows="4" maxlength="600" placeholder="選考の流れ、準備してよかったことなど（600文字以内）"></textarea></label>
+            <label class="lab-listing">
+              <input type="checkbox" data-lab="listed" />
+              <span>この体験を「先輩から探す」にも掲載する
+                <small>選んだ投稿だけが同じ匿名名でまとまります。受けた企業の組み合わせから、あなたがわかる場合があります。掲載は後から変更できます。</small>
+              </span>
+            </label>
             <p>他の参加者に投稿者名は表示されません。管理者は投稿者を確認できます。個人を特定できる内容や連絡先、選考の機密情報は書かないでください。</p>
             <div class="lab-actions">
               <button type="button" class="secondary-button" data-lab="cancel">キャンセル</button>
@@ -227,13 +233,19 @@
             </div>
           </section>
           <div data-lab="browse">
+            <div class="lab-switch" role="group" aria-label="体験の探し方">
+              <button type="button" data-lab="companies" aria-pressed="true">企業から探す</button>
+              <button type="button" data-lab="seniors" aria-pressed="false">先輩から探す</button>
+            </div>
             <div class="lab-filters">
               <input type="search" data-lab="query" placeholder="企業名で探す" aria-label="研究室の企業名で検索" />
               <select data-lab="year" aria-label="応募年度で絞り込む"></select>
               <select data-lab="track" aria-label="選考種別で絞り込む"></select>
+              <select data-lab="stage" aria-label="選考段階で絞り込む"></select>
             </div>
             <div class="lab-result-bar">
               <span data-lab="results" role="status"></span>
+              <button type="button" class="lab-link" data-lab="clear" hidden>条件をクリア</button>
               <label><input type="checkbox" data-lab="mine" /> 自分の投稿のみ</label>
             </div>
             <div class="lab-list" data-lab="list"></div>
@@ -471,7 +483,7 @@
             <div class="panel-heading">
               <div class="month-heading">
                 <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="16" rx="3"/><path d="M8 3v4m8-4v4M4 10h16M8 14h1m3 0h1m3 0h1m-9 3h1m3 0h1"/></svg>
-                <h2 id="calendarMonthLabel" aria-live="polite"></h2>
+                <h2><button class="calendar-month-toggle" id="calendarMonthToggle" type="button" aria-expanded="false" aria-controls="calendarMonthPicker" title="表示する年月を選ぶ"><span id="calendarMonthLabel" aria-live="polite"></span><span aria-hidden="true">⌄</span></button></h2>
               </div>
               <div class="calendar-controls" aria-label="カレンダー操作">
                 <button class="calendar-nav-button" id="prevCalendarButton" type="button" aria-label="前月">‹</button>
@@ -479,8 +491,28 @@
                 <button class="calendar-nav-button" id="nextCalendarButton" type="button" aria-label="翌月">›</button>
               </div>
             </div>
+            <form class="calendar-month-picker" id="calendarMonthPicker" hidden>
+              <label>西暦
+                <input id="calendarYearInput" type="text" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" required placeholder="2026" autocomplete="off" aria-describedby="calendarYearHint" />
+              </label>
+              <span id="calendarYearHint" class="visually-hidden">西暦を4桁で入力してください</span>
+              <label>月
+                <select id="calendarMonthInput" aria-label="表示する月">
+                  <option value="1">1月</option><option value="2">2月</option><option value="3">3月</option>
+                  <option value="4">4月</option><option value="5">5月</option><option value="6">6月</option>
+                  <option value="7">7月</option><option value="8">8月</option><option value="9">9月</option>
+                  <option value="10">10月</option><option value="11">11月</option><option value="12">12月</option>
+                </select>
+              </label>
+              <button class="calendar-today-button" type="submit">移動</button>
+              <button class="calendar-nav-button calendar-picker-close" id="calendarMonthPickerClose" type="button" aria-label="年月の選択を閉じる">×</button>
+            </form>
             <div class="calendar" id="calendarGrid" role="group" aria-label="カレンダー。矢印キーで日付を移動し、Enterキーで予定を表示"></div>
             <div class="calendar-legend"><span class="deadline">締切</span><span class="event">予定</span><a class="mobile-link" href="#companyPanel">企業一覧へ</a></div>
+            <button type="button" class="secondary-button" id="calendarLabRoom" aria-haspopup="dialog" hidden>
+              <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6M10 3v6L4 19a1.4 1.4 0 0 0 1.2 2h13.6a1.4 1.4 0 0 0 1.2-2L14 9V3M7.5 14h9"/></svg>
+              研究室の部屋を開く
+            </button>
             <div id="calendarDayList" aria-live="polite" hidden></div>
           </article>
 

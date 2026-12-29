@@ -63,3 +63,58 @@ test("企業でまとめ、会社名の表記揺れと年度・種別で絞り�
   assert.deepEqual(model.groupPosts(posts, { year: "1999" }), []);
   assert.deepEqual(model.groupPosts(null), []);
 });
+
+test("企業検索はかな・半角を揃え、段階と自分の投稿で絞り込む", () => {
+  const posts = [
+    { id: "1", company: "株式会社あおぞら", year: 2026, track: "本選考", stage: "非公開", mine: true },
+    { id: "2", company: "（株）ｱｵｿﾞﾗ", year: 2026, track: "本選考", stage: "面接", mine: false },
+    { id: "3", company: "アオゾラ", year: 2025, track: "本選考", stage: "非公開", mine: false }
+  ];
+  assert.equal(model.groupPosts(posts).length, 1);
+  assert.deepEqual(model.groupPosts(posts, { query: "あおぞら", stage: "非公開", mine: true })
+    .flatMap(group => group.posts.map(post => post.id)), ["1"]);
+  assert.deepEqual(model.groupPosts(posts, { mine: false, year: 2026 })[0].posts.map(post => post.id), ["1", "2"]);
+  assert.deepEqual(model.groupPosts(posts, { stage: "all", year: "all", track: "all" })[0].posts, posts);
+});
+
+test("匿名名は10桁の大文字HEXから決定的に作り、不正なコードを表示しない", () => {
+  const code = "A1B2C3D4E5";
+  const label = model.seniorLabel(code);
+  assert.match(label, /^.+先輩 #C3D4E5$/u);
+  assert.equal(model.seniorLabel(code), label);
+  for (const invalid of [null, "", "a1b2c3d4e5", "ABCDEFGHIJ", "A1B2C3D4E", "A1B2C3D4E50"]) {
+    assert.equal(model.seniorLabel(invalid), "");
+  }
+});
+
+test("先輩は一致した投稿と全投稿を分け、企業名・匿名名・コード・年度で探せる", () => {
+  const posts = [
+    { id: "a", senior_code: "0000A1B2C3", company: "株式会社あおぞら", year: 2026, track: "本選考", stage: "面接", mine: true },
+    { id: "b", senior_code: "0000A1B2C3", company: "Ｂ社", year: 2025, track: "夏インターン", stage: "非公開", mine: true },
+    { id: "c", senior_code: "0001D4E5F6", company: "あおぞら", year: 2027, track: "本選考", stage: "内定", mine: false },
+    { id: "d", senior_code: "invalid", company: "あおぞら", year: 2028, track: "本選考", stage: "面接" }
+  ];
+  const groups = model.groupSeniors(posts, { query: "あおぞら" });
+  assert.deepEqual(groups.map(group => group.code), ["0001D4E5F6", "0000A1B2C3"]);
+  assert.deepEqual(groups[1].posts.map(post => post.id), ["a", "b"]);
+  assert.deepEqual(groups[1].matched.map(post => post.id), ["a"]);
+  const name = model.seniorLabel("0000A1B2C3").split(" ")[0];
+  assert.deepEqual(model.groupSeniors(posts, { query: name, year: "2025", stage: "非公開" })
+    .flatMap(group => group.matched.map(post => post.id)), ["b"]);
+  assert.deepEqual(model.groupSeniors(posts, { query: "#d4e5f6" }).map(group => group.code), ["0001D4E5F6"]);
+  assert.deepEqual(model.groupSeniors(posts, { year: 2026, mine: true }).map(group => group.code), ["0000A1B2C3"]);
+  assert.deepEqual(model.groupSeniors(posts, { query: "#" }), []);
+  assert.deepEqual(model.groupSeniors(null), []);
+});
+
+test("先輩は一致した最新年度、投稿数、匿名名の順に並べる", () => {
+  const posts = [
+    { senior_code: "0000AAAAAA", company: "A", year: null },
+    { senior_code: "0001BBBBBB", company: "B", year: 2026 },
+    { senior_code: "0002CCCCCC", company: "C", year: 2026 },
+    { senior_code: "0002CCCCCC", company: "D", year: 2025 },
+    { senior_code: "0003DDDDDD", company: "E", year: 2027 }
+  ];
+  assert.deepEqual(model.groupSeniors(posts).map(group => group.code),
+    ["0003DDDDDD", "0002CCCCCC", "0001BBBBBB", "0000AAAAAA"]);
+});

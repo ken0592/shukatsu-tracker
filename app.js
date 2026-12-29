@@ -760,6 +760,7 @@ function bindEvents() {
   els.prevCalendarButton.addEventListener("click", () => moveCalendarMonth(-1));
   els.nextCalendarButton.addEventListener("click", () => moveCalendarMonth(1));
   els.todayCalendarButton.addEventListener("click", resetCalendarMonth);
+  bindCalendarMonthPicker();
   els.calendarGrid.addEventListener("keydown", handleCalendarKeydown);
   els.calendarGrid.addEventListener("click", event => {
     const button = event.target.closest("[data-calendar-day]");
@@ -6329,7 +6330,9 @@ function handleCalendarKeydown(event) {
   if (!Object.hasOwn(offsets, event.key)) return;
   event.preventDefault();
   target.setDate(target.getDate() + offsets[event.key]);
-  const next = toDateInputValue(target);
+  if (target.getFullYear() < 1 || target.getFullYear() > 9999) return;
+  const next = String(target.getFullYear()).padStart(4, "0") + "-"
+    + String(target.getMonth() + 1).padStart(2, "0") + "-" + String(target.getDate()).padStart(2, "0");
   if (state.calendarMonth !== target.getMonth()) {
     state.calendarMonth = target.getMonth();
     state.calendarYear = target.getFullYear();
@@ -6344,19 +6347,19 @@ function handleCalendarKeydown(event) {
 
 function renderCalendar(schedule = scheduleItems(state.entries)) {
   const { calendarYear: year, calendarMonth: month, todayKey } = state;
-  const firstDay = new Date(year, month, 1).getDay();
-  const daysInMonth = new Date(year, month + 1, 0).getDate();
+  const firstDay = calendarDate(year, month, 1).getDay();
+  const daysInMonth = calendarDate(year, month + 1, 0).getDate();
   const weekdays = ["日", "月", "火", "水", "木", "金", "土"];
   const byDate = new Map();
   for (const item of schedule) {
     if (!byDate.has(item.date)) byDate.set(item.date, []);
     byDate.get(item.date).push(item);
   }
-  els.calendarMonthLabel.textContent = `${year}年${month + 1}月`;
+  els.calendarMonthLabel.textContent = `${String(year).padStart(4, "0")}年${month + 1}月`;
   const cells = weekdays.map(day => `<div class="calendar-weekday">${day}</div>`);
   for (let blank = 0; blank < firstDay; blank++) cells.push('<div class="calendar-cell"></div>');
   for (let day = 1; day <= daysInMonth; day++) {
-    const dateKey = toDateInputValue(new Date(year, month, day));
+    const dateKey = String(year).padStart(4, "0") + "-" + String(month + 1).padStart(2, "0") + "-" + String(day).padStart(2, "0");
     const items = byDate.get(dateKey) || [];
     const deadlines = items.filter(item => item.kind === "deadline").length;
     const events = items.length - deadlines;
@@ -6375,6 +6378,7 @@ function renderCalendar(schedule = scheduleItems(state.entries)) {
 
 function renderCalendarDay(items, focusDate = state.selectedDay) {
   const date = state.selectedDay;
+  labRoom?.setDay(date);
   const buttons = els.calendarGrid.querySelectorAll("[data-calendar-day]");
   const focusKey = focusDate || (state.todayKey.slice(0, 7) === buttons[0].dataset.calendarDay.slice(0, 7)
     ? state.todayKey : buttons[0].dataset.calendarDay);
@@ -6393,8 +6397,56 @@ function renderCalendarDay(items, focusDate = state.selectedDay) {
     + (rows.length ? rows.map(item => scheduleItemMarkup(item, true)).join("") : '<p class="agenda-note">この日の締切・予定はありません。</p>');
 }
 
+// Date's multi-argument constructor treats years 0–99 as 1900–1999.
+function calendarDate(year, month, day) {
+  const date = new Date(2000, 0, 1);
+  date.setFullYear(year, month, day);
+  return date;
+}
+
+function bindCalendarMonthPicker() {
+  const toggle = document.querySelector("#calendarMonthToggle");
+  const form = document.querySelector("#calendarMonthPicker");
+  const year = document.querySelector("#calendarYearInput");
+  const month = document.querySelector("#calendarMonthInput");
+  const close = document.querySelector("#calendarMonthPickerClose");
+  if (!toggle || !form || !year || !month || !close) return;
+  function setOpen(open, returnFocus = false) {
+    form.hidden = !open;
+    toggle.setAttribute("aria-expanded", String(open));
+    if (open) {
+      year.value = String(state.calendarYear).padStart(4, "0");
+      year.setCustomValidity("");
+      month.value = String(state.calendarMonth + 1);
+      year.focus();
+      year.select();
+    } else if (returnFocus) toggle.focus();
+  }
+  toggle.addEventListener("click", () => setOpen(form.hidden));
+  close.addEventListener("click", () => setOpen(false, true));
+  form.addEventListener("keydown", event => {
+    if (event.key === "Escape") { event.preventDefault(); setOpen(false, true); }
+  });
+  year.addEventListener("input", () => year.setCustomValidity(""));
+  form.addEventListener("submit", event => {
+    event.preventDefault();
+    const raw = year.value.trim(), targetYear = Number(raw), targetMonth = Number(month.value);
+    if (!/^\d{4}$/u.test(raw) || targetYear < 1 || !Number.isInteger(targetMonth) || targetMonth < 1 || targetMonth > 12) {
+      year.setCustomValidity("西暦を0001〜9999の4桁で入力してください。");
+      year.reportValidity();
+      return;
+    }
+    state.calendarYear = targetYear;
+    state.calendarMonth = targetMonth - 1;
+    state.selectedDay = "";
+    renderCalendar();
+    setOpen(false, true);
+  });
+}
+
 function moveCalendarMonth(delta) {
-  const nextMonth = new Date(state.calendarYear, state.calendarMonth + delta, 1);
+  const nextMonth = calendarDate(state.calendarYear, state.calendarMonth + delta, 1);
+  if (nextMonth.getFullYear() < 1 || nextMonth.getFullYear() > 9999) return;
   state.calendarYear = nextMonth.getFullYear();
   state.calendarMonth = nextMonth.getMonth();
   state.selectedDay = "";
