@@ -67,6 +67,8 @@
 #labInvite .invite-buttons button { flex: 1; min-height: 42px; padding: 7px 3px; font-size: 13px; font-weight: 600; white-space: nowrap; }
 #labInvite #inviteAction { flex-basis: 100%; background: linear-gradient(120deg,#ffedbf,#ffd191); color: #201625; min-height: 48px; font-size: 15px; font-weight: 700; }
 #labInvite #inviteRevoke { color: #ffc2bd; }
+#labInvite[data-scanning="true"] #invitePlain { color: #101832; border-color: white; background: white; }
+#labInvite[data-scanning="true"] #inviteHint { color: white; font-weight: 600; }
 @media (max-width: 800px) and (orientation: portrait), (max-width: 650px) {
   #labInvite[open] { display: block; width: min(580px,calc(100vw - 16px)); border-radius: 21px; background-position: center; }
   #labInvite header { padding: 16px 18px 0; }

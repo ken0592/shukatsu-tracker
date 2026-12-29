@@ -97,6 +97,40 @@ function illuminations(ctx,p,lamps,lit,t) {
   ctx.restore();
 }
 
+// Street lamps and reflections cross tile edges under perspective. In the
+// stationary scan view, bound the brightness of the entire module, including
+// those edges. Only the locator patterns and quiet zone need opaque ink.
+export function lightForCamera(ctx, grid, step, cx, cy) {
+  const size=grid.length;
+  const x=i=>Math.round(cx+(i-size/2)*step);
+  const y=i=>Math.round(cy+(i-size/2)*step);
+  const last=size-1;
+  const fixed=(i,j)=>i===6 || j===6 ||
+    (i<=8 && j<=8) || (i>=size-8 && j<=8) || (i<=8 && j>=size-8) ||
+    (Math.abs(i-(last-6))<=2 && Math.abs(j-(last-6))<=2);
+  ctx.save();
+  ctx.fillStyle="#ffffff";
+  ctx.globalAlpha=1;
+  // A continuous white margin covers the star inlays on the plinth.
+  const left=x(-4.6), right=x(size+4.6), top=y(-4.6), bottom=y(size+4.6);
+  ctx.fillRect(left,top,right-left,y(0)-top);
+  ctx.fillRect(left,y(size),right-left,bottom-y(size));
+  ctx.fillRect(left,y(0),x(0)-left,y(size)-y(0));
+  ctx.fillRect(x(size),y(0),right-x(size),y(size)-y(0));
+  for(let j=0; j<size; j++) {
+    for(let i=0; i<size;) {
+      const dark=grid[j][i], solid=fixed(i,j);
+      let end=i+1;
+      while(end<size && grid[j][end]===dark && fixed(end,j)===solid) end++;
+      ctx.fillStyle=dark ? "#030713" : "#ffffff";
+      ctx.globalAlpha=solid ? 1 : .56;
+      ctx.fillRect(x(i),y(j),x(end)-x(i),y(j+1)-y(j));
+      i=end;
+    }
+  }
+  ctx.restore();
+}
+
 export function createRoom(canvas, currentSeason) {
   const ctx = canvas.getContext("2d");
   const still = document.createElement("canvas"), buffer = still.getContext("2d");
@@ -184,6 +218,7 @@ export function createRoom(canvas, currentSeason) {
       sky(buffer,w,h,theme,progress);
       renderer.draw(buffer,w,h,p);
       illuminations(buffer,p,lamps,lit,progress);
+      if(progress===1 && matrix!==preview) lightForCamera(buffer,matrix,p[0],p[3],p[7]);
       dirty=false;
     }
     ctx.clearRect(0,0,w,h);

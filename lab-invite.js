@@ -9,20 +9,23 @@
     if (!/^[0-9a-f]{32}$/.test(token)) throw Error("Invalid invitation");
     const url = new URL("/", location.origin);
     if (url.protocol !== "https:" && !["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)) throw Error("HTTPS required");
-    url.hash = "lab-invite=" + token;
+    // Carry all 16 bytes in the fragment. The production URL now fits in
+    // the stronger error correction level without making the tiles smaller.
+    const raw = token.match(/../g).map(pair => String.fromCharCode(parseInt(pair, 16))).join("");
+    url.hash = "lab=" + btoa(raw).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
     return url.href;
   }
 
-  // Optional high-contrast version of the same invitation, with a four-module quiet zone.
+  // The same invitation, with an extra module of margin for close framing.
   function paintQr(canvas, matrix) {
-    const step = 16, size = (matrix.length + 8) * step;
+    const step = 16, size = (matrix.length + 10) * step;
     canvas.width = canvas.height = size;
     const ctx = canvas.getContext("2d");
     ctx.fillStyle = "#fff";
     ctx.fillRect(0, 0, size, size);
-    ctx.fillStyle = "#080f20";
+    ctx.fillStyle = "#000";
     matrix.forEach((row, y) => row.forEach((ink, x) => {
-      if (ink) ctx.fillRect((x + 4) * step, (y + 4) * step, step, step);
+      if (ink) ctx.fillRect((x + 5) * step, (y + 5) * step, step, step);
     }));
   }
 
@@ -65,10 +68,11 @@
         : mode === "ready" ? "招待QRを発行" : "新しいQRを発行";
       stage.disabled = Boolean(busy);
       stage.dataset.qr = String(top);
+      dialog.dataset.scanning = String(Boolean(top && active));
       stage.hidden = unavailable && !top;
       stage.setAttribute("aria-label", top ? unavailable ? "白黒QRを隠す" : "時計塔の街を斜めから見る" : active ? "真上から招待QRを見る"
         : done ? "時計塔に明かりがともりました" : "真上から街をプレビュー");
-      hint.textContent = top ? active ? unavailable ? "白黒QRをスマホのカメラで読み取ってください" : "スマホのカメラで読み取ってください" : "招待未発行のプレビューです"
+      hint.textContent = top ? active ? (plain || unavailable ? "白い余白までカメラに収めてください" : "白い余白まで写してください。読めないときは「白黒QRに切替」") : "見本です。参加には招待QRを発行してください"
         : unavailable ? "白黒QRを表示しています" : done ? "時計塔に明かりがともりました"
         : "ドラッグで見回す · タップで真上へ";
       if (plainButton) {
@@ -164,12 +168,14 @@
         const { data, error } = await client.rpc("lab_issue_invite");
         if (!stillOpen(n)) return;
         if (error || !valid(data)) throw error || Error();
-        const matrix = root.SHUKATSU_INVITE_QR.matrix(inviteUrl(root.location, data.token));
-        paintQr(qr, matrix);
+        const encoder = root.SHUKATSU_INVITE_QR;
+        const url = inviteUrl(root.location, data.token);
+        const { matrix, plain: plainMatrix = matrix } = encoder.variants?.(url) || { matrix: encoder.matrix(url) };
+        paintQr(qr, plainMatrix);
         // Time from the start of the request is a conservative upper bound.
         // Always use the server's state to confirm redemption and revocation.
         const expiry = Date.parse(data.expires_at);
-        active = { id: data.id, matrix, deadline: expiry > start ? Math.min(expiry, start + lifetime) : start + lifetime };
+        active = { id: data.id, matrix, plainMatrix, deadline: expiry > start ? Math.min(expiry, start + lifetime) : start + lifetime };
         lastCheck = Date.now(); mode = "active";
         say(instructions());
         display(true);
@@ -225,7 +231,7 @@
       if (!active) mode = "ready";
       seasonTo(doc.documentElement.dataset.season);
       if (active) {
-        paintQr(qr, active.matrix);
+        paintQr(qr, active.plainMatrix);
         top = Date.now() < active.deadline;
         startTimer(); watch(true);
       }

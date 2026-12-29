@@ -33,7 +33,7 @@ function setup({ rpc, loadScene, origin = "https://example.test" } = {}) {
   const root = { document: doc, location: { origin, search: "?private=ignored", hash: "#ignored" },
     SHUKATSU_INVITE_QR: { matrix(url) { urls.push(url); return [[true, false], [false, true]]; } },
     setInterval(fn) { interval = fn; return 1; }, clearInterval() { interval = null; } };
-  vm.runInNewContext(source, { window: root, URL, Date: Clock });
+  vm.runInNewContext(source, { window: root, URL, Date: Clock, btoa });
   const scene = { season: s => scenes.push(["season", s]), view: (top, matrix, welcome, finish) => {
     scenes.push(["view", top, welcome, matrix]); finish();
   }, turn: x => scenes.push(["turn", x]), destroy: () => scenes.push(["destroy"]) };
@@ -52,11 +52,11 @@ function setup({ rpc, loadScene, origin = "https://example.test" } = {}) {
 test("invite URL uses only the same origin and fragment, with quiet zone", async () => {
   const s = setup(); s.api.setScope("admin"); s.api.open(); await settle();
   await s.nodes.Action.fire("click");
-  assert.equal(s.urls[0], `https://example.test/#lab-invite=${token}`);
+  assert.equal(s.urls[0], `https://example.test/#lab=${Buffer.from(token,"hex").toString("base64url")}`);
   assert.equal(new URL(s.urls[0]).search, "");
-  assert.equal(s.nodes.Qr.width, 160);
-  assert.deepEqual(s.nodes.Qr.rects[0], [0, 0, 160, 160]);
-  assert.deepEqual(s.nodes.Qr.rects[1], [64, 64, 16, 16]);
+  assert.equal(s.nodes.Qr.width, 192);
+  assert.deepEqual(s.nodes.Qr.rects[0], [0, 0, 192, 192]);
+  assert.deepEqual(s.nodes.Qr.rects[1], [80, 80, 16, 16]);
   for (const node of Object.values(s.nodes)) assert.ok(!String(node.textContent || "").includes(token));
   assert.equal(s.nodes.Qr.hidden, true);
   assert.equal(s.nodes.Room.hidden, false);
@@ -68,6 +68,25 @@ test("invite URL uses only the same origin and fragment, with quiet zone", async
   await s.nodes.Plain.fire("click");
   assert.equal(s.nodes.Qr.hidden, true);
   assert.equal(s.nodes.Room.hidden, false);
+});
+test("fallback keeps its own mask after reopening and does not issue or extend the invite", async () => {
+  const s = setup();
+  const city = [[true, false], [false, true]], plain = [[false, true], [true, false]];
+  s.root.SHUKATSU_INVITE_QR.variants = () => ({matrix:city, plain});
+  s.api.setScope("admin"); s.api.open(); await settle();
+  await s.nodes.Action.fire("click");
+  assert.equal(s.scenes.at(-1)[3], city);
+  assert.equal(s.dialog.dataset.scanning, "true");
+  const initial = s.nodes.Time.textContent;
+  await s.nodes.Plain.fire("click");
+  assert.deepEqual(s.nodes.Qr.rects[1], [96, 80, 16, 16]);
+  await s.tick(30000);
+  await s.nodes.Close.fire("click");
+  s.api.open(); await settle();
+  await s.nodes.Plain.fire("click");
+  assert.deepEqual(s.nodes.Qr.rects.at(-2), [96, 80, 16, 16]);
+  assert.notEqual(s.nodes.Time.textContent, initial);
+  assert.equal(s.calls.filter(([name]) => name === "lab_issue_invite").length, 1);
 });
 test("scene seasons, QR toggle, close and reopen retain the active invite", async () => {
   const s = setup(); s.api.setScope("admin"); s.api.open(); await settle();
@@ -139,7 +158,7 @@ test("insecure origins and invalid tokens cannot generate QR URLs", () => {
   const s = setup(); const url = s.root.SHUKATSU_LAB_INVITE.inviteUrl;
   assert.throws(() => url({ origin: "http://example.test" }, token));
   assert.throws(() => url({ origin: "https://example.test" }, "bad"));
-  assert.equal(url({ origin: "http://localhost:3000" }, token), `http://localhost:3000/#lab-invite=${token}`);
+  assert.equal(url({ origin: "http://localhost:3000" }, token), `http://localhost:3000/#lab=${Buffer.from(token,"hex").toString("base64url")}`);
 });
 
 test("the readable QR still works if the diorama module is unavailable", async () => {

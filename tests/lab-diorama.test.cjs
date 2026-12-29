@@ -24,7 +24,7 @@ function setup(reduced = false) {
     createElement() { return { ...canvas }; },
     addEventListener(event, fn) { this[event] = fn; },
     removeEventListener(event, fn) { assert.equal(fn, this[event]); delete this[event]; } };
-  const meshes = [], cameras = [];
+  const meshes = [], cameras = [], scanViews = [];
   const env = { document, window: { matchMedia: () => ({ matches: false }), devicePixelRatio: 3,
       SHUKATSU_INVITE_QR: { matrix } },
     townFocalLength: require("../lab-town.js").townFocalLength,
@@ -37,7 +37,12 @@ function setup(reduced = false) {
     ResizeObserver: class { observe() {} disconnect() {} }, performance: { now: () => now },
     setTimeout: fn => queue(timers, fn), clearTimeout: id => timers.delete(id),
     requestAnimationFrame: fn => queue(frames, fn), cancelAnimationFrame: id => frames.delete(id) };
-  vm.runInNewContext(source.replace(/^import .*;$/gm, "").replace("export function createRoom", "function createRoom"), env);
+  vm.runInNewContext(source.replace(/^import .*;$/gm, "").replace(/^export function /gm, "function "), env);
+  const lighting = env.lightForCamera;
+  env.lightForCamera = (context, code, ...args) => {
+    scanViews.push(code);
+    lighting(context, code, ...args);
+  };
   const room = env.createRoom(canvas, "winter");
   function tick(delta) {
     now += delta;
@@ -45,7 +50,7 @@ function setup(reduced = false) {
     frames.clear();
     for (const fn of batch) fn(now);
   }
-  return { room, tick, document, canvas, cameras, meshes, active: () => timers.size + frames.size, strokes: () => strokes };
+  return { room, tick, document, canvas, cameras, meshes, scanViews, active: () => timers.size + frames.size, strokes: () => strokes };
 }
 
 test("all four seasons render, moving the camera to a stationary QR, then lighting the clock tower", () => {
@@ -62,8 +67,10 @@ test("all four seasons render, moving the camera to a stationary QR, then lighti
   h.room.view(true, qr, false, () => finished++);
   h.tick(450);
   assert.equal(finished, 0);
+  assert.equal(h.scanViews.length, 0);
   h.tick(950);
   assert.equal(finished, 1);
+  assert.deepEqual(h.scanViews, [qr]);
   assert.equal(h.active(), 0);
   h.room.view(false, null, true, () => finished++);
   h.tick(390);
@@ -96,13 +103,44 @@ test("overhead preview and invitation share the exact projection, with no object
   assert.equal(overhead[0], overhead[6]);
   for (const k of [1,2,4,5]) assert.ok(Math.abs(overhead[k]) < 1e-8);
   assert.notDeepEqual(h.meshes[0].code, qr);
+  assert.equal(h.scanViews.length, 0);
   h.room.view(true, qr, false); h.tick(10);
   assert.equal(h.meshes.at(-1).code, qr);
+  assert.deepEqual(h.scanViews, [qr]);
   assert.deepEqual(h.cameras.at(-1), overhead);
   h.room.view(false, qr, false); h.tick(1500);
   assert.equal(h.meshes.length, 2);
   assert.deepEqual(h.cameras.at(-1), start);
+  assert.equal(h.scanViews.length, 1);
   h.room.destroy();
+});
+
+test("issued QR keeps four white modules around all edges and unbroken finders at fractional zoom", () => {
+  const { lightForCamera } = require("../lab-diorama.js");
+  const width = 585, height = 462, step = height / 53.2;
+  const pixels = new Float32Array(width * height);
+  const ctx = {
+    save() {}, restore() {},
+    fillRect(x, y, w, h) {
+      assert.ok([x, y, w, h].every(Number.isInteger));
+      const value = this.fillStyle === "#ffffff" ? this.globalAlpha : -this.globalAlpha;
+      for (let j=y; j<y+h; j++) pixels.fill(value, j*width+x, j*width+x+w);
+    }
+  };
+  lightForCamera(ctx, qr, step, width/2, height/2);
+  for (let y=0; y<height; y++) for (let x=0; x<width; x++) {
+    // A boundary through a pixel's exact center rounds to the next pixel.
+    const i = Math.floor((x+.49999-width/2)/step+20.5), j = Math.floor((y+.49999-height/2)/step+20.5);
+    if (i < -4 || i > 44 || j < -4 || j > 44) continue;
+    const value = pixels[y*width+x];
+    if (i < 0 || i >= 41 || j < 0 || j >= 41) assert.equal(value, 1);
+    else {
+      assert.equal(value < 0, qr[j][i]);
+      if ((i < 8 && (j < 8 || j >= 33)) || (i >= 33 && j < 8)) assert.equal(Math.abs(value), 1);
+      else assert.ok(Math.abs(value) > .5);
+    }
+  }
+  assert.ok(Math.abs(pixels[231*width+292]) < 1, "the clock remains visible beneath the ink");
 });
 
 test("motion off skips the flight and keeps no background drawing timer", () => {

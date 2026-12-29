@@ -18,9 +18,17 @@
     return null;
   }
   function captureFragment() {
-    const fragment = global.location && /^#lab-invite=([a-f0-9]{32})$/iu.exec(global.location.hash);
-    if (!fragment) return false;
-    save({ token: fragment[1], expires: Date.now() + lifetime });
+    const hash = global.location?.hash || "";
+    // Accept existing invitations too. A 16-byte unpadded base64url value
+    // has exactly two data bits in the final character.
+    const compact = /^#lab=([A-Za-z0-9_-]{21}[AQgw])$/.exec(hash);
+    let token = /^#lab-invite=([a-f0-9]{32})$/iu.exec(hash)?.[1];
+    if (compact) {
+      const raw = atob(compact[1].replaceAll("-", "+").replaceAll("_", "/") + "==");
+      token = Array.from(raw, c => c.charCodeAt(0).toString(16).padStart(2, "0")).join("");
+    }
+    if (!token) return false;
+    save({ token, expires: Date.now() + lifetime });
     try { global.history.replaceState(global.history.state, "", global.location.pathname + global.location.search); } catch { /* Browser may disallow history changes. */ }
     return true;
   }

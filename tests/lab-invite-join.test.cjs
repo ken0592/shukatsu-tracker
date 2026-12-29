@@ -25,7 +25,7 @@ function setup({ hash = "", store = new Map(), rpc = async () => ({ data: "joine
     setTimeout: () => 1, clearTimeout() {}
   };
   const document = { body: new Element("body"), createElement: t => new Element(t) };
-  vm.runInNewContext(source, { window, document });
+  vm.runInNewContext(source, { window, document, atob });
   let joined = 0;
   const api = window.SHUKATSU_LAB_JOIN.mount({ client: { rpc }, onJoined: () => joined++ });
   const [banner, dialog] = document.body.children;
@@ -50,9 +50,32 @@ test("invite fragment is removed early and survives initial login in the same ta
   assert.equal(second.joined(), 1); assert.equal(second.store.size, 0); assert.equal(second.dialog.open, false);
 });
 test("unrelated auth fragments and invalid invite fragments are untouched", () => {
-  for (const hash of ["#access_token=example", "#lab-invite=bad", "#other"]) {
+  for (const hash of ["#access_token=example", "#lab-invite=bad", "#other",
+    "#lab=123", "#lab=" + "B".repeat(22), "#lab=" + "A".repeat(23), "#lab=" + "A".repeat(22) + "&x"]) {
     const state = setup({ hash }); state.api.setScope("account");
     assert.equal(state.replaced.length, 0); assert.ok(!state.dialog.open);
+  }
+});
+test("compact QR links reproduce the full token for the existing acceptance RPC", async () => {
+  const { inviteUrl } = require("../lab-invite.js");
+  for (const tok of ["00".repeat(16), "ff".repeat(16), "fbfe010009aaf70fabfedccb940ac4c1", "ab".repeat(16)]) {
+    const url = new URL(inviteUrl({origin:"https://shukatsu-tracker-nine.vercel.app"}, tok));
+    assert.ok(url.href.length <= 74);
+    assert.equal(url.search, "");
+    assert.equal(url.hash, "#lab=" + Buffer.from(tok,"hex").toString("base64url"));
+    let accepted;
+    const s = setup({ hash: url.hash, rpc: async (name,args) => {
+      assert.equal(name,"lab_accept_invite");
+      accepted=args;
+      return {data:"joined"};
+    } });
+    assert.equal(s.replaced[0][2], "/");
+    s.api.setScope("example");
+    s.dialog.query("input")[0].value=code;
+    await s.dialog.query("form")[0].fire("submit");
+    assert.equal(accepted.p_token,tok);
+    assert.equal(accepted.p_code,code);
+    assert.equal(s.store.size,0);
   }
 });
 test("invalid code never sent and rejected code is cleared for retry", async () => {
