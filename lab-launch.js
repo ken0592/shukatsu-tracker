@@ -1,4 +1,7 @@
 import { buildPort } from "./lab-port.js";
+import { buildPolar } from "./lab-polar.js";
+import { buildMesa } from "./lab-mesa.js";
+import { buildLunar } from "./lab-lunar.js";
 import { buildGantry } from "./lab-gantry.js";
 
 // +Y points up, +Z faces the pier. The launch stand is fixed scenery.
@@ -11,21 +14,39 @@ const unit = .3, booster = 16.5*unit;
 const half = 20, border = 5;
 const amber = 0xffb446, ice = 0xb9efff;
 
-function geometry() {
+// The flight hardware and every QR address are common to all four sites.
+// Only the side paint, ambient light and surrounding buildings vary.
+const stations = {
+  harbor: { build:buildPort, trim:orange, mid:0xe55b1d, seam:0xb9411a, emblem:0xef382a },
+  polar:  { build:buildPolar, trim:0x09b894, mid:0x038493, seam:0x106778, emblem:0x019993 },
+  mesa:   { build:buildMesa, trim:0xc42821, mid:0xb82624, seam:0x851d24, emblem:0xd73018 },
+  lunar:  { build:buildLunar, trim:0xeeb64d, mid:0x254578, seam:0x1b2949, emblem:0x376bd0 }
+};
+
+function geometry(site) {
+  const paint=stations[site];
+  const cold=site==="polar", warm=site==="mesa", vacuum=site==="lunar";
+  let painting=false;
   const points = [], faces = [], lamps = [];
   function point(x, y, z) {
     points.push(x, y, z);
     return points.length - 3;
   }
   function quad(a, b, c, d, color, nx, ny, nz, unlit = false) {
+    if(painting && site!=="harbor") {
+      if(color===orange) color=paint.trim;
+      else if(color===0xe55b1d) color=paint.mid;
+      else if(color===0xb9411a || color===0xb7441c) color=paint.seam;
+      else if(color===0xef382a) color=paint.emblem;
+    }
     // A warm key from port, sky illumination and a cool rim from aft.
     const key = max(0, -.69 * nx + .56 * ny + .45 * nz);
     const rim = max(0, .84 * nx + .15 * ny - .52 * nz);
     const shine = 56 * max(0, -.59 * nx + .81 * nz) ** 24;
     const tone = (v, f, k, r) => unlit ? v : min(255, v * (f + key * k + rim * r) + shine);
-    const red = tone(color >> 16, .32, .96, .24);
-    const green = tone(color >> 8 & 255, .42, .76, .38);
-    const blue = tone(color & 255, .59, .54, .57);
+    const red = tone(color >> 16, warm ? .48 : vacuum ? .21 : .32, cold ? .71 : .96, warm ? .75 : .24);
+    const green = tone(color >> 8 & 255, cold ? .51 : vacuum ? .27 : .42, .76, cold ? .65 : .38);
+    const blue = tone(color & 255, warm ? .41 : vacuum ? .4 : .59, warm ? .39 : .54, .57);
     const material = (red | 0) | green << 8 | blue << 16 | 0xff000000;
     faces.push(a, b, c, d, material);
   }
@@ -156,7 +177,8 @@ function geometry() {
       i%4===0 ? 0xffb15d : 0x6394b7,true);
     if(i%4===0) light(x*r,-.92,z*r,0xffb663,.67);
   }
-  buildPort(tools);
+  paint.build(tools);
+  painting=true;
   const vehicle=points.length;
   const firstFace=faces.length;
   rocket({...tools,fairing});
@@ -388,8 +410,8 @@ export function renderPad(mesh,frame,view,grid) {
   }
 }
 
-export function buildPad() {
-  const mesh=geometry();
+export function buildPad(site="harbor") {
+  const mesh=geometry(site);
   return {
     mesh,
     frame(w,h,image) {
@@ -401,13 +423,17 @@ export function buildPad() {
 
 // Cache rasterized hardware between camera moves. Only beacon lights,
 // condensation and exhaust are animated when the camera is parked.
-export function drawLaunch(ctx,{w:width,h:height,time,progress,yaw,arrival,grid,animating,coast},cache) {
+export function drawLaunch(ctx,{w:width,h:height,time,progress,yaw,arrival,grid,animating,coast,site="harbor"},cache) {
   // Keep the CPU rasterizer responsive on dense displays. Restore native
   // backing resolution at rest, including the final scan-ready frame.
   const factor=animating ? min(1,760/max(width,height)) : 1;
   const w=Math.round(width*factor), h=Math.round(height*factor);
-  if(!cache.pad) {
-    cache.pad=buildPad();
+  if(!cache.pad || cache.site!==site) {
+    cache.site=site;
+    cache.pad=buildPad(site);
+    cache.frame=null;
+  }
+  if(!cache.canvas) {
     cache.canvas=document.createElement("canvas");
     cache.ctx=cache.canvas.getContext("2d");
   }
@@ -428,7 +454,7 @@ export function drawLaunch(ctx,{w:width,h:height,time,progress,yaw,arrival,grid,
   if(coast) {
     ctx.save();
     ctx.scale(width/w,height/h);
-    coast.paint(ctx,cache.view,time,pad.mesh.lamps);
+    coast.paint(ctx,cache.view,time,pad.mesh.lamps,pad.mesh);
     ctx.restore();
   }
   ctx.drawImage(canvas,0,0,width,height);
@@ -467,6 +493,7 @@ export function drawLaunch(ctx,{w:width,h:height,time,progress,yaw,arrival,grid,
   }
   // Chilled vapour drifts away from the fill port. On liftoff the
   // condensate spreads along the flame trench in both directions.
+  if(site==="lunar") { ctx.restore(); return; }
   for(let i=0; i<28; i++) {
     const f=(time*.23+i*.618)%1;
     const u=cx+scale*((burn ? (i%2 ? -1:1) : -1)*(2+f*(6+12*burn)));

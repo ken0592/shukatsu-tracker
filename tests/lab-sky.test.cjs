@@ -5,7 +5,7 @@ const fs = require("node:fs");
 const { camera } = require("../lab-launch.js");
 const source = fs.readFileSync(require.resolve("../lab-sky.js"), "utf8");
 
-function setup() {
+function setup(site) {
   const images = [], canvases = [], calls = [];
   let requests = 0;
   class Image {
@@ -54,7 +54,7 @@ function setup() {
   const target = canvas();
   target.width = 640; target.height = 400;
   const ctx = target.getContext("2d");
-  const sky = env.drawSky(strip.getContext("2d"), 640, 400, () => requests++);
+  const sky = env.drawSky(strip.getContext("2d"), 640, 400, () => requests++, site);
   return { sky, strip, ctx, images, canvases, calls, requests: () => requests };
 }
 
@@ -91,6 +91,24 @@ test("the horizon wraps exactly, disappears overhead and isn't rebuilt while orb
   assert.deepEqual(views(0, 1), []);
   assert.equal(h.canvases.length, surfaces);
   h.sky.destroy();
+});
+
+test("each new site loads just its two views, with no background images overhead", () => {
+  for (const site of ["polar", "mesa", "lunar"]) {
+    const h = setup(site);
+    assert.deepEqual(h.images.map(i => i.src), [
+      "./assets/lab-" + site + ".webp", "./assets/lab-" + site + "-back.webp"
+    ]);
+    h.images.forEach(i => i.fire("load"));
+    h.sky.paint(h.ctx, camera(360, 386, 0, 0), 0);
+    const surfaces = h.canvases.length;
+    h.sky.paint(h.ctx, camera(360, 386, Math.PI, .27), 1);
+    assert.equal(h.canvases.length, surfaces);
+    h.calls.length = 0;
+    h.sky.paint(h.ctx, camera(360, 386, 0, 1), 2);
+    assert.ok(!h.calls.some(c => c.key === "drawImage"));
+    h.sky.destroy();
+  }
 });
 
 test("the sky can be painted at every quarter turn and pitch", () => {

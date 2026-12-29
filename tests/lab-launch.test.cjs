@@ -35,6 +35,26 @@ test("the fixed vehicle carries all QR modules and five modules of quiet border 
   }
 });
 
+test("all sites have the same flight geometry and an identical overhead code", () => {
+  const w=316, h=346, expected=frame(w,h);
+  const flight=mesh.xyz.subarray(mesh.vehicle);
+  for (const site of ["polar","mesa","lunar"]) {
+    const other=buildPad(site), model=other.mesh;
+    assert.deepEqual(model.xyz.subarray(model.vehicle),flight);
+    const picture=other.frame(w,h,{data:new Uint8ClampedArray(w*h*4)});
+    for(let turn=0;turn<4;turn++) {
+      const view=camera(w,h,turn*Math.PI/2,1);
+      renderPad(model,picture,view,sample);
+      renderPad(mesh,expected,view,sample);
+      const half=Math.floor(25.5*unit*view.scale);
+      for(let y=h/2-half;y<h/2+half;y++) {
+        const a=y*w+w/2-half, b=a+2*half;
+        assert.deepEqual(picture.colors.subarray(a,b),expected.colors.subarray(a,b));
+      }
+    }
+  }
+});
+
 test("every code face belongs to the rocket and every module has a physical face", () => {
   const seen=new Set();
   assert.ok(mesh.firstFace>0 && mesh.firstFace%5===0 && mesh.vehicle>0);

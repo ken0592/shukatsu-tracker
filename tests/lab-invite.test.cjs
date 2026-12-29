@@ -20,19 +20,27 @@ class Element {
 function setup({ rpc, loadScene, origin = "https://example.test" } = {}) {
   let now = 1000000, interval, joined = 0;
   class Clock extends Date { static now() { return now; } }
-  const keys = ["Action", "Revoke", "Stage", "Status", "Hint", "Time", "Label", "Room", "Qr", "Plain", "SceneName", "Close", "Faces", "Rotate", "Side", "Tilt", "Unavailable", "Prev", "Next", "Species", "Index"];
+  const keys = ["Action", "Revoke", "Stage", "Status", "Hint", "Time", "Label", "Room", "Qr", "Plain", "SceneName", "Close", "Faces", "Rotate", "Side", "Tilt", "Unavailable", "Prev", "Next", "Places", "Location", "Species", "Index"];
   const nodes = Object.fromEntries(keys.map(k => [k, new Element()]));
+  nodes.Places.tabs = ["harbor","polar","mesa","lunar"].map(site => {
+    const button = new Element();
+    button.title = site;
+    button.dataset.site = site;
+    return button;
+  });
   const dialog = new Element();
   const doc = new Element();
   doc.documentElement = { dataset: { season: "spring" } };
   doc.getElementById = key => key === "labInvite" ? dialog : nodes[key.slice(6)];
   const urls = [], calls = [], scenes = [];
   let tiltCallback;
-  const root = { document: doc, location: { origin, search: "?private=ignored", hash: "#ignored" },
+  const settings = new Map();
+  const root = { document: doc,
+    localStorage: { getItem: k => settings.get(k), setItem: (k, v) => settings.set(k, v) }, location: { origin, search: "?private=ignored", hash: "#ignored" },
     SHUKATSU_INVITE_QR: { matrix(url) { urls.push(url); return [[true, false], [false, true]]; } },
     setInterval(fn) { interval = fn; return 1; }, clearInterval() { interval = null; } };
   vm.runInNewContext(source, { window: root, URL, Date: Clock, btoa });
-  const scene = { view: (top, matrix, welcome, finish) => {
+  const scene = { setSite: site => scenes.push(["site",site]), view: (top, matrix, welcome, finish) => {
     scenes.push(["view", top, welcome, matrix]); finish?.();
   }, turn: x => scenes.push(["turn", x]), step: x => scenes.push(["step", x]), tilt: x => scenes.push(["tilt", x]),
     settle: () => scenes.push(["settle"]), destroy: () => scenes.push(["destroy"]) };
@@ -45,7 +53,7 @@ function setup({ rpc, loadScene, origin = "https://example.test" } = {}) {
   } };
   const api = root.SHUKATSU_LAB_INVITE.mount({ client, onJoined: () => joined++,
     loadScene: loadScene || (async () => ({ createRoom: (_room, _face, onTilt) => { tiltCallback = onTilt; return scene; } })) });
-  return { api, nodes, dialog, doc, urls, calls, scenes, root, tiltFrame: value => tiltCallback?.(value), joined: () => joined,
+  return { api, settings, nodes, dialog, doc, urls, calls, scenes, root, tiltFrame: value => tiltCallback?.(value), joined: () => joined,
     tick: async ms => { now += ms; interval?.(); await settle(); } };
 }
 test("invite URL uses only the same origin and fragment, with quiet zone", async () => {
@@ -268,4 +276,32 @@ test("a partially visible invitation can be hidden without showing its code agai
   assert.equal(s.nodes.Action.textContent, "QRを表示");
   assert.equal(s.dialog.dataset.scanning, "false");
   assert.equal(s.calls.filter(([name]) => name === "lab_issue_invite").length, 1);
+});
+test("the site picker changes only the scenery and cannot interrupt a live scan", async () => {
+  const s = setup();
+  s.api.setScope("member"); s.api.open(); await settle();
+  const [port, polar, mesa, lunar] = s.nodes.Places.tabs;
+  assert.equal(port.attrs["aria-pressed"], "true");
+  await polar.fire("click");
+  assert.deepEqual(s.scenes.at(-1), ["site","polar"]);
+  await s.nodes.Stage.fire("click");
+  await mesa.fire("click");
+  assert.deepEqual(s.scenes.at(-2), ["site","mesa"]);
+  assert.equal(s.nodes.Stage.dataset.qr, "false");
+  assert.equal(s.calls.length, 0);
+  await s.nodes.Action.fire("click");
+  const code = s.scenes.at(-1)[3];
+  assert.ok(code);
+  assert.equal(lunar.disabled, true);
+  await lunar.fire("click");
+  assert.equal(s.dialog.dataset.site, "mesa");
+  await s.nodes.Side.fire("click");
+  await lunar.fire("click");
+  assert.equal(s.dialog.dataset.site, "lunar");
+  assert.equal(lunar.attrs["aria-pressed"], "true");
+  assert.equal(mesa.attrs["aria-pressed"], "false");
+  await s.nodes.Action.fire("click");
+  assert.equal(s.scenes.at(-1)[3], code);
+  assert.equal(s.calls.length, 1);
+  assert.deepEqual([...s.settings.values()], ["lunar"]);
 });

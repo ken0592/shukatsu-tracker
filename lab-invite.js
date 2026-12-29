@@ -28,6 +28,33 @@
     }));
   }
 
+  // Persist only a public scenery ID. The invitation itself stays in memory.
+  function sitePicker(get, dialog, onSelect) {
+    const buttons = [...(get("Places")?.querySelectorAll("button[data-site]") || [])];
+    const key = "shukatsu-launch-site";
+    function mark(button) {
+      dialog.dataset.site = button.dataset.site;
+      get("Location").textContent = button.title;
+      for (const item of buttons) item.setAttribute("aria-pressed", String(item === button));
+    }
+    let saved;
+    try { saved = root.localStorage.getItem(key); } catch {}
+    if (buttons.length) mark(buttons.find(b => b.dataset.site === saved) || buttons[0]);
+    for (const button of buttons) {
+      button.addEventListener("click", () => {
+        const id = button.dataset.site;
+        if (button.disabled || dialog.dataset.site === id) return;
+        onSelect(id);
+        mark(button);
+        try { root.localStorage.setItem(key, id); } catch {}
+      });
+    }
+    return {
+      get site() { return dialog.dataset.site || "harbor"; },
+      disable(value) { for (const b of buttons) b.disabled = value; }
+    };
+  }
+
   function mount({ client, onJoined, loadScene = () => import("./lab-diorama.js") }) {
     const doc = root.document;
     const dialog = doc.getElementById("labInvite");
@@ -54,6 +81,10 @@
     let scope, active, busy, drag, scene, timer, checking, plain = false, unavailable = false;
     let serial = 0, viewSerial = 0, lastCheck = 0, mode = "ready", top = false, moved = false;
     let tiltText = -1, sceneHasInvite = false;
+    const picker = sitePicker(get, dialog, site => {
+      scene.setSite(site);
+      if (top) display(false, mode === "used");
+    });
     const stillOpen = n => scope && dialog.open && n === serial;
     function say(text, error = false) {
       status.dataset.error = String(error);
@@ -66,6 +97,7 @@
     }
     function render() {
       const done = mode === "used";
+      picker.disable(Boolean(busy || !scene?.setSite || (active && top)));
       label.textContent = done ? "新しい仲間が参加しました" : active ? "1人だけ参加できます" : "プレビュー（招待未発行）";
       if (active) count();
       else time.textContent = done ? "参加完了" : "発行後10分間有効";
@@ -255,7 +287,7 @@
       void Promise.resolve().then(loadScene).then(module => {
         if (!stillOpen(n)) return;
         showFace(0);
-        scene = module.createRoom(room, showFace, showTilt);
+        scene = module.createRoom(room, showFace, showTilt, picker.site);
         if (active || mode === "used") display(top, mode === "used");
         else render();
       }).catch(() => {

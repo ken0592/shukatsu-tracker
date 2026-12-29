@@ -5,7 +5,7 @@ const clamp = v=>Math.max(0,Math.min(1,v));
 const smooth = t=>t*t*(3-2*t);
 const mix = (a,b,t)=>a+(b-a)*t;
 
-export function createRoom(canvas, onFace = () => {}, onTilt = () => {}) {
+export function createRoom(canvas, onFace = () => {}, onTilt = () => {}, initialSite = "harbor") {
   const ctx=canvas.getContext("2d");
   const background=document.createElement("canvas"), cache={};
   const preview=window.SHUKATSU_INVITE_QR.matrix("PREVIEW ONLY / NO INVITATION");
@@ -75,7 +75,7 @@ export function createRoom(canvas, onFace = () => {}, onTilt = () => {}) {
     const time=still ? 1.5 : now/1000;
     const arrival=welcome ? smooth(still ? 1 : clamp((now-welcomeStart)/2100)) : 0;
     const animating=Boolean(spin || transition || (arrival>0 && arrival<1));
-    drawLaunch(ctx,{w,h,time,progress:t,yaw:angle*quarter,arrival,animating,moving:Boolean(spin),grid:matrix,coast},cache);
+    drawLaunch(ctx,{w,h,time,progress:t,yaw:angle*quarter,arrival,animating,moving:Boolean(spin),grid:matrix,coast,site},cache);
     if(t!==lastTilt) { lastTilt=t; onTilt(t); }
     done?.();
     if(dead || document.hidden) return;
@@ -97,13 +97,24 @@ export function createRoom(canvas, onFace = () => {}, onTilt = () => {}) {
     if(document.hidden) stop();
     else request();
   }
-  const {clientWidth,clientHeight}=canvas.parentElement;
-  const coast=drawSky(background.getContext("2d"),clientWidth,clientHeight,request);
+  let site=initialSite;
+  function scenery() {
+    const {clientWidth,clientHeight}=canvas.parentElement;
+    return drawSky(background.getContext("2d"),clientWidth,clientHeight,request,site);
+  }
+  let coast=scenery();
   const resize=new ResizeObserver(()=>{ if(!dead) { measure(); request(); } });
   resize.observe(canvas.parentElement);
   document.addEventListener("visibilitychange",visibility);
   measure(); request();
   return {view,
+    setSite(next) {
+      if(dead || next===site || !["harbor","polar","mesa","lunar"].includes(next)) return;
+      coast?.destroy();
+      site=next;
+      coast=scenery();
+      request();
+    },
     tilt(value) {
       if (dead || !Number.isFinite(value)) return;
       transition=null;

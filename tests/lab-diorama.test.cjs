@@ -189,6 +189,33 @@ test("manual tilt scrubs continuously, keeps the grid, and reports only changes"
   h.room.destroy();
 });
 
+test("changing sites preserves the camera and QR, including with reduced motion", () => {
+  const h = setup(true);
+  h.room.view(true, qr, false);
+  h.room.tilt(.34);
+  h.room.step(1);
+  h.tick(16);
+  const start = h.scenes.at(-1);
+  assert.equal(start.site, "harbor");
+  for (const site of ["polar","lunar","mesa","harbor"]) {
+    const n = h.skies();
+    h.room.setSite(site);
+    h.room.setSite(site);
+    h.room.setSite("unknown");
+    h.tick(16);
+    const scene = h.scenes.at(-1);
+    assert.equal(scene.site, site);
+    assert.equal(scene.yaw, start.yaw);
+    assert.equal(scene.progress, .34);
+    assert.equal(scene.grid, qr);
+    assert.equal(h.skies(), n + 1);
+    assert.equal(h.active(), 0);
+  }
+  h.room.destroy();
+  h.room.setSite("lunar");
+  assert.equal(h.active(), 0);
+});
+
 test("motion off skips the flight and keeps no background drawing timer", () => {
   const h = setup(true);
   h.tick(16);
