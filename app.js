@@ -54,8 +54,7 @@ const entryMergeFields = [
   { key: "trackType", label: "選考の種類" },
   { key: "status", label: "ステータス" },
   { key: "deadline", label: "締切日" },
-  { key: "eventDate", label: "次の予定日" },
-  { key: "eventType", label: "予定の種類" },
+  { key: "schedule", label: "選考の予定", type: "schedule" },
   { key: "priority", label: "志望度" },
   { key: "mypageUrl", label: "企業マイページ" },
   { key: "esItems", label: "ESの質問・回答", type: "es" },
@@ -77,6 +76,8 @@ const hasCloudConfig = Boolean(appConfig.supabaseUrl && appConfig.supabaseAnonKe
 const supabaseClient = hasCloudConfig
   ? window.supabase.createClient(appConfig.supabaseUrl, appConfig.supabaseAnonKey)
   : null;
+
+let companyQuick = null;
 
 const state = {
   entries: [],
@@ -432,7 +433,10 @@ bindEvents();
 init();
 
 function bindEvents() {
+  document.querySelector("#operationUndoButton").addEventListener("click", () => void runOperationUndo());
+  document.querySelector("#operationUndoDismiss").addEventListener("click", clearOperationUndo);
   bindCompanyUsageControls();
+  bindCompanyQuick();
   document.addEventListener("click", handleMypageVisit);
   document.addEventListener("auxclick", handleMypageVisit);
   window.addEventListener("focus", refreshUsageOrder);
@@ -786,7 +790,11 @@ function bindEvents() {
   els.companySearchInput.addEventListener("input", () => {
     state.searchQuery = els.companySearchInput.value.trim();
     if (!state.searchQuery) state.searchNamesOnly = false;
-    renderCompanyList();
+    // IMEs can emit several input events between paints. Use only the latest query.
+    if (!state.searchFrame) state.searchFrame = requestAnimationFrame(() => {
+      state.searchFrame = 0;
+      renderCompanyList();
+    });
   });
   els.deadlineFilterInput.addEventListener("change", () => {
     state.deadlineFilter = els.deadlineFilterInput.value;
@@ -797,6 +805,7 @@ function bindEvents() {
     renderCompanyList();
   });
   els.trackTypeInput.addEventListener("change", updateTrackTypeHint);
+  bindEntrySchedule();
   els.clearFiltersButton.addEventListener("click", clearCompanyFilters);
   bindArchiveSelection();
   els.toggleArchive.addEventListener("click", () => {
@@ -996,6 +1005,9 @@ async function init() {
 }
 
 function clearUserScopedUiState(options = {}) {
+  state.companyCards = null;
+  state.renderedCards = null;
+  clearOperationUndo();
   endArchiveSelection();
   state.archiveView = false;
   state.archiveSaving = false;
@@ -1889,6 +1901,20 @@ function mergeImportedEntry(existingEntry, incomingEntry, options = {}) {
     incomingMissing: (value) => !value || !hasIncomingEventDate,
     existingMissing: (value) => !value || !hadExistingEventDate
   });
+  if (incomingEntry?.eventTime || incomingEntry?.additionalEvents?.length) {
+    const incoming = entryEvents(incomingEntry);
+    const known = entryEvents(merged);
+    for (const event of incoming) {
+      if (known.some(row => row.date === event.date && row.type === event.type && row.time === event.time)) continue;
+      if (event.date === merged.eventDate && event.type === merged.eventType && !merged.eventTime) {
+        merged.eventTime = event.time;
+      } else {
+        merged.additionalEvents.push(event);
+      }
+      known.push(event);
+      addedFields.push("additionalEvents");
+    }
+  }
 
   mergeImportedScalar(merged, incomingEntry, "status", addedFields, conflicts, conflictDetails, {
     incomingMissing: (value) => !value || value === "気になる",
@@ -2345,6 +2371,14 @@ async function handleEntrySubmit(event) {
   // A date-only edit must not flatten a legacy status such as 一次面接 into 選考中.
   const preserveStatus = baseEntry && !draftEntry && selectedStatus === els.entryForm.dataset?.initialStatus;
   const requestedLogoUrl = String(formData.get("logoUrl") || "").trim();
+  const eventDate = formData.get("eventDate") ?? sourceEntry?.eventDate ?? "";
+  const eventTime = formData.get("eventTime") ?? sourceEntry?.eventTime ?? "";
+  const additionalEvents = typeof formData.getAll === "function" ? readAdditionalEvents(formData) : sourceEntry?.additionalEvents || [];
+  if (eventTime && !eventDate) {
+    showToast("開始時刻に対応する予定日を入力してください。");
+    els.entryForm.elements.eventDate.focus();
+    return;
+  }
   const previousLogoUrl = String(sourceEntry?.logoUrl || "").trim();
   if (requestedLogoUrl && requestedLogoUrl !== previousLogoUrl && !normalizeExternalImageUrl(requestedLogoUrl)) {
     showToast("企業アイコンは、公開HTTPSの画像URL（クエリ・#・ログイン情報なし）を入力してください。");
@@ -2357,7 +2391,7 @@ async function handleEntrySubmit(event) {
     trackType: String(formData.get("trackType")),
     status: preserveStatus ? baseEntry.status : selectedStatus,
     deadline: String(formData.get("deadline")),
-    eventDate: formData.get("eventDate") ?? sourceEntry?.eventDate ?? "",
+    eventDate, eventTime, additionalEvents,
     eventType: formData.get("eventType") ?? sourceEntry?.eventType ?? "",
     priority: String(formData.get("priority")),
     mypageId: String(formData.get("mypageId")).trim(),
@@ -2418,7 +2452,7 @@ async function handleEntrySubmit(event) {
       if (existingEntry) {
         state.entries = state.entries.map((item) => (item.id === saved.id ? saved : item));
       } else {
-        state.entries.unshift(saved);
+        state.entries = [saved, ...state.entries];
       }
     } else {
       savedEntry = normalizeEntry({ ...entry, updatedAt: new Date().toISOString() });
@@ -2435,6 +2469,7 @@ async function handleEntrySubmit(event) {
       const postSaveReviewKey = importedCard ? buildAiImportPlan(importedCard).reviewKey : "";
       if (postSaveReviewKey) state.aiReviewedConflictKeys.add(postSaveReviewKey);
     }
+    globalThis.window?.SHUKATSU_ES_DRAFTS?.entry.stop({ saved: true });
     resetEntryForm();
     els.entryDialog.close();
     if (!existingEntry && state.archiveView) {
@@ -2736,6 +2771,7 @@ function openCompanyDetail(id) {
     return;
   }
 
+  recordCompanyQuick(id);
   const values = normalizeEntry(entry);
   state.detailEditingId = values.id;
   state.detailBaseEntry = values;
@@ -2756,6 +2792,10 @@ function openCompanyDetail(id) {
   renderDetailEsItems(values.esItems.length > 0 ? values.esItems : [createEsItem()]);
   renderTemplateOptions();
   setDetailTab(state.detailTab);
+  globalThis.window?.SHUKATSU_ES_DRAFTS?.detail.start({
+    owner: companyOrderOwner(), target: "detail:" + values.id, revision: values.updatedAt,
+    form: els.companyDetailForm, capture: captureDetailDraft, restore: restoreDetailDraft
+  });
 
   if (typeof els.companyDetailDialog.showModal === "function") {
     els.companyDetailDialog.showModal();
@@ -2771,8 +2811,12 @@ function closeCompanyDetail(options = {}) {
     showToast("保存が終わってから閉じてください。");
     return false;
   }
-  if (!allowDiscard && !afterSave && hasUnsavedSelectionDetails(state.detailEditingId)
-    && !window.confirm("保存していないES・メモがあります。変更を破棄して閉じますか？")) return false;
+  if (!allowDiscard && !afterSave && hasUnsavedSelectionDetails(state.detailEditingId)) {
+    const saved = globalThis.window?.SHUKATSU_ES_DRAFTS?.detail.flush();
+    if (!window.confirm(saved ? "ES・メモは下書きに保存しました。編集を閉じますか？"
+      : "現在の入力は下書きに保存できていません。変更を破棄して閉じますか？")) return false;
+  }
+  globalThis.window?.SHUKATSU_ES_DRAFTS?.detail.stop({ saved: afterSave });
   state.detailEditingId = null;
   state.detailBaseEntry = null;
   els.companyDetailForm.reset();
@@ -2839,15 +2883,23 @@ function renderDetailInfoSummary(entry) {
     ["種類", entry.trackType],
     ["志望度", entry.priority === "未定" ? "未設定" : entry.priority],
     ["締切", entry.deadline ? formatDate(entry.deadline) : "未設定"],
-    ["次の予定", entry.eventDate ? `${formatDate(entry.eventDate)}　${entry.eventType || "予定"}` : "未設定"]
+    ...(!entry.eventDate && !entry.additionalEvents?.length ? [["予定", "未設定"]] : [])
   ];
 
   els.detailInfoSummary.innerHTML = [
     ...items.map(([label, value]) => detailInfoItem(label, value)),
+    entry.eventDate || entry.additionalEvents?.length ? scheduleSummaryMarkup(entry) : "",
     detailMypageIdMarkup(entry),
     officialUrl ? detailInfoLink("企業公式サイト", officialUrl, "公式サイトを開く") : detailInfoItem("企業公式サイト", "未登録"),
     mypageUrl ? detailInfoLink("企業マイページ", mypageUrl, "マイページを開く", isTrashed(entry) ? "" : entry.id) : detailInfoItem("企業マイページ", "未登録")
   ].join("");
+}
+
+function scheduleSummaryMarkup(entry) {
+  const events = entryEvents(entry).sort((a,b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time));
+  return `<div class="detail-info-item event-summary"><span>予定（${events.length}件）</span>${events.map(event =>
+    `<strong>${escapeHtml(event.date.replaceAll("-", "/"))}　${escapeHtml(event.time || "時刻未定")}　${escapeHtml(event.type || "予定")}</strong>`
+  ).join("")}</div>`;
 }
 
 function detailInfoItem(label, value) {
@@ -3045,6 +3097,57 @@ function collectDetailEsItems() {
   return Array.from(els.detailEsList.querySelectorAll(".es-editor-card"))
     .map(collectEsItemFromCard)
     .filter((item) => item.question || item.variants.some((variant) => variant.label || variant.answer));
+}
+
+// Preserve text and empty variants while editing. The final save still uses
+// the normal validation and normalization path.
+function captureDetailDraft() {
+  const items = Array.from(els.detailEsList.querySelectorAll(".es-editor-card"), card => ({
+    id: card.dataset.esId,
+    question: card.querySelector("[data-es-question]")?.value || "",
+    activeVariantId: card.dataset.activeVariantId,
+    variants: Array.from(card.querySelectorAll("[data-es-variant-id]"), pane => ({
+      id: pane.dataset.esVariantId,
+      label: pane.querySelector("[data-es-variant-label]")?.value || "",
+      answer: pane.querySelector("[data-es-answer]")?.value || ""
+    }))
+  }));
+  return { items, memo: els.detailMemoInput.value, interviewNotes: els.detailInterviewNotesInput.value };
+}
+
+function restoreDetailDraft(data) {
+  if (!Array.isArray(data.items)) throw new Error("Invalid draft");
+  const items = data.items.slice(0, 200).map(item => ({
+    ...item,
+    variants: (Array.isArray(item.variants) ? item.variants : []).slice(0, 20).map(variant => ({
+      ...variant, label: variant.label || "下書き"
+    }))
+  }));
+  state.detailEsMode = "edit";
+  renderDetailEsItems(items.length ? items : [createEsItem()]);
+  Array.from(els.detailEsList.querySelectorAll(".es-editor-card")).forEach((card, index) => {
+    const item = data.items[index];
+    if (!item) return;
+    const question = card.querySelector("[data-es-question]");
+    if (question) question.value = item.question || "";
+    Array.from(card.querySelectorAll("[data-es-variant-id]")).forEach((pane, variantIndex) => {
+      const variant = item.variants?.[variantIndex];
+      if (!variant) return;
+      const label = pane.querySelector("[data-es-variant-label]");
+      const answer = pane.querySelector("[data-es-answer]");
+      if (label) label.value = variant.label || "";
+      if (answer) answer.value = variant.answer || "";
+    });
+    setEsCardExpanded(card, true);
+    updateEsCardSummary(card);
+  });
+  els.detailMemoInput.value = data.memo || "";
+  els.detailInterviewNotesInput.value = data.interviewNotes || "";
+  document.querySelector("#detailInterviewField").open = Boolean(data.interviewNotes);
+  renderDetailTasks();
+  updateDetailEsCharCounts();
+  if (data.items.some(item => item.question || item.variants?.some(variant => variant.label || variant.answer))) setDetailTab("es");
+  else setDetailTab("basic");
 }
 
 function collectEsItemFromCard(card) {
@@ -3441,9 +3544,58 @@ function companyOrderOwner() {
   return state.session?.user?.id ? `cloud:${state.session.user.id}` : "";
 }
 
+function bindCompanyQuick() {
+  const quick = window.SHUKATSU_QUICK;
+  if (!quick) return;
+  companyQuick = quick.mount({
+    root: document.querySelector("#companyQuick"),
+    storage: localStorage,
+    context: () => ({
+      owner: companyOrderOwner(),
+      blocked: state.loading || state.archiveView || state.filter === trashFilterValue || Boolean(state.archiveSelection),
+      get learning() { return window.SHUKATSU_USAGE.enabled(localStorage, companyOrderOwner()); },
+      usageKey: window.SHUKATSU_USAGE.storageKey(companyOrderOwner()),
+      entries: state.entries,
+      archived: state.archive.ids,
+      companyKey: entry => window.SHUKATSU_GROUPS.key(entry) || entry.id,
+      filters: state
+    }),
+    apply: applyCompanyQuickFilters,
+    open: openCompanyDetail,
+    notify: showToast
+  });
+}
+
+function applyCompanyQuickFilters(filters) {
+  if (state.archiveView || state.filter === trashFilterValue || state.archiveSelection) return;
+  const validOption = (select, value) => Array.from(select.options).some(option => option.value === value);
+  const filter = Array.from(els.filterButtons).some(button => button.dataset.filter === filters.filter)
+    && filters.filter !== trashFilterValue ? filters.filter : "all";
+  state.filter = filter;
+  for (const key of ["statusFilter", "deadlineFilter", "priorityFilter"]) {
+    const control = els[key + "Input"];
+    state[key] = validOption(control, filters[key]) ? filters[key] : "all";
+    control.value = state[key];
+  }
+  state.searchQuery = String(filters.searchQuery || "").slice(0, 200);
+  state.searchNamesOnly = Boolean(state.searchQuery && filters.searchNamesOnly);
+  els.companySearchInput.value = state.searchQuery;
+  renderCompanyList();
+}
+
+function recordCompanyQuick(id) {
+  const owner = companyOrderOwner();
+  if (!owner || owner !== state.companyOrderOwner || state.archiveView || state.filter === trashFilterValue || state.archiveSelection) return;
+  if (!window.SHUKATSU_USAGE.enabled(localStorage, owner)) return;
+  const entry = state.entries.find(item => item.id === id);
+  if (!entry || isTrashed(entry) || state.archive.ids.has(id)) return;
+  if (window.SHUKATSU_QUICK?.record(localStorage, owner, id)) companyQuick?.refresh();
+}
+
 function recordCompanyUsage(id, kind) {
   const owner = companyOrderOwner();
   if (!owner || owner !== state.companyOrderOwner || !state.entries.some(entry => entry.id === id && !isTrashed(entry))) return;
+  recordCompanyQuick(id);
   if (!window.SHUKATSU_USAGE.record(localStorage, owner, id, kind)) return;
   // Keep the next shortcut under the pointer while the user copies an ID and opens the link.
   if (state.companyViewSort === "frequent" || state.companyViewSort === "smart") state.companyUsagePending = true;
@@ -3505,6 +3657,7 @@ function bindCompanyUsageControls() {
       updateCompanyUsageControls();
       return showToast("学習の設定を保存できませんでした。");
     }
+    companyQuick?.refresh();
     if (state.companyUsageScores) renderCompanyList();
     showToast(enabled ? "よく使う企業の学習を再開しました。" : "学習と並び順への反映を停止しました。");
   });
@@ -4181,6 +4334,10 @@ function isValidBackupEntryRecord(value) {
   ];
   if (!textFields.every((field) => !Object.hasOwn(value, field) || typeof value[field] === "string")) return false;
   if (!isValidBackupSortOrder(value)) return false;
+  if (Object.hasOwn(value, "eventTime") && (typeof value.eventTime !== "string" || (value.eventTime && (!value.eventDate || !normalizeEventTime(value.eventTime))))) return false;
+  if (Object.hasOwn(value, "additionalEvents") && (!Array.isArray(value.additionalEvents)
+    || !value.additionalEvents.every(item => isPlainRecord(item) && normalizeStoredDate(item.date) === item.date && item.date
+      && typeof item.type === "string" && typeof item.time === "string" && (!item.time || normalizeEventTime(item.time))))) return false;
   if (Object.hasOwn(value, "esItems") && (
     !Array.isArray(value.esItems) ||
     value.esItems.length > 200 ||
@@ -4536,9 +4693,9 @@ function mergeEntryVersions(baseEntry, draftEntry, latestEntry) {
   const conflicts = [];
 
   entryMergeFields.forEach((field) => {
-    const baseValue = base[field.key];
-    const draftValue = draft[field.key];
-    const latestValue = latest[field.key];
+    const baseValue = entryFieldValue(base, field);
+    const draftValue = entryFieldValue(draft, field);
+    const latestValue = entryFieldValue(latest, field);
     const draftChanged = !entryFieldEquals(field, draftValue, baseValue);
     const latestChanged = !entryFieldEquals(field, latestValue, baseValue);
 
@@ -4547,7 +4704,7 @@ function mergeEntryVersions(baseEntry, draftEntry, latestEntry) {
       return;
     }
 
-    if (draftChanged) merged[field.key] = cloneEntryFieldValue(draftValue);
+    if (draftChanged) copyEntryField(merged, draft, field);
   });
 
   merged.esItems = normalizeEsItems(merged.esItems, merged.esContent);
@@ -4558,7 +4715,21 @@ function mergeEntryVersions(baseEntry, draftEntry, latestEntry) {
   return { entry: normalizeEntry(merged), conflicts };
 }
 
+// Treat each date, time and type as one edit when two devices save at once.
+function entryFieldValue(entry, field) {
+  if (field.type !== "schedule") return entry[field.key];
+  const { eventDate, eventTime, eventType, additionalEvents } = entry;
+  return { eventDate, eventTime, eventType, additionalEvents };
+}
+
+function copyEntryField(target, source, field) {
+  const value = cloneEntryFieldValue(entryFieldValue(source, field));
+  if (field.type === "schedule") Object.assign(target, value);
+  else target[field.key] = value;
+}
+
 function entryFieldEquals(field, left, right) {
+  if (field.type === "schedule") return JSON.stringify(left) === JSON.stringify(right);
   if (field.type === "es") {
     return JSON.stringify(normalizeEsItems(left)) === JSON.stringify(normalizeEsItems(right));
   }
@@ -4594,8 +4765,8 @@ function renderEntryConflictDialog() {
   els.saveConflictList.innerHTML = pending.conflicts.map((field, index) => `
     <article class="conflict-item">
       <h3>${escapeHtml(field.label)}</h3>
-      ${conflictChoiceMarkup(field, index, "draft", "この端末の編集", pending.draft[field.key], true)}
-      ${conflictChoiceMarkup(field, index, "latest", "クラウドの最新", pending.latest[field.key], false)}
+      ${conflictChoiceMarkup(field, index, "draft", "この端末の編集", entryFieldValue(pending.draft, field), true)}
+      ${conflictChoiceMarkup(field, index, "latest", "クラウドの最新", entryFieldValue(pending.latest, field), false)}
     </article>
   `).join("");
 }
@@ -4613,6 +4784,7 @@ function conflictChoiceMarkup(field, index, value, title, content, checked) {
 }
 
 function conflictValuePreview(field, value) {
+  if (field.type === "schedule") return entryEvents(value).map(row => [row.date, row.time, row.type].filter(Boolean).join(" ")).join(" ／ ") || "予定なし";
   if (field.type === "trash") return value ? "ゴミ箱に入っている" : "通常の一覧に表示";
   if (field.type === "es") {
     const items = normalizeEsItems(value);
@@ -4644,7 +4816,7 @@ async function handleConflictSubmit(event) {
   pending.conflicts.forEach((field, index) => {
     const control = els.saveConflictForm.elements.namedItem(`entry-conflict-${index}`);
     const source = control?.value === "latest" ? pending.latest : pending.draft;
-    resolved[field.key] = cloneEntryFieldValue(source[field.key]);
+    copyEntryField(resolved, source, field);
   });
   resolved.esItems = normalizeEsItems(resolved.esItems, resolved.esContent);
   resolved.esContent = esItemsToLegacyText(resolved.esItems);
@@ -4733,6 +4905,8 @@ function render() {
   const schedule = scheduleItems(state.entries);
   renderAgenda(schedule);
   renderMascotAgenda(schedule);
+  renderBulkIcons();
+  renderSummerMigration();
   renderCompanyList();
   renderTemplateList();
   renderTemplateOptions();
@@ -4955,6 +5129,7 @@ function endArchiveSelection() {
   }
   els.selectCompanies.hidden = !buttons.length;
   arrangeCompanies.start.hidden = state.archiveView || buttons.length < 2;
+  companyQuick?.sync();
   renderArchiveControls();
 }
 
@@ -5021,7 +5196,8 @@ async function confirmCompanyArchive() {
     if (!saved) return showToast("アーカイブを保存できませんでした。しばらくしてからもう一度お試しください。");
     if (keys) endArchiveSelection();
     const target = id ? groups[0].companyName : `${groups.length}社`;
-    showToast(target + (moving ? "をアーカイブに移しました。" : "を企業一覧に戻しました。"));
+    offerOperationUndo(target + (moving ? "をアーカイブに移しました。" : "を企業一覧に戻しました。"), scope,
+      () => undoArchiveOperation(ids, moving, scope));
     els.toggleArchive.focus({ preventScroll: true });
   } finally {
     if (isCurrentUserScope(scope)) {
@@ -5032,12 +5208,26 @@ async function confirmCompanyArchive() {
 }
 
 function updateCompanyFilterButtons(candidates) {
+  // Count each company just once per track without grouping the same rows for every button.
+  const model = window.SHUKATSU_GROUPS;
+  const totals = new Map([["all", new Set()]]);
+  let trash = 0;
+  for (const entry of candidates) {
+    if (isTrashed(entry)) { trash++; continue; }
+    if (state.archive.ids.has(entry.id) !== state.archiveView) continue;
+    const key = model.key(entry) || "id:" + entry.id;
+    totals.get("all").add(key);
+    if (!totals.has(entry.trackType)) totals.set(entry.trackType, new Set());
+    totals.get(entry.trackType).add(key);
+  }
   els.filterButtons.forEach(button => {
     const filter = button.dataset.filter;
     const selected = filter === state.filter;
     button.classList.toggle("active", selected);
     button.setAttribute("aria-pressed", String(selected));
-    button.querySelector("[data-filter-count]").textContent = countEntriesForListFilter(filter, candidates);
+    const count = filter === trashFilterValue ? trash : totals.get(filter)?.size || 0;
+    const badge = button.querySelector("[data-filter-count]");
+    if (badge.textContent !== String(count)) badge.textContent = count;
   });
 }
 
@@ -5095,6 +5285,7 @@ function clearCompanyFilter(key) {
 }
 
 function renderFilterSummary(isTrashView, count, candidates) {
+  companyQuick?.sync();
   els.selectCompanies.hidden = isTrashView || (!count && !state.archiveSelection);
   renderArchiveControls();
   const labels = [];
@@ -5222,17 +5413,19 @@ async function handleBulkIcons() {
 }
 
 function renderCompanyList() {
+  if (state.searchFrame) {
+    cancelAnimationFrame(state.searchFrame);
+    state.searchFrame = 0;
+  }
   hideCompanyIconTooltip();
   arrangeCompanies.end();
   if (state.companyOrderOwner !== companyOrderOwner()) loadCompanyOrder();
   state.companyUsagePending = false;
   state.companyUsageGroups = null;
   state.companyUsageScores = state.companyViewSort === "frequent" || state.companyViewSort === "smart" ? getCompanyUsageScores() : null;
-  renderBulkIcons();
-  renderSummerMigration();
   const isTrashView = state.filter === trashFilterValue;
   if (state.archiveSelection && (isTrashView || state.archiveSelection.view !== state.archiveView)) endArchiveSelection();
-  const trashEntries = trashedEntries();
+  const trashEntries = isTrashView ? trashedEntries() : [];
   updateCompanyViewClasses(isTrashView);
   const words = state.searchQuery ? companySearchWords(state.searchQuery) : [];
   // Evaluate large ES answers only once per selection, including for the counts.
@@ -5325,7 +5518,10 @@ function renderCompanyList() {
 
 function branchDatesMarkup(entry) {
   if (isFinished(entry)) return "";
-  const dates = scheduleItems([entry]).map(({ date, label, kind }) => {
+  const items = scheduleItems([entry]);
+  const next = items.filter(item => item.date >= state.todayKey || item.kind === "deadline");
+  const visible = next.length ? next.slice(0, 2) : items.slice(-1);
+  const dates = visible.map(({ date, time, label, kind }) => {
     const days = daysUntil(date);
     const relative = days === 0 ? "今日" : days === 1 ? "明日" : formatDate(date);
     const tone = days < 0 ? "past" : kind === "deadline" && days <= 3 ? "urgent" : "";
@@ -5333,8 +5529,9 @@ function branchDatesMarkup(entry) {
     const icon = kind === "deadline"
       ? '<path d="M5 21V4c5-4 9 4 15 0v10c-6 4-10-4-15 0"/>'
       : '<rect x="3.5" y="5" width="17" height="16" rx="3"/><path d="M8 3v4m8-4v4M4 10h16"/>';
-    return `<time class="${tone}" datetime="${date}"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true">${icon}</svg>${relative} ${escapeHtml(label)}${suffix}</time>`;
+    return `<time class="${tone}" datetime="${date}${time ? "T" + time : ""}"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true">${icon}</svg>${relative} ${time ? time + " " : ""}${escapeHtml(label)}${suffix}</time>`;
   });
+  if (next.length > visible.length) dates.push(`<span>ほか${next.length - visible.length}件</span>`);
   return dates.length ? `<span class="branch-dates">${dates.join("")}</span>` : "";
 }
 
@@ -5352,6 +5549,8 @@ function companyResultBadge(result) {
 
 function renderCompanyGroups(visibleEntries, groups = window.SHUKATSU_GROUPS.group(visibleEntries)) {
   const model = window.SHUKATSU_GROUPS;
+  // Records are replaced on edits. A search or a sort leaves their identities intact.
+  const cache = state.companyCards ??= new WeakMap();
   const byCompany = new Map(model.group(state.entries).map(group => [group.key, group.entries]));
   if (state.companyViewSort) {
     groups = rankCompanyGroups(groups);
@@ -5412,7 +5611,20 @@ function renderCompanyGroups(visibleEntries, groups = window.SHUKATSU_GROUPS.gro
   updateCompanyCards(els.companyList, groups.map(group => {
     const source = group.entries[0];
     const pinPending = !iconsOnly && state.mode === "cloud" && companyPins.isPending(model.key(source) || source.id);
-    return { id: source.id, html: renderCard(group), pinPending };
+    const related = byCompany.get(group.key);
+    const cached = cache.get(source);
+    const complete = related.length === group.entries.length;
+    const canReuse = complete && !state.pendingStatusChanges?.size && !state.pendingSelectionChanges?.size;
+    if (canReuse && cached && cached.pinned === group.pinned && cached.iconsOnly === iconsOnly
+      && cached.today === state.todayKey && cached.archive === state.archiveView
+      && cached.related.length === related.length && related.every((entry, i) => cached.related[i] === entry)) {
+      return { id: source.id, html: cached.html, pinPending, cached };
+    }
+    const html = renderCard(group);
+    if (!canReuse) return { id: source.id, html, pinPending };
+    const next = { related, pinned: group.pinned, iconsOnly, today: state.todayKey, archive: state.archiveView, html };
+    cache.set(source, next);
+    return { id: source.id, html, pinPending, cached: next };
   }));
   if (state.archiveSelection) renderArchiveSelection(groups);
 }
@@ -5449,6 +5661,10 @@ function updateCompanyCards(list, rows) {
       row.card = item.card;
       row.position = item.position;
       previous.delete(row.id);
+    } else if (!state.archiveSelection && row.cached?.node && !row.cached.node.parentNode
+      && rendered.get(row.cached.node)?.html === row.html && !row.cached.node.querySelector("[data-select-company]")) {
+      // Reuse cards temporarily removed by filtering, including their decoded icons.
+      row.card = row.cached.node;
     } else {
       fresh.push(row);
     }
@@ -5474,7 +5690,8 @@ function updateCompanyCards(list, rows) {
       next = card;
     }
   }
-  for (const { card, html, pinPending } of rows) {
+  for (const { card, html, pinPending, cached } of rows) {
+    if (cached) cached.node = state.archiveSelection ? null : card;
     const old = rendered.get(card);
     if (Boolean(old?.pinPending) !== pinPending) card.querySelector("[data-pin-company]").disabled = pinPending;
     if (!old || old.pinPending !== pinPending) rendered.set(card, { html, pinPending });
@@ -5737,7 +5954,11 @@ async function handleCompanyStatusChange(control) {
     }
     // Do not replace an edit or refresh that completed while this request was in flight.
     state.entries = state.entries.map((item) => item === entry ? saved : item);
-    showToast(`${entry.companyName}（${entry.trackType}）を「${status}」に変更しました。`);
+    if (state.entries.includes(saved)) {
+      recordCompanyQuick(id);
+      offerOperationUndo(`${entry.companyName}（${entry.trackType}）を「${status}」に変更しました。`, scope,
+        () => undoStatusOperation(entry, saved, scope));
+    }
   } catch {
     if (isCurrentUserScope(scope)) showToast("進捗を保存できませんでした。接続を確認して、もう一度お試しください。");
   } finally {
@@ -5963,21 +6184,28 @@ function refreshLocalDate(now = new Date()) {
   renderCompanyList();
 }
 
-// A selection can have a deadline and an appointment on the same day.
+function entryEvents(entry) {
+  const rows = entry.additionalEvents || [];
+  return entry.eventDate
+    ? [{ date: entry.eventDate, time: entry.eventTime || "", type: entry.eventType || "" }, ...rows]
+    : rows;
+}
+
+// A selection can have a deadline and several appointments on the same day.
 function scheduleItems(entries) {
   const items = [];
   for (const entry of entries) {
     if (isTrashed(entry) || state.archive?.ids.has(entry.id)) continue;
-    const esDeadline = entry.eventType === "ES締切";
-    const duplicate = esDeadline && entry.eventDate === entry.deadline;
-    if (entry.deadline && !duplicate) {
+    const events = entryEvents(entry);
+    if (entry.deadline && !events.some(row => row.type === "ES締切" && row.date === entry.deadline)) {
       items.push({ entry, date: entry.deadline, kind: "deadline", label: "締切" });
     }
-    if (entry.eventDate) {
-      items.push({ entry, date: entry.eventDate, kind: esDeadline ? "deadline" : "event", label: entry.eventType || "予定" });
+    for (const { date, time, type } of events) {
+      items.push({ entry, date, time, kind: type === "ES締切" ? "deadline" : "event", label: type || "予定" });
     }
   }
   return items.sort((a, b) => a.date.localeCompare(b.date)
+    || (a.time || "").localeCompare(b.time || "")
     || a.kind.localeCompare(b.kind)
     || priorityScore(a.entry.priority) - priorityScore(b.entry.priority)
     || compareCompanyNames(a.entry, b.entry));
@@ -5998,13 +6226,13 @@ function agendaGroups(items, today) {
   return groups;
 }
 
-function scheduleItemMarkup({ entry, date, label, kind }, inCalendar = false) {
+function scheduleItemMarkup({ entry, date, time, label, kind }, inCalendar = false) {
   const track = entry.trackType === "インターン" ? "未分類インターン" : entry.trackType;
   const meta = inCalendar && isFinished(entry) ? `${track} ・ ${simpleStatus(entry.status)}` : track;
   const dateText = date === state.todayKey ? "今日" : formatDate(date);
   return `<button class="schedule-item" type="button" data-detail-id="${escapeAttribute(entry.id)}">
     <span class="schedule-date ${kind}"><time datetime="${date}">${dateText}</time><span>${escapeHtml(label)}</span></span>
-    <span class="schedule-company"><strong>${escapeHtml(entry.companyName)}</strong><span>${escapeHtml(meta)}</span></span>
+    <span class="schedule-company"><strong>${time ? `<time class="schedule-clock" datetime="${date}T${time}">${time}</time>` : ""}${escapeHtml(entry.companyName)}</strong><span>${escapeHtml(meta)}</span></span>
     <span aria-hidden="true">›</span>
   </button>`;
 }
@@ -6173,11 +6401,90 @@ function openEntryDialog(entry = null, options = {}) {
   updateEntrySaveButton();
   updateSelectionDeleteControls();
 
+  if (!state.entryDraftKind) {
+    globalThis.window?.SHUKATSU_ES_DRAFTS?.entry.start({
+      owner: companyOrderOwner(), target: entry ? "entry:" + entry.id : "entry:new",
+      revision: entry?.updatedAt || "", form: els.entryForm,
+      capture: captureEntryDraft, restore: restoreEntryDraft
+    });
+  }
+
   if (typeof els.entryDialog.showModal === "function") {
     els.entryDialog.showModal();
   } else {
     els.entryDialog.setAttribute("open", "");
   }
+}
+
+function readAdditionalEvents(data) {
+  const types = data.getAll("additionalType"), times = data.getAll("additionalTime");
+  return data.getAll("additionalDate").map((date, i) => ({ date, time: times[i], type: types[i] }));
+}
+
+function addEventRow(value = {}) {
+  const row = document.querySelector("#entrySchedule .event-row").cloneNode(true);
+  for (const [key, control] of [["date", "Date"], ["time", "Time"], ["type", "Type"]]) {
+    const input = row.querySelector(`[name="event${control}"]`);
+    input.removeAttribute("id");
+    input.name = "additional" + control;
+    input.value = typeof value[key] === "string" ? value[key] : "";
+    input.required = key === "date";
+  }
+  const remove = row.querySelector("button");
+  remove.title = "この予定を削除";
+  remove.setAttribute("aria-label", "この予定を削除");
+  document.querySelector("#additionalEvents").append(row);
+  return row;
+}
+
+function fillAdditionalEvents(rows) {
+  document.querySelector("#additionalEvents").replaceChildren();
+  if (Array.isArray(rows)) rows.forEach(row => addEventRow(row || {}));
+}
+
+function bindEntrySchedule() {
+  const schedule = document.querySelector("#entrySchedule");
+  const add = document.querySelector("#addEventRow");
+  add.addEventListener("click", () => {
+    addEventRow().querySelector("input").focus();
+  });
+  schedule.addEventListener("click", event => {
+    const button = event.target.closest(".event-remove");
+    if (!button) return;
+    const row = button.closest(".event-row");
+    if (row.parentElement === schedule) {
+      for (const field of row.querySelectorAll("input,select")) field.value = "";
+    } else {
+      row.remove();
+      add.focus({ preventScroll: true });
+    }
+    schedule.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+
+function captureEntryDraft() {
+  const fields = ["esContent", "interviewNotes", "memo"];
+  if (!state.editingId) fields.push("companyName", "trackType", "status", "deadline", "eventDate", "eventTime", "eventType", "priority");
+  const values = Object.fromEntries(fields.map(name => {
+    const field = els.entryForm.elements.namedItem(name);
+    return [name, field && !field.readOnly ? field.value : null];
+  }));
+  if (!state.editingId) values.additionalEvents = readAdditionalEvents(new FormData(els.entryForm));
+  return values;
+}
+
+function restoreEntryDraft(data) {
+  const allowed = ["esContent", "interviewNotes", "memo"];
+  if (!state.editingId) {
+    allowed.push("companyName", "trackType", "status", "deadline", "eventDate", "eventTime", "eventType", "priority");
+    fillAdditionalEvents(data.additionalEvents);
+  }
+  for (const name of allowed) {
+    const field = els.entryForm.elements.namedItem(name);
+    if (field && !field.readOnly && typeof data[name] === "string") field.value = data[name];
+  }
+  document.querySelector("#entryInterviewField").open = Boolean(data.interviewNotes);
+  updateTrackTypeHint();
 }
 
 function fillEntryForm(entry) {
@@ -6193,6 +6500,8 @@ function fillEntryForm(entry) {
   els.entryForm.dataset.initialStatus = simpleStatus(values.status);
   setFormValue("deadline", entry ? values.deadline : "");
   setFormValue("eventDate", values.eventDate);
+  setFormValue("eventTime", values.eventTime || "");
+  fillAdditionalEvents(values.additionalEvents);
   setFormValue("eventType", values.eventType);
   els.entryForm.querySelector(".entry-icons").open = Boolean(values.officialUrl || values.logoUrl);
   setFormValue("priority", values.priority === "未定" ? "" : values.priority);
@@ -6214,6 +6523,7 @@ function setFormValue(name, value) {
 }
 
 function resetEntryForm() {
+  globalThis.window?.SHUKATSU_ES_DRAFTS?.entry.stop();
   state.entryFormSnapshot = null;
   state.iconPicker?.reset();
   state.editingId = null;
@@ -6243,7 +6553,14 @@ function hasUnsavedEntryForm() {
 
 function closeEntryFormDialog() {
   if (state.entrySavePending) return;
-  if (hasUnsavedEntryForm() && !window.confirm("保存していない入力があります。変更を破棄して閉じますか？")) return;
+  if (hasUnsavedEntryForm()) {
+    const saved = globalThis.window?.SHUKATSU_ES_DRAFTS?.entry.flush();
+    const notice = state.editingId
+      ? "下書きに残るのはES・メモだけです。日程やID・URLなどの変更を破棄して閉じますか？"
+      : "ID・URLなど、下書き対象外の変更を破棄して閉じますか？";
+    if (!window.confirm(saved ? notice
+      : "現在の入力は下書きに保存されていません。変更を破棄して閉じますか？")) return;
+  }
   const returnToImport = ["ai", "ai-merge", "ai-conflict"].includes(state.entryDraftKind) && state.aiCards.length;
   resetEntryForm();
   if (els.entryDialog.open) els.entryDialog.close();
@@ -6422,6 +6739,8 @@ function toDbEntry(entry, options = {}) {
     status: values.status,
     deadline: values.deadline || null,
     event_date: values.eventDate || null,
+    event_time: values.eventTime || null,
+    additional_events: values.additionalEvents,
     event_type: values.eventType,
     priority: values.priority,
     mypage_url: values.mypageUrl,
@@ -6455,6 +6774,8 @@ function fromDbEntry(row) {
     status: row.status,
     deadline: row.deadline || "",
     eventDate: row.event_date || "",
+    eventTime: row.event_time || "",
+    additionalEvents: row.additional_events || [],
     eventType: row.event_type,
     priority: row.priority,
     mypageUrl: row.mypage_url || "",
@@ -6516,6 +6837,11 @@ function normalizeStoredTimestamp(value, fallback = "") {
   return text && Number.isFinite(Date.parse(text)) ? text : fallback;
 }
 
+function normalizeEventTime(value) {
+  if (typeof value !== "string" || !/^(?:[01]\d|2[0-3]):[0-5]\d(?::00)?$/u.test(value)) return "";
+  return value.slice(0, 5);
+}
+
 function normalizeEntry(entry = {}) {
   const source = isPlainRecord(entry) ? entry : {};
   const now = new Date().toISOString();
@@ -6525,6 +6851,13 @@ function normalizeEntry(entry = {}) {
   const priority = normalizeStoredText(source.priority, 10, { singleLine: true });
   const eventType = normalizeStoredText(source.eventType, 40, { singleLine: true });
   const allowedEventTypes = new Set(["", "ES締切", "Webテスト", "面接", "説明会", "面談", "インターン", "その他"]);
+  const additionalEvents = [];
+  if (Array.isArray(source.additionalEvents)) for (const row of source.additionalEvents) {
+    const date = normalizeStoredDate(row?.date);
+    if (date) additionalEvents.push({ date, time: normalizeEventTime(row.time), type: allowedEventTypes.has(row.type) ? row.type : "" });
+  }
+  const date = normalizeStoredDate(source.eventDate);
+  const first = date ? { date, time: normalizeEventTime(source.eventTime), type: eventType } : additionalEvents.shift();
   return {
     id: normalizeStoredText(source.id, 120, { singleLine: true }) || createId(),
     companyName: normalizeStoredText(source.companyName, 200, { singleLine: true }),
@@ -6538,8 +6871,10 @@ function normalizeEntry(entry = {}) {
     trackType: Object.hasOwn(trackTypeHints, trackType) ? trackType : "本選考",
     status: [...activeStatuses, ...finishedStatuses].includes(status) ? status : "気になる",
     deadline: normalizeStoredDate(source.deadline),
-    eventDate: normalizeStoredDate(source.eventDate),
-    eventType: allowedEventTypes.has(eventType) ? eventType : "",
+    eventDate: first?.date || "",
+    eventTime: first?.time || "",
+    eventType: allowedEventTypes.has(first?.type ?? eventType) ? first?.type ?? eventType : "",
+    additionalEvents,
     priority: ["最優先", "高", "中", "低", "未定"].includes(priority) ? priority : "未定",
     mypageUrl: normalizeExternalUrl(source.mypageUrl),
     esContent: normalizeStoredText(source.esContent, 200_000),
@@ -7022,6 +7357,114 @@ function showMascotBubble(message) {
   }, 2600);
 }
 
+// Offer the most recent reversible action. The callback checks the current
+// account and the saved version before making any changes.
+function offerOperationUndo(message, scope, undo) {
+  if (!isCurrentUserScope(scope)) return;
+  clearOperationUndo();
+  const bar = document.querySelector("#operationUndo");
+  document.querySelector("#operationUndoMessage").textContent = message;
+  document.querySelector("#operationUndoButton").disabled = false;
+  const current = { scope, undo };
+  offerOperationUndo.current = current;
+  bar.hidden = false;
+  offerOperationUndo.timer = window.setTimeout(() => {
+    if (offerOperationUndo.current === current && !current.busy) clearOperationUndo();
+  }, 60000);
+}
+
+function clearOperationUndo() {
+  window.clearTimeout(offerOperationUndo.timer);
+  offerOperationUndo.current = null;
+  document.querySelector("#operationUndo").hidden = true;
+}
+
+async function runOperationUndo() {
+  const current = offerOperationUndo.current;
+  if (!current || current.busy) return;
+  if (!isCurrentUserScope(current.scope)) return clearOperationUndo();
+  current.busy = true;
+  document.querySelector("#operationUndoButton").disabled = true;
+  try {
+    const restored = await current.undo();
+    if (restored && isCurrentUserScope(current.scope)) showToast("元に戻しました。");
+  } catch {
+    if (isCurrentUserScope(current.scope)) showToast("元に戻せませんでした。同期を確認してください。");
+  } finally {
+    if (offerOperationUndo.current === current) clearOperationUndo();
+  }
+}
+
+async function undoStatusOperation(previous, saved, scope) {
+  if (!isCurrentUserScope(scope)) return false;
+  const entry = state.entries.find(item => item.id === saved.id && !isTrashed(item));
+  if (!entry || entry.status !== saved.status || entry.updatedAt !== saved.updatedAt
+    || state.pendingStatusChanges.has(entry.id) || state.pendingSelectionChanges.has(entry.id)) {
+    showToast("選考に変更があるため元に戻せません。最新の進捗を確認してください。");
+    return false;
+  }
+  const pending = state.pendingStatusChanges;
+  pending.add(entry.id);
+  try {
+    let restored;
+    if (state.mode === "cloud") {
+      if (!scope.userId || !entry.updatedAt) return false;
+      const { data, error } = await supabaseClient.from("entries").update({ status: previous.status })
+        .eq("id", entry.id).eq("user_id", scope.userId).eq("updated_at", entry.updatedAt)
+        .eq("status", entry.status).select("*");
+      if (!isCurrentUserScope(scope)) return false;
+      if (error) throw error;
+      if (data?.length !== 1) {
+        const latest = await fetchCloudEntry(entry.id, scope);
+        if (!isCurrentUserScope(scope)) return false;
+        if (latest) state.entries = state.entries.map(item => item === entry ? latest : item);
+        showToast("別の更新があるため元に戻せません。同期後に進捗を確認してください。");
+        return false;
+      }
+      restored = fromDbEntry(data[0]);
+    } else {
+      restored = { ...entry, status: previous.status, updatedAt: new Date().toISOString() };
+      const next = state.entries.map(item => item === entry ? restored : item);
+      if (!saveLocalEntries(next)) return false;
+    }
+    state.entries = state.entries.map(item => item === entry ? restored : item);
+    return true;
+  } finally {
+    pending.delete(entry.id);
+    if (isCurrentUserScope(scope)) render();
+  }
+}
+
+async function undoArchiveOperation(ids, moving, scope) {
+  if (!isCurrentUserScope(scope) || archiveUnavailable() || companyArchive.busy) return false;
+  state.archiveSaving = true;
+  renderArchiveControls();
+  try {
+    if (companyArchive.mode === "cloud" && !await companyArchive.refresh()) {
+      if (isCurrentUserScope(scope)) showToast("アーカイブを同期できませんでした。");
+      return false;
+    }
+    if (!isCurrentUserScope(scope)) return false;
+    const liveIds = new Set(state.entries.filter(entry => !isTrashed(entry)).map(entry => entry.id));
+    const valid = ids.every(id => liveIds.has(id)
+      && companyArchive.has(id) === moving && !state.pendingStatusChanges.has(id)
+      && !state.pendingSelectionChanges.has(id));
+    if (!valid) {
+      showToast("選考やアーカイブに変更があるため元に戻せません。最新の一覧を確認してください。");
+      return false;
+    }
+    const saved = await companyArchive.set(ids, !moving);
+    if (!isCurrentUserScope(scope)) return false;
+    if (!saved) showToast("アーカイブを元に戻せませんでした。同期を確認してください。");
+    return saved;
+  } finally {
+    if (isCurrentUserScope(scope)) {
+      state.archiveSaving = false;
+      renderArchiveControls();
+    }
+  }
+}
+
 function showToast(message) {
   els.toast.textContent = message;
   els.toast.hidden = false;
@@ -7122,7 +7565,8 @@ function matchesSearchQuery(entry, words = companySearchWords(state.searchQuery)
   index.text ??= normalizeSearchText([
     entry.industry, entry.trackType, entry.status, simpleStatus(entry.status),
     entry.priority, entry.mypageId, entry.officialUrl, entry.logoUrl, entry.mypageUrl,
-    entry.deadline, entry.eventDate, entry.eventType, entry.esContent,
+    entry.deadline, entry.eventDate, entry.eventTime, entry.eventType, entry.esContent,
+    ...(entry.additionalEvents || []).flatMap(row => [row.date, row.time, row.type]),
     ...(entry.esItems || []).flatMap(item => [
       item.question, ...item.variants.flatMap(variant => [variant.label, variant.answer, `${countCharacters(variant.answer)}字`])
     ]),
@@ -7134,6 +7578,7 @@ function matchesSearchQuery(entry, words = companySearchWords(state.searchQuery)
 function deadlineDates(entry) {
   const dates = entry.deadline ? [entry.deadline] : [];
   if (entry.eventType === "ES締切" && entry.eventDate && entry.eventDate !== entry.deadline) dates.push(entry.eventDate);
+  for (const row of entry.additionalEvents || []) if (row.type === "ES締切" && !dates.includes(row.date)) dates.push(row.date);
   return dates;
 }
 

@@ -23,7 +23,7 @@ function harness() {
   };
   vm.createContext(h);
   for (const name of ["isTrashed", "isActive", "isFinished", "collectCompanyArchive",
-    "matchesStandaloneListFilter", "countEntriesForListFilter", "scheduleItems",
+    "matchesStandaloneListFilter", "countEntriesForListFilter", "entryEvents", "scheduleItems",
     "priorityScore", "normalizeSearchText", "matchesSearchQuery", "activeEntries", "archiveTargets",
     "companyNameSearchKey", "companySearchWords", "archiveUnavailable", "requestCompanyArchive", "confirmCompanyArchive",
     "bindArchiveSelection", "setCompanySelected", "updateArchiveSelectionBar",
@@ -56,7 +56,7 @@ function actionHarness(id = "a1", archived = false) {
     els: { archiveDialog: { close() {} }, toggleArchive: { focus() {} } },
     companyArchive: { mode: "local", set: async (ids, value) => { writes.push([[...ids], value]); return true; } },
     isCurrentUserScope: current => current === scope, prepareBranchNavigation: async () => true,
-    renderArchiveControls() {}, showToast() {}
+    renderArchiveControls() {}, showToast() {}, offerOperationUndo() {}
   });
   h.state.archivePrompt = { id, moving: !archived, groups: h.archiveTargets(id), scope };
   return { h, writes };
@@ -85,7 +85,7 @@ function bulkActionHarness(moving = true) {
     companyArchive: { mode: "local", set: async (ids, value) => { writes.push([[...ids], value]); return true; } },
     isCurrentUserScope: current => current === scope,
     endArchiveSelection() { ended++; },
-    renderArchiveControls() {}, showToast(message) { notices.push(message); }
+    renderArchiveControls() {}, showToast(message) { notices.push(message); }, offerOperationUndo() {}
   });
   const keys = new Set(["a社", "c社"]);
   h.state.archivePrompt = { id: "", keys, moving, groups: h.archiveTargets("", keys), scope };

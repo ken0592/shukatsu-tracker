@@ -35,10 +35,21 @@
       }
       const progress = progressRanks.get(simpleStatus(entry.status)) ?? progressRanks.size;
       const finished = progress >= progressRanks.get("採用");
-      const event = entry.eventDate >= today ? entry.eventDate : null;
+      const appointmentsOnly = mode === "event";
+      let event = null;
+      let time = "";
+      const consider = (day, clock, type) => {
+        if (!day || day < today || (appointmentsOnly && type === "ES締切")) return;
+        if (!event || day < event || (day === event && (clock || "24:00") < (time || "24:00"))) {
+          event = day;
+          time = clock || "";
+        }
+      };
+      consider(entry.eventDate, entry.eventTime, entry.eventType);
+      for (const row of entry.additionalEvents || []) consider(row.date, row.time, row.type);
       if (mode === "event") {
         if (finished) return [2, null];
-        return event && entry.eventType !== "ES締切" ? [0, event] : [1, null];
+        return event ? [0, event, time || null] : [1, null];
       }
       const next = entry.deadline >= today && (!event || entry.deadline < event) ? entry.deadline : event;
       const priority = priorityScore(entry.priority);

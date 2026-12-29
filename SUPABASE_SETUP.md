@@ -17,6 +17,8 @@
 
 SupabaseのSQL Editorで `supabase-schema.sql` の中身を実行します。
 
+すでに `entries` があるプロジェクトで予定の開始時刻と複数日程だけを追加する場合は、[supabase-schedule.sql](supabase-schedule.sql) を実行します。既存の予定日はそのまま残ります。
+
 アーカイブを端末間で同期する場合は、続けて [supabase-company-archive.sql](supabase-company-archive.sql) を実行します。すでに `entries` があるプロジェクトでは、アーカイブの追加用SQLだけを実行できます。選考ごとの保管状態を、本人だけが読み書きできる `company_archives` に保存します。
 
 同期テーブルの作成前でもアーカイブはブラウザー内にアカウント別で保存されます。作成後に使っていたブラウザーでアプリを再読み込みすると、まだ同期先にない選考の保管状態を移します。別の端末ですでに保存・解除した状態があれば、そちらを優先します。

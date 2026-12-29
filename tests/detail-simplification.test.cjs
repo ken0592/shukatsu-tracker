@@ -87,7 +87,7 @@ test('面接対策メモは新規・既存・AI取込のいずれでも展開で
   const context = vm.createContext({
     state, document: { querySelector: key => fields[key] },
     els: { entryForm: { dataset: {}, querySelector: () => ({}), elements: { esContent: {} } } },
-    normalizeEntry: entry => entry, simpleStatus: value => value, setFormValue() {},
+    normalizeEntry: entry => entry, simpleStatus: value => value, setFormValue() {}, fillAdditionalEvents() {},
     entryEsText: () => '', hasStructuredEs: () => false
   });
   load(context, 'fillEntryForm');
@@ -132,6 +132,7 @@ test('企業詳細を開き直すと保存済みの面接対策メモだけ展�
       detailEsSearchInput: {}, companyDetailDialog: { showModal() {} }
     },
     document: { querySelector: () => field },
+    recordCompanyQuick() {},
     normalizeEntry: e => ({ ...e }), simpleStatus: value => value,
     renderDetailTasks() {}, renderDetailInfoSummary() {}, renderDetailBranches() {},
     renderDetailEsItems() {}, createEsItem: () => ({}), renderTemplateOptions() {}, setDetailTab() {}

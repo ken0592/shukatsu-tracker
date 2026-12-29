@@ -31,6 +31,7 @@ function harness(mode = 'local') {
     isCurrentUserScope: scope => scope.userId === (h.state.session?.user.id || '') && scope.version === h.state.userScopeVersion,
     copyTextToClipboard: async value => { copies.push(value); return true; },
     recordCompanyUsage: (id, kind) => usage.push([id, kind]),
+    recordCompanyQuick() {},
     simpleStatus: value => value, formatDate: value => value
   };
   vm.createContext(h);

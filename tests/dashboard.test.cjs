@@ -54,7 +54,7 @@ function harness(today = "2026-12-13") {
   vm.createContext(context);
   for (const name of [
     "normalizeSearchText", "countCharacters", "startOfDay", "toDateInputValue", "daysUntil",
-    "priorityScore", "compareCompanyNames", "scheduleItems", "agendaGroups", "companyNameSearchKey", "companySearchWords", "matchesSearchQuery", "clearCompanyFilter",
+    "priorityScore", "compareCompanyNames", "entryEvents", "scheduleItems", "agendaGroups", "companyNameSearchKey", "companySearchWords", "matchesSearchQuery", "clearCompanyFilter",
     "deadlineDates", "compareDeadlineDates", "matchesDeadlineFilter", "sortCompanyEntries",
     "scheduleItemMarkup", "renderAgenda", "refreshLocalDate", "handleCalendarKeydown",
     "hasStructuredEs", "entryEsText", "matchesStatusFilter"

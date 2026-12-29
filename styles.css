@@ -1050,6 +1050,30 @@ body:has(#archiveSelectionBar:not([hidden])) .toast { bottom: 110px; }
 .entry-icons > label, .entry-icons .company-icon-picker { margin: 12px 0 0; }
 .entry-form label, .entry-form .field-grid, .entry-form input { min-width: 0; }
 .entry-form .field-grid { align-items: start; }
+#entrySchedule, #additionalEvents { display: grid; gap: 10px; min-width: 0; }
+#entrySchedule { container-type: inline-size; }
+#additionalEvents:empty { display: none; }
+.event-row {
+  display: grid; grid-template-columns: minmax(142px,1.3fr) minmax(115px,1fr) minmax(122px,1fr) 36px;
+  gap: 8px; align-items: end; min-width: 0;
+}
+.event-row input, .event-row select { width: 100%; min-width: 0; height: 42px; padding-inline: 6px; }
+.event-row + .event-row, #additionalEvents .event-row { border-top: 1px solid var(--line); padding-top: 10px; }
+.event-remove {
+  cursor: pointer; height: 42px; font-size: 20px; color: var(--muted); background: transparent;
+  border: 1px solid var(--line); border-radius: 9px;
+}
+.event-remove:hover, .event-remove:focus-visible { color: var(--red); background: var(--danger-soft); }
+#addEventRow { justify-self: start; min-height: 36px; }
+#entrySchedule .field-hint { margin: 0; }
+@container (max-width: 468px) {
+  .event-row { grid-template-columns: minmax(0,1.2fr) minmax(0,1fr); }
+  .event-row label:nth-child(3) { grid-column: 1 / -1; grid-row: 2; margin-right: 48px; }
+  .event-row .event-remove { grid-column: 2; grid-row: 2; justify-self: end; width: 40px; }
+}
+.schedule-clock { color: var(--accent-text); font-variant-numeric: tabular-nums; font-weight: 700; margin-right: 6px; }
+.detail-info-item.event-summary { grid-column: 1 / -1; }
+.event-summary strong { display: block; padding-block: 2px; font-variant-numeric: tabular-nums; }
 .entry-form .form-actions {
   position: sticky; bottom: -1px; z-index: 2; padding: 12px 0; border-top: 1px solid var(--line);
   background: var(--panel);
@@ -1634,6 +1658,22 @@ button.calendar-cell:hover { background: var(--soft); }
   clip-path: polygon(50% 0%, 60% 36%, 100% 50%, 60% 64%, 50% 100%, 40% 64%, 0% 50%, 40% 36%);
 }
 
+.operation-undo {
+  position: fixed; left: 18px; bottom: max(18px, env(safe-area-inset-bottom));
+  z-index: 90; display: flex; align-items: center; gap: 8px;
+  max-width: min(440px, calc(100% - 36px)); padding: 8px 10px 8px 14px;
+  background: var(--panel); color: var(--text); border: 1px solid var(--accent-line);
+  border-radius: 12px; box-shadow: 0 8px 28px #17203333;
+}
+.operation-undo[hidden] { display: none; }
+.operation-undo span { font-size: 14px; overflow-wrap: anywhere; }
+.operation-undo button { flex: none; min-height: 38px; }
+body:has(#archiveSelectionBar:not([hidden])) .operation-undo,
+body:has(#arrangeBar:not([hidden])) .operation-undo { bottom: 110px; }
+@media (max-width: 580px) {
+  body:has(#archiveSelectionBar:not([hidden])) .operation-undo,
+  body:has(#arrangeBar:not([hidden])) .operation-undo { bottom: 150px; }
+}
 .toast {
   position: fixed;
   right: 18px;
@@ -3630,3 +3670,16 @@ textarea {
 @media (forced-colors: active) {
   :root:is([data-theme="skeleton"], [data-theme="cyberpunk"]) body::before { display: none; }
 }
+
+.es-draft-panel {
+  display: grid;
+  gap: 6px;
+  padding: 9px 12px;
+  margin: 8px 0 12px;
+  background: var(--soft);
+  border: 1px solid var(--accent-line);
+  border-radius: 9px;
+}
+.es-draft-status { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
+.es-draft-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.es-draft-actions button { min-height: 34px; }

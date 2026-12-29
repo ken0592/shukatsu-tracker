@@ -13,7 +13,7 @@ function harness(mode = 'local') {
   const h = { state, simpleStatuses: ['気になる', '応募済み', '選考中', '採用', '不採用', '辞退'], activeStatuses: ['気になる', '応募済み', '選考中'], finishedStatuses: ['採用', '不採用', '辞退'], document: { activeElement: control, body: {} },
     els: { companyList: { querySelectorAll: () => [] } },
     isTrashed: e => Boolean(e.deletedAt), captureUserScope: () => scope, isCurrentUserScope: () => current,
-    showToast: s => messages.push(s), render: () => { renders++; control.disabled = false; control.value = state.entries.find(e => e.id === entry.id)?.status; },
+    showToast: s => messages.push(s), offerOperationUndo() {}, recordCompanyQuick() {}, render: () => { renders++; control.disabled = false; control.value = state.entries.find(e => e.id === entry.id)?.status; },
     saveLocalEntries: rows => { writes.push(rows); return true; }, fromDbEntry: row => row,
     fetchCloudEntry: async () => ({ ...entry, status: '応募済み', memo: '別端末のメモ', updatedAt: 'v2' }) };
   const request = { update: data => { calls.push(['update', data]); return request; }, eq: (key, value) => { calls.push([key, value]); return request; },

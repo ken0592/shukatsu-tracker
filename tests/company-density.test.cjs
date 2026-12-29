@@ -128,8 +128,12 @@ test("一覧の再描画は表示内容が変わったカードだけを作り�
       created++;
       return {
         dataset: { companyId: id }, parentNode, pin: { disabled: false },
-        querySelector(selector) { assert.equal(selector, "[data-pin-company]"); return this.pin; },
-        remove() { list.children.splice(list.children.indexOf(this), 1); }
+        querySelector(selector) {
+          if (selector === "[data-select-company]") return null;
+          assert.equal(selector, "[data-pin-company]");
+          return this.pin;
+        },
+        remove() { list.children.splice(list.children.indexOf(this), 1); this.parentNode = null; }
       };
     });
   }
@@ -148,8 +152,9 @@ test("一覧の再描画は表示内容が変わったカードだけを作り�
       this.children.splice(before ? this.children.indexOf(before) : this.children.length, 0, card);
     }
   };
+  const cache = {};
   const draw = (ids, pending = false) => context.updateCompanyCards(list, ids.map(([id, status]) => ({
-    id, html: `<article id="${id}">${status || ""}</article>`, pinPending: pending
+    id, html: `<article id="${id}">${status || ""}</article>`, pinPending: pending, cached: (cache[id] ??= {})
   })));
   draw(["a", "b", "c"], true);
   const [a, b, c] = list.children;
@@ -170,7 +175,8 @@ test("一覧の再描画は表示内容が変わったカードだけを作り�
   assert.equal(list.children.length, 1);
   assert.equal(list.children[0], a);
   draw(["c", "a", "d"]);
-  assert.equal(created, 6);
+  assert.equal(created, 5);
+  assert.equal(list.children[0], c, "絞り込み解除で以前の画像とカードを再利用する");
   assert.deepEqual(list.children.map(card => card.dataset.companyId), ["c", "a", "d"]);
   assert.equal(list.children[1], a);
 });

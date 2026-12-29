@@ -14,6 +14,7 @@
     <link rel="stylesheet" href="./atmosphere.css" />
     <link rel="stylesheet" href="./storybook.css" />
     <link rel="stylesheet" href="./company-cards.css" />
+    <link rel="stylesheet" href="./company-quick.css" />
     <link rel="stylesheet" href="./career-ai.css" />
     <link rel="stylesheet" href="./ai-es.css" />
     <link rel="stylesheet" href="./organizer.css" />
@@ -351,6 +352,32 @@
               <button type="button" class="secondary-button" data-layout="remote">クラウドの配置を使う</button>
               <button type="button" class="secondary-button" data-layout="retry">再試行</button>
             </div>
+            <details class="company-quick" id="companyQuick" hidden>
+              <summary>最近の企業・お気に入り条件</summary>
+              <div class="company-quick-body">
+                <section aria-label="最近開いた企業">
+                  <div class="company-quick-heading"><strong>最近触った企業</strong><button type="button" data-quick-clear-recent>履歴を消去</button></div>
+                  <div class="company-quick-chips" data-quick-recent></div>
+                  <small data-quick-recent-note></small>
+                </section>
+                <section aria-label="お気に入りの絞り込み条件">
+                  <strong>お気に入り条件</strong>
+                  <div class="company-quick-controls">
+                    <select data-quick-favorite aria-label="保存した絞り込み条件"></select>
+                    <button type="button" data-quick-apply>適用</button>
+                    <button type="button" data-quick-delete>削除</button>
+                  </div>
+                  <form data-quick-form>
+                    <div class="company-quick-controls">
+                      <input data-quick-name aria-label="お気に入り条件の名前" maxlength="30" placeholder="条件の名前（例 本選考の締切）" required />
+                      <button type="submit">現在の条件を保存</button>
+                    </div>
+                    <label><input type="checkbox" data-quick-include-search /> 検索語もこの端末に保存する</label>
+                    <small>適用時は現在の検索語と絞り込み条件を置き換えます。</small>
+                  </form>
+                </section>
+              </div>
+            </details>
             <div class="list-notice" id="listNotice" hidden>
               <button id="searchNamesOnly" type="button" aria-label="企業名のみ" aria-pressed="false" hidden>企業名のみ</button>
               <div id="activeCompanyFilters"></div>
@@ -556,10 +583,13 @@
           </label>
         </div>
 
-        <div class="field-grid">
-          <label>
-            次の予定日
+        <section id="entrySchedule" aria-label="選考の予定">
+          <div class="event-row">
+          <label>予定日
             <input id="eventDateInput" name="eventDate" type="date" />
+          </label>
+          <label>開始時刻
+            <input id="eventTimeInput" name="eventTime" type="time" />
           </label>
           <label>
             予定の種類
@@ -574,7 +604,12 @@
               <option>その他</option>
             </select>
           </label>
-        </div>
+          <button type="button" class="event-remove" aria-label="最初の予定をクリア" title="クリア">×</button>
+          </div>
+          <div id="additionalEvents"></div>
+          <button type="button" class="secondary-button small-button" id="addEventRow">＋ 予定を追加</button>
+          <small class="field-hint">時刻は未定でも登録できます。時刻を入れると当日の予定を時間順に表示します。</small>
+        </section>
 
         <div class="field-grid">
           <label>
@@ -817,6 +852,11 @@
       </button>
       <button type="button" class="primary-button" data-finish-order>完了</button>
     </div>
+    <div id="operationUndo" class="operation-undo" hidden>
+      <span id="operationUndoMessage" role="status"></span>
+      <button id="operationUndoButton" class="secondary-button" type="button">元に戻す</button>
+      <button id="operationUndoDismiss" class="icon-button" type="button" aria-label="取り消しの案内を閉じる">×</button>
+    </div>
     <div class="toast" id="toast" role="status" hidden></div>
     <button class="mascot" id="mascot" type="button" data-mascot-motion aria-label="締切とやることを確認" aria-controls="mascotHelpPanel" aria-expanded="false">
       <span class="mascot-fallback" aria-hidden="true">祝</span>
@@ -853,11 +893,13 @@
     <script src="./company-order.js"></script>
     <script src="./company-sort.js"></script>
     <script src="./company-usage.js"></script>
+    <script src="./company-quick.js"></script>
     <script src="./company-layout-sync.js"></script>
     <script src="./company-arrange.js"></script>
     <script src="./csv-import.js"></script>
     <script src="./scratchpad.js"></script>
     <script src="./organizer.js"></script>
+    <script src="./es-drafts.js"></script>
     <script src="./app.js"></script>
     <script type="module" src="./mascot-motion.js"></script>
   </body>

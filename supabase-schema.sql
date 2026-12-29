@@ -10,6 +10,8 @@ create table if not exists public.entries (
   status text not null default '気になる',
   deadline date,
   event_date date,
+  event_time time(0),
+  additional_events jsonb not null default '[]'::jsonb,
   event_type text not null default '面接',
   priority text not null default '未定',
   mypage_url text not null default '',
@@ -24,6 +26,8 @@ create table if not exists public.entries (
 );
 
 alter table public.entries
+  add column if not exists event_time time(0),
+  add column if not exists additional_events jsonb not null default '[]'::jsonb,
   add column if not exists industry text not null default '',
   add column if not exists mypage_id text not null default '',
   add column if not exists official_url text not null default '',
