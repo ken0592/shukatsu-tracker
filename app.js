@@ -389,6 +389,10 @@ const detailSwipeState = {
 };
 
 const scratchpad = window.SHUKATSU_SCRATCHPAD?.mount();
+const labRoom = window.SHUKATSU_LAB_ROOM?.mount({
+  client: supabaseClient,
+  entries: () => state.entries
+});
 state.personalSync = window.SHUKATSU_PERSONAL_SYNC?.createStore({
   storage: () => window.localStorage,
   db: supabaseClient && window.SHUKATSU_PERSONAL_DB?.create(supabaseClient),
@@ -4979,6 +4983,7 @@ function renderDailyQuote() {
 }
 
 function renderMode() {
+  labRoom?.setScope(state.mode === "cloud" ? state.session?.user?.id : null);
   scratchpad?.setScope(state.mode === "local" ? "local" : state.session?.user?.id ? `user:${state.session.user.id}` : null);
   const waitingForLogin = state.mode === "cloud" && !state.session;
   els.authPanel.hidden = !waitingForLogin;

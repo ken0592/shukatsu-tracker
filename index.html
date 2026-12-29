@@ -15,6 +15,7 @@
     <link rel="stylesheet" href="./storybook.css" />
     <link rel="stylesheet" href="./company-cards.css" />
     <link rel="stylesheet" href="./company-quick.css" />
+    <link rel="stylesheet" href="./lab-room.css" />
     <link rel="stylesheet" href="./career-ai.css" />
     <link rel="stylesheet" href="./ai-es.css" />
     <link rel="stylesheet" href="./organizer.css" />
@@ -64,6 +65,7 @@
         </button>
       </div>
       <div class="header-actions">
+        <button class="secondary-button" id="openLabRoom" type="button" aria-label="研究室の部屋" aria-haspopup="dialog" hidden><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6M10 3v6L4 19a1.4 1.4 0 0 0 1.2 2h13.6a1.4 1.4 0 0 0 1.2-2L14 9V3M7.5 14h9"/></svg>研究室</button>
         <button class="secondary-button" id="openScratchpadButton" type="button" aria-controls="scratchpadPanel" aria-expanded="false" disabled><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7M17 3a2.8 2.8 0 0 1 4 4l-9 9-5 1 1-5Z"/></svg>メモ</button>
         <button class="ai-button" id="openAiImportButton" type="button"><span aria-hidden="true">✦</span> AIで整理</button>
         <button class="primary-button" id="openFormButton" type="button" aria-label="企業を追加"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg><span>企業を</span>追加</button>
@@ -168,6 +170,77 @@
           <button class="primary-button" type="submit">この配色を使う</button>
         </div>
       </form>
+    </dialog>
+
+    <dialog id="labRoom" aria-labelledby="labTitle">
+      <header class="lab-heading">
+        <div>
+          <p class="eyebrow">研究室限定</p>
+          <h2 id="labTitle">研究室の部屋</h2>
+        </div>
+        <button class="icon-button" type="button" data-lab="close" aria-label="研究室の部屋を閉じる">×</button>
+      </header>
+      <div class="lab-body">
+        <p class="lab-notice" data-lab="status" role="status" hidden></p>
+        <button type="button" class="secondary-button" data-lab="retry" hidden>もう一度読み込む</button>
+        <form class="lab-join" data-lab="join" autocomplete="off" hidden>
+          <h3>先輩や仲間の選考体験を探す</h3>
+          <p>研究室で共有されたキーコードで参加できます。参加しても個人の企業一覧やESは公開されません。</p>
+          <label>研究室のキーコード
+            <input type="password" data-lab="code" required maxlength="72" autocomplete="off" autocapitalize="off" spellcheck="false" />
+          </label>
+          <button type="submit" class="primary-button">研究室に参加する</button>
+          <small>初回のみ入力が必要です。次回からは同じアカウントで入室できます。</small>
+        </form>
+        <section data-lab="inside" hidden>
+          <div class="lab-bar">
+            <div><h3>みんなの選考体験</h3><small data-lab="counts"></small></div>
+            <div class="lab-actions">
+              <button class="secondary-button small-button" type="button" data-lab="reload">更新</button>
+              <button class="primary-button small-button" type="button" data-lab="compose">＋ 匿名で投稿</button>
+            </div>
+          </div>
+          <p class="lab-privacy">ここに表示されるのは、研究室のメンバーが自分で投稿した内容だけです。</p>
+          <form class="lab-compose" data-lab="post" autocomplete="off" hidden>
+            <h3>選考体験を匿名で投稿</h3>
+            <label>企業名<input name="company" list="labCompanyNames" placeholder="企業名を入力、または自分の一覧から選択" maxlength="80" required /></label>
+            <datalist id="labCompanyNames"></datalist>
+            <div class="lab-fields">
+              <label>応募年度（任意）<select name="year"></select></label>
+              <label>選考種別<select name="track" required></select></label>
+              <label>進んだ段階<select name="stage"></select></label>
+            </div>
+            <label>体験メモ（任意）<textarea name="note" rows="4" maxlength="600" placeholder="選考の流れ、準備してよかったことなど（600文字以内）"></textarea></label>
+            <p>他の参加者に投稿者名は表示されません。管理者は投稿者を確認できます。個人を特定できる内容や連絡先、選考の機密情報は書かないでください。</p>
+            <div class="lab-actions">
+              <button type="button" class="secondary-button" data-lab="cancel">キャンセル</button>
+              <button type="submit" class="primary-button">投稿内容を確認</button>
+            </div>
+          </form>
+          <section class="lab-compose" data-lab="preview" hidden>
+            <h3>研究室に公開する内容</h3>
+            <div data-lab="summary"></div>
+            <p>この内容だけが研究室の参加者に共有されます。投稿は研究室を退出した後も残ります。</p>
+            <div class="lab-actions">
+              <button type="button" class="secondary-button" data-lab="edit">修正する</button>
+              <button type="button" class="primary-button" data-lab="submit">匿名で投稿する</button>
+            </div>
+          </section>
+          <div data-lab="browse">
+            <div class="lab-filters">
+              <input type="search" data-lab="query" placeholder="企業名で探す" aria-label="研究室の企業名で検索" />
+              <select data-lab="year" aria-label="応募年度で絞り込む"></select>
+              <select data-lab="track" aria-label="選考種別で絞り込む"></select>
+            </div>
+            <div class="lab-result-bar">
+              <span data-lab="results" role="status"></span>
+              <label><input type="checkbox" data-lab="mine" /> 自分の投稿のみ</label>
+            </div>
+            <div class="lab-list" data-lab="list"></div>
+            <footer><span>閉じても参加状態は維持されます。</span><button type="button" class="lab-link" data-lab="leave">研究室を退出</button></footer>
+          </div>
+        </section>
+      </div>
     </dialog>
 
     <main class="app-shell">
@@ -902,6 +975,8 @@
     <script src="./es-drafts.js"></script>
     <script src="./personal-sync-db.js"></script>
     <script src="./personal-sync.js"></script>
+    <script src="./lab-room-model.js"></script>
+    <script src="./lab-room.js"></script>
     <script src="./app.js"></script>
     <script type="module" src="./mascot-motion.js"></script>
   </body>
