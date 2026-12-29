@@ -19,8 +19,9 @@ function harness() {
       return new Promise((resolve, reject) => pending.push({ resolve, reject }));
     }
   };
-  const entrance = context.window.SHUKATSU_LAB_ROOM.createEntrance(client, header, calendar);
-  return { entrance, header, calendar, calls, pending, advance(ms) { now += ms; } };
+  const share = { hidden: true };
+  const entrance = context.window.SHUKATSU_LAB_ROOM.createEntrance(client, header, calendar, share);
+  return { entrance, header, calendar, share, calls, pending, advance(ms) { now += ms; } };
 }
 
 test("未参加なら2003年1月10日を明示選択した時だけカレンダーの入口を表示", async () => {
@@ -37,6 +38,7 @@ test("未参加なら2003年1月10日を明示選択した時だけカレンダ�
   h.entrance.setDay("2003-01-10");
   assert.equal(h.calendar.hidden, false);
   assert.equal(h.header.hidden, false);
+  assert.equal(h.share.hidden, true);
   h.entrance.setDay("2003-01-11");
   assert.equal(h.calendar.hidden, true);
   assert.equal(h.header.hidden, true);
@@ -49,6 +51,7 @@ test("参加済みなら上の入口を常時表示し、カレンダーの入�
   h.pending.shift().resolve({ data: true });
   await checking;
   assert.equal(h.header.hidden, false);
+  assert.equal(h.share.hidden, false);
   for (const day of ["2003-01-10", "2026-12-29", ""]) {
     h.entrance.setDay(day);
     assert.equal(h.header.hidden, false);
@@ -91,6 +94,7 @@ test("退出後は入口を隠し、通信失敗や古い参加照会で再表�
   const stale = h.pending.shift();
   h.entrance.setMember(false, true);
   assert.equal(h.header.hidden, true);
+  assert.equal(h.share.hidden, true);
   assert.equal(h.calendar.hidden, true);
   stale.resolve({ data: true });
   await refreshing;

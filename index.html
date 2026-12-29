@@ -193,14 +193,44 @@
           <small>初回のみ入力が必要です。次回からは同じアカウントで入室できます。</small>
         </form>
         <section data-lab="inside" hidden>
-          <div class="lab-bar">
+          <div class="lab-bar" data-lab="bar">
             <div><h3>みんなの選考体験</h3><small data-lab="counts"></small></div>
             <div class="lab-actions">
               <button class="secondary-button small-button" type="button" data-lab="reload">更新</button>
+              <button class="secondary-button small-button" type="button" data-lab="bulk">まとめて共有</button>
               <button class="primary-button small-button" type="button" data-lab="compose">＋ 匿名で投稿</button>
             </div>
           </div>
           <p class="lab-privacy" data-lab="privacy">ここに表示されるのは、研究室のメンバーが自分で投稿した内容だけです。</p>
+          <section data-lab="bulkPanel" aria-labelledby="bulkLabTitle" hidden>
+            <h3 id="bulkLabTitle" tabindex="-1" data-bulk="title">選考状況をまとめて共有</h3>
+            <p data-bulk="intro"></p>
+            <div data-bulk="edit">
+              <div class="lab-bulk-options">
+                <label>応募年度（共通）<select data-bulk="year"></select></label>
+                <label><input type="checkbox" data-bulk="hideStatus" /> 選考状況を伏せる</label>
+              </div>
+              <div class="lab-bulk-picks">
+                <button type="button" class="secondary-button small-button" data-bulk="finished">結果が出た選考だけ</button>
+                <button type="button" class="secondary-button small-button" data-bulk="applied">応募済み以降</button>
+                <button type="button" class="lab-link" data-bulk="none">選択解除</button>
+              </div>
+              <p data-bulk="skip" hidden></p>
+            </div>
+            <p class="lab-bulk-caption" data-bulk="counts" role="status"></p>
+            <div data-bulk="rows" class="lab-bulk-list"></div>
+            <label class="lab-listing" data-bulk="opt">
+              <input type="checkbox" data-bulk="listed" />
+              <span>新規分を「先輩から探す」にも掲載する
+                <small>同じ匿名名でまとまります。企業の組み合わせから本人がわかる場合があります。更新分の掲載設定は変わりません。</small>
+              </span>
+            </label>
+            <p data-bulk="privacy"></p>
+            <div class="lab-actions lab-bulk-actions">
+              <button type="button" class="secondary-button" data-bulk="back">キャンセル</button>
+              <button type="button" class="primary-button" data-bulk="next">共有内容を確認</button>
+            </div>
+          </section>
           <form class="lab-compose" data-lab="post" autocomplete="off" hidden>
             <h3>選考体験を匿名で投稿</h3>
             <label>企業名<input name="company" list="labCompanyNames" placeholder="企業名を入力、または自分の一覧から選択" maxlength="80" required /></label>
@@ -241,7 +271,7 @@
               <input type="search" data-lab="query" placeholder="企業名で探す" aria-label="研究室の企業名で検索" />
               <select data-lab="year" aria-label="応募年度で絞り込む"></select>
               <select data-lab="track" aria-label="選考種別で絞り込む"></select>
-              <select data-lab="stage" aria-label="選考段階で絞り込む"></select>
+              <select data-lab="stage" aria-label="選考段階・状況で絞り込む"></select>
             </div>
             <div class="lab-result-bar">
               <span data-lab="results" role="status"></span>
@@ -945,6 +975,7 @@
       <div role="status" aria-atomic="true"><strong id="selectedCompanyCount">0社選択中</strong><small id="hiddenCompanyCount"></small></div>
       <button type="button" class="secondary-button" id="selectVisibleCompanies">表示中を全選択</button>
       <button type="button" class="secondary-button" id="cancelCompanySelection">キャンセル</button>
+      <button type="button" class="secondary-button" id="shareSelectedCompanies" aria-haspopup="dialog" hidden disabled>研究室に共有</button>
       <button type="button" class="primary-button" id="moveSelectedCompanies" disabled>
         <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="5" rx="1.5"/><path d="M5 9v10q0 1 1 1h12q1 0 1-1V9M10 13h4"/></svg>
         <span>アーカイブに移す</span>
@@ -1008,6 +1039,8 @@
     <script src="./personal-sync-db.js"></script>
     <script src="./personal-sync.js"></script>
     <script src="./lab-room-model.js"></script>
+    <script src="./lab-bulk-model.js"></script>
+    <script src="./lab-bulk.js"></script>
     <script src="./lab-room.js"></script>
     <script src="./app.js"></script>
     <script type="module" src="./mascot-motion.js"></script>

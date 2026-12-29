@@ -31,6 +31,33 @@
 .lab-bar, .lab-actions { flex-wrap: wrap; }
 .lab-actions { gap: 7px; justify-content: flex-end; }
 .lab-body .lab-privacy { margin: 10px 0 16px; }
+#labRoom [data-lab="bulkPanel"] { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+[data-lab="bulkPanel"] h3:focus { outline: none; }
+.lab-bulk-options, .lab-bulk-picks { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.lab-bulk-options label { display: inline-flex; align-items: center; gap: 6px; }
+.lab-body .lab-bulk-options select { width: auto; }
+.lab-bulk-picks { margin: 10px 0 4px; }
+.lab-body .lab-bulk-caption { font-weight: 700; color: var(--accent-text); }
+.lab-bulk-list {
+  border: 1px solid var(--line); border-radius: 12px; background: var(--panel);
+  max-height: min(36dvh, 360px); overflow: auto; scroll-padding-block: 4px;
+}
+.lab-body .lab-bulk-row {
+  display: flex; align-items: center; gap: 11px; padding: 10px 13px;
+  font-size: 14px; overflow-wrap: anywhere;
+}
+.lab-bulk-row + .lab-bulk-row { border-top: 1px solid var(--line); }
+.lab-bulk-row small { display: block; margin-top: 2px; }
+.lab-body [data-lab="bulkPanel"] input[type="checkbox"] { width: 18px; height: 18px; margin: 0; flex-shrink: 0; accent-color: var(--accent); }
+label.lab-bulk-row { cursor: pointer; }
+label.lab-bulk-row:has(:checked) { background: var(--soft); }
+label.lab-bulk-row:has(:disabled) { color: var(--muted); cursor: default; }
+.lab-bulk-kind { margin-left: auto; flex-shrink: 0; font-size: 12px; font-weight: 600; color: var(--accent-text); }
+.lab-body .lab-bulk-actions {
+  position: sticky; bottom: 0; z-index: 1; background: var(--panel); border-top: 1px solid var(--line);
+  padding: 12px 0; margin-bottom: -10px;
+}
+.lab-bulk-actions button:disabled { opacity: .5; cursor: default; }
 .lab-fields, .lab-filters { display: grid; gap: 8px; grid-template-columns: 1.1fr 1fr 1fr; }
 .lab-switch { display: flex; gap: 4px; background: var(--soft); padding: 4px; border-radius: 12px; margin-bottom: 12px; }
 .lab-switch button {

@@ -4,6 +4,19 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const model = require("../lab-room-model.js");
 
+test("一括共有の状況と手動投稿の選考段階を別々に絞り込む", () => {
+  const common = { company: "サンプル", track: "本選考", senior_code: "0001234567" };
+  const posts = [
+    { ...common, stage: "非公開", status: "不採用" },
+    { ...common, stage: "面接" },
+    { ...common, stage: "非公開", status: "非公開" }
+  ];
+  for (const [stage, index] of [["status:不採用", 0], ["面接", 1], ["非公開", 2]]) {
+    assert.deepEqual(model.groupPosts(posts, { stage })[0].posts, [posts[index]]);
+    assert.deepEqual(model.groupSeniors(posts, { stage })[0].matched, [posts[index]]);
+  }
+});
+
 const post = overrides => ({
   company: "株式会社あおぞら", year: "2026", track: "本選考", stage: "面接", note: "  面接は二回  ", ...overrides
 });

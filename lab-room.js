@@ -18,7 +18,7 @@
   }
 
   // The calendar only reveals a button. Supabase checks access on every room request.
-  function createEntrance(client, header, calendar) {
+  function createEntrance(client, header, calendar, share) {
     let owner = null;
     let member = false;
     let selectedDay = "";
@@ -29,6 +29,7 @@
     function draw() {
       header.hidden = !owner || !(member || revealed);
       calendar.hidden = !owner || member || !revealed;
+      if (share) share.hidden = !owner || !member;
     }
     function setDay(day) {
       if (day === selectedDay) return;
@@ -64,12 +65,14 @@
     return { setDay, setMember, setScope, refresh };
   }
 
-  function mount({ client, entries }) {
+  function mount({ client, entries, simpleStatus, shareSource, finishSelection }) {
     const dialog = document.getElementById("labRoom");
     const open = document.getElementById("openLabRoom");
     const calendar = document.getElementById("calendarLabRoom");
     if (!dialog || !open || !calendar || !client || !model) return null;
-    const entrance = createEntrance(client, open, calendar);
+    const share = document.getElementById("shareSelectedCompanies");
+    if (!share || !global.SHUKATSU_LAB_BULK || !global.SHUKATSU_LAB_BULK_MODEL) return null;
+    const entrance = createEntrance(client, open, calendar, share);
     global.addEventListener("online", () => entrance.refresh(true));
     document.addEventListener("visibilitychange", () => {
       if (!document.hidden && !dialog.open) entrance.refresh();
@@ -84,7 +87,13 @@
     options(field("track"), model.tracks);
     options(field("stage"), model.stages);
     options(ui.track, model.tracks, "全ての選考");
-    options(ui.stage, model.stages, "全ての段階");
+    options(ui.stage, model.stages, "段階・状況すべて");
+    const statuses = element("optgroup");
+    statuses.label = "選考状況";
+    for (const status of ["応募済み", "選考中", "採用", "不採用", "辞退", "気になる"]) {
+      statuses.append(new Option(status, "status:" + status));
+    }
+    ui.stage.append(statuses);
     let bySenior = false;
     const privacy = ui.privacy.textContent;
     let scope = null;
@@ -92,6 +101,27 @@
     let busy = false;
     let posts = [];
     let preview = null;
+    const bulk = global.SHUKATSU_LAB_BULK.mount({
+      panel: ui.bulkPanel, years, simpleStatus, notice,
+      cancel(fromSelection) {
+        bulk.reset();
+        notice();
+        if (fromSelection) dialog.close();
+        else { view("browse"); ui.bulk.focus(); }
+      },
+      submit: (payload, fromSelection) => run("lab_share_applications", payload, fromSelection)
+    });
+
+    function startBulk(fromSelection) {
+      const source = shareSource(fromSelection);
+      if (!source) {
+        notice("企業のデータを確認できませんでした。同期が完了してからもう一度お試しください。", true);
+        return;
+      }
+      view("bulk");
+      bulk.start(source, posts, fromSelection);
+      ui.bulkPanel.querySelector("h3").focus();
+    }
 
     function notice(message = "", error = false) {
       ui.status.textContent = message;
@@ -103,8 +133,10 @@
     function view(mode) {
       ui.join.hidden = mode !== "join";
       ui.retry.hidden = mode !== "retry";
-      ui.inside.hidden = !["browse", "post", "preview"].includes(mode);
-      ui.browse.hidden = ui.compose.hidden = ui.reload.hidden = mode !== "browse";
+      ui.inside.hidden = !["browse", "post", "preview", "bulk"].includes(mode);
+      ui.browse.hidden = ui.compose.hidden = ui.reload.hidden = ui.bulk.hidden = mode !== "browse";
+      ui.bar.hidden = ui.privacy.hidden = mode === "bulk";
+      ui.bulkPanel.hidden = mode !== "bulk";
       ui.post.hidden = mode !== "post";
       ui.preview.hidden = mode !== "preview";
       ui.privacy.textContent = mode === "browse" && bySenior
@@ -134,6 +166,7 @@
     }
 
     function clearRoom() {
+      bulk.reset();
       clearDraft();
       clearFilters();
       setSearchMode(false);
@@ -147,9 +180,10 @@
 
     function setBusy(value) {
       busy = value;
+      ui.bulkPanel.inert = value;
       dialog.setAttribute("aria-busy", String(value));
       for (const button of dialog.querySelectorAll("button")) {
-        if (button !== ui.close) button.disabled = value;
+        if (button !== ui.close && !ui.bulkPanel.contains(button)) button.disabled = value;
       }
     }
 
@@ -198,6 +232,7 @@
       if (post.year) top.append(element("span", post.year + "年度"));
       top.append(element("span", post.track));
       if (post.stage !== "非公開") top.append(element("span", post.stage));
+      if (post.status && post.status !== "非公開") top.append(element("span", global.SHUKATSU_LAB_BULK.statusText(post)));
       if (post.mine) top.append(element("span", "自分の投稿"));
       article.append(top);
       if (post.note) article.append(element("p", post.note));
@@ -289,7 +324,7 @@
     }
 
     // Closing or switching accounts invalidates every outstanding response, including chained reads.
-    async function run(action = "lab_room", args = {}) {
+    async function run(action = "lab_room", args = {}, fromSelection = false) {
       if (!scope || !dialog.open || busy) return;
       const token = generation;
       const active = () => token === generation && dialog.open;
@@ -333,6 +368,15 @@
             clearFilters();
             setSearchMode(false);
             success = "選考体験を匿名で投稿しました。";
+          } else if (action === "lab_share_applications") {
+            if (!data || !Number.isInteger(data.inserted) || !Number.isInteger(data.updated)) throw new Error();
+            success = "研究室に匿名で共有しました。新規 " + data.inserted + "件、更新 " + data.updated + "件"
+              + (data.unchanged ? "、変更なし " + data.unchanged + "件" : "") + "。";
+            bulk.reset();
+            clearFilters();
+            setSearchMode(false);
+            ui.mine.checked = true;
+            if (fromSelection) finishSelection();
           } else if (action === "lab_set_listing") {
             newPostId = args.p_id;
             success = !data ? "掲載設定を変更できませんでした。"
@@ -348,16 +392,23 @@
         if (error) throw error;
         showRoom(data, newPostId);
         notice(success);
+        if (action === "lab_room" && fromSelection && data.member) startBulk(true);
       } catch (error) {
         if (!active()) return;
-        if (reading || error?.code === "42501") {
+        if (error?.code === "42501") entrance.setMember(false, true);
+        if (reading || error?.code === "42501" || error?.message === "lab_share_conflict") {
           clearRoom();
           view("retry");
-          notice(success + "研究室の部屋を読み込めませんでした。通信とログイン状態を確認してください。", true);
+          notice(error?.message === "lab_share_conflict"
+            ? "別の端末で投稿が変更されたため、今回は共有しませんでした。再読み込みしてから内容を確認してください。"
+            : success + "研究室の部屋を読み込めませんでした。通信とログイン状態を確認してください。", true);
         } else {
           const messages = {
             lab_contact: "ID・連絡先・電話番号・URLは共有できません。投稿を修正してください。",
             lab_invalid_post: "企業名やメモを確認してください。",
+            lab_share_invalid: "対象の企業名・種別・状況・年度を確認してください。今回は共有されていません。",
+            lab_share_limit: "一括共有の新規投稿は24時間に500件までです。件数を減らすか、時間をおいて再度お試しください。",
+            lab_share_duplicate: "同じ企業・年度・選考種別の選考を1件に絞ってください。",
             lab_post_limit: "投稿は24時間に30件までです。時間をおいて再度お試しください。"
           };
           notice(messages[error?.message] || "処理結果を確認できませんでした。部屋を開き直して状況を確認してください。", true);
@@ -367,15 +418,18 @@
       }
     }
 
-    function openRoom() {
+    function openRoom(fromSelection = false) {
       if (!scope || dialog.open) return;
       reset();
       dialog.showModal();
-      run();
+      run("lab_room", {}, fromSelection);
     }
-    open.addEventListener("click", openRoom);
-    calendar.addEventListener("click", openRoom);
+    open.addEventListener("click", () => openRoom());
+    calendar.addEventListener("click", () => openRoom());
+    share.addEventListener("click", () => { if (!share.hidden && !share.disabled) openRoom(true); });
+    ui.bulk.addEventListener("click", () => startBulk(false));
     function mayClose() {
+      if (!ui.bulkPanel.hidden && busy) return global.confirm("共有を送信中です。閉じても送信は取り消されません。閉じますか？");
       return (!preview && !field("company").value && !field("note").value)
         || global.confirm(busy ? "通信中です。閉じても送信は取り消されません。閉じますか？" : "入力した投稿内容を破棄しますか？");
     }

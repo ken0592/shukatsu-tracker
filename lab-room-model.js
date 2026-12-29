@@ -70,7 +70,9 @@
     const matchesCompany = company => !keyword || normalize(company).includes(keyword)
       || Boolean(keyQuery && companyKey(company).includes(keyQuery));
     const matchesFields = post => (yearFilter === null || post.year === yearFilter)
-      && (!trackFilter || post.track === trackFilter) && (!stageFilter || post.stage === stageFilter)
+      && (!trackFilter || post.track === trackFilter)
+      && (!stageFilter || (stageFilter.startsWith("status:") ? post.status === stageFilter.slice(7)
+        : post.stage === stageFilter && (!post.status || post.status === "非公開")))
       && (mine !== true || post.mine === true);
     return { keyword, matchesCompany, matchesFields };
   }

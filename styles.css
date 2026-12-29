@@ -965,6 +965,43 @@ body:has(#archiveSelectionBar:not([hidden])) .toast { bottom: 110px; }
   body:has(#archiveSelectionBar:not([hidden])) { padding-bottom: calc(135px + env(safe-area-inset-bottom)); }
   body:has(#archiveSelectionBar:not([hidden])) .toast { bottom: 144px; }
 }
+/* The extra row is needed only when laboratory sharing is available. */
+#archiveSelectionBar:has(#shareSelectedCompanies:not([hidden])) {
+  width: min(760px, calc(100% - 20px));
+  grid-template-columns: minmax(90px, 1fr) repeat(4, auto);
+}
+@media (min-width: 581px) and (max-width: 680px) {
+  #archiveSelectionBar:has(#shareSelectedCompanies:not([hidden])) { gap: 5px; padding-inline: 8px; }
+  #archiveSelectionBar:has(#shareSelectedCompanies:not([hidden])) button { padding-inline: 6px; font-size: 13px; }
+  #archiveSelectionBar:has(#shareSelectedCompanies:not([hidden])) .ui-icon { display: none; }
+}
+@media (max-width: 580px) {
+  #archiveSelectionBar:has(#shareSelectedCompanies:not([hidden])) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+    padding: 8px;
+    max-height: 55dvh;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  #archiveSelectionBar:has(#shareSelectedCompanies:not([hidden])) button {
+    min-height: 44px;
+    min-width: 0;
+    padding: 6px 4px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  #archiveSelectionBar:has(#shareSelectedCompanies:not([hidden])) #moveSelectedCompanies { grid-column: 1 / -1; }
+  body:has(#archiveSelectionBar:not([hidden]) #shareSelectedCompanies:not([hidden])) {
+    padding-bottom: calc(210px + env(safe-area-inset-bottom));
+  }
+  body:has(#archiveSelectionBar:not([hidden]) #shareSelectedCompanies:not([hidden])) :is(.toast, .operation-undo) {
+    bottom: calc(210px + env(safe-area-inset-bottom));
+  }
+  body:has(#archiveSelectionBar:not([hidden]) #shareSelectedCompanies:not([hidden])) #companyList.is-selecting .company-group-card {
+    scroll-margin-bottom: 230px;
+  }
+}
 #archiveCount { font-variant-numeric: tabular-nums; }
 .archive-tools {
   display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center;

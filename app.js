@@ -391,7 +391,21 @@ const detailSwipeState = {
 const scratchpad = window.SHUKATSU_SCRATCHPAD?.mount();
 const labRoom = window.SHUKATSU_LAB_ROOM?.mount({
   client: supabaseClient,
-  entries: () => state.entries
+  entries: () => state.entries,
+  simpleStatus,
+  shareSource(selectedOnly) {
+    if (state.loading || state.cloudLoadError || state.pendingStatusChanges.size) return null;
+    if (!selectedOnly) return { entries: activeEntries() };
+    const selection = state.archiveSelection;
+    if (!selection?.keys.size || archiveUnavailable()) return null;
+    const groups = archiveTargets("", selection.keys);
+    const visible = new Set(selection.buttons.map(button => button.dataset.selectCompany));
+    return {
+      entries: groups.flatMap(group => group.entries),
+      hiddenCount: groups.filter(group => !visible.has(group.key)).length
+    };
+  },
+  finishSelection: endArchiveSelection
 });
 state.personalSync = window.SHUKATSU_PERSONAL_SYNC?.createStore({
   storage: () => window.localStorage,
@@ -5142,6 +5156,8 @@ function updateArchiveSelectionBar() {
   els.selectVisibleCompanies.disabled = state.archiveSaving || !buttons.length;
   els.cancelCompanySelection.disabled = state.archiveSaving;
   els.moveSelectedCompanies.disabled = !keys.size || archiveUnavailable();
+  const share = document.querySelector("#shareSelectedCompanies");
+  if (share) share.disabled = els.moveSelectedCompanies.disabled;
   els.moveSelectedCompanies.querySelector("span").textContent = state.archiveSaving ? "保存中…" : view ? "企業一覧に戻す" : "アーカイブに移す";
 }
 
