@@ -1,5 +1,8 @@
+import { townMaterials } from "./lab-town-materials.js";
+
 // One world unit is one QR module. A lot always has the same footprint,
 // height and silhouette, even when a different invitation is issued.
+export const townFocalLength = 260;
 const TAU = Math.PI * 2;
 const palettes = {
   spring: { slate: [0x413562, 0x81365b, 0x463064], snow: 0xffe7ed, leaf: 0x902d58, bloom: 0xffcadf, trim: 0xffacbe },
@@ -31,7 +34,20 @@ function enamel(c, dark, finder = false) {
 
 export function buildTown(matrix, season, lit) {
   const theme = palettes[season] || palettes.winter;
-  const vertices = [], lamps = [];
+  const vertices = [], lamps = [], lots = [];
+  // Set each block back by its roof height so the eaves, spires and
+  // pavements register on the same physical grid through the overhead lens.
+  // These offsets are baked into the static model, never animated.
+  const setbacks = [];
+  function block(height) { setbacks.push([vertices.length,height,lamps.length]); }
+  function plot(kind,x,z,w,d,h,style=0) {
+    const lot = {kind,x,z,w,d,h,style};
+    for(let a=0; a<w; a++) for(let b=0; b<d; b++) {
+      const u=x+a-(w-1)/2, v=z+b-(d-1)/2;
+      lots[u+20+(v+20)*41]=lot;
+    }
+    return lot;
+  }
   const ink = (x, z) => matrix[z + 20][x + 20];
   let seed = 314;
   function rand() {
@@ -168,6 +184,8 @@ export function buildTown(matrix, season, lit) {
     cone(x,z,y+peak+.65,.22,0,.47,cap);
   }
   function tower() {
+    block(22);
+    plot("clock",0,0,7,7,19);
     box(0,0,0,6.8,6.8,2,navy,navy,brass);
     box(0,0,2,5.85,5.85,10.5,0x38223a,navy,0xa4503e);
     box(0,0,12.48,6.56,6.56,.46,navy,navy,gold);
@@ -209,6 +227,10 @@ export function buildTown(matrix, season, lit) {
     }
   }
   function gate(x,z) {
+    // The three gate walls lean inward along the viewing rays to protect
+    // the pale courtyard around each alignment target, at every height.
+    block(-1);
+    plot("gate",x,z,7,7,4);
     for (let i = 0; i < 4; i++) {
       const dx = [0,3,0,-3][i], dz = [3,0,-3,0][i];
       const w = dx ? 1 : 7, d = dz ? 1 : 7;
@@ -224,6 +246,7 @@ export function buildTown(matrix, season, lit) {
       box(x+a,z+b,2.8,1,1,.83,brass,navy,0x844827);
       cone(x+a,z+b,3.63,.5,0,1.44,theme.slate[0],8);
     }
+
     box(x,z,0,2.82,2.82,6.95,0x4d324a,navy,0xbb7455);
     for (let i = 0; i < 4; i++) {
       const { panel } = wall(x,z,2.82,2.82,i);
@@ -235,15 +258,22 @@ export function buildTown(matrix, season, lit) {
   }
   function house(x,z,w,d) {
     const gable = w <= d, span = gable ? w : d;
-    const h = 2.35 + (1-Math.hypot(x,z)/34) * (1+rand()*7);
+    const h = 2.1 + (1-Math.hypot(x,z)/36) * (1+rand()*6.4);
     const peak = span*(.49+rand()*.4);
-    const c = [0x9e5241,0xbd7543,0x426385,0x6e4455,0x22656a,0x86554f][Math.floor(rand()*6)];
+    block(h+peak*.32);
+    const style = Math.floor(rand()*6);
+    const c = [0xaa5442,0xd28d5b,0x426385,0x814155,0x22656a,0x836353][style];
+    const lot = plot("house",x,z,w,d,h,style);
     const slate = theme.slate[Math.floor(rand()*3)];
-    const height = (a,b) => h + peak * (1 - Math.abs(gable ? a : b)*2/span);
+    lot.hipped = style===2 || style===4 || style===5 || w===d;
+    const height = (a,b) => {
+      const eave = lot.hipped ? Math.min(w/2-Math.abs(a),d/2-Math.abs(b)) : span/2-Math.abs(gable ? a : b);
+      return h + peak*2*eave/span;
+    };
     box(x,z,0,w-.13,d-.13,h,0x1d1930,null,c);
     for (let i = 0; i < 4; i++) {
       const { p, panel, width } = wall(x,z,w-.13,d-.13,i);
-      if (gable === (i%2 === 0)) {
+      if (!lot.hipped && gable === (i%2 === 0)) {
         tri(p(-width/2,h-.03),p(width/2,h-.03),p(0,h+peak-.04),shade(c,-.06),shade(c,-.38),shade(c,-.42));
         for (const dir of [-1,1]) {
           quad(p(width/2*dir,h,.04),p(0,h+peak,.04),p(0,h+peak-.1,.04),p(width/2*dir,h-.1,.04),brass,gold);
@@ -268,16 +298,33 @@ export function buildTown(matrix, season, lit) {
       }
     }
     roof(x,z,w,d,height,slate);
-    if (rand() < .48) {
+    if (rand() < .77) {
       const u = x + (w-1)/2, v = z + (d-1)/2;
-      box(u,v,h-.22,.29,.32,1.84,0x572338,enamel(ink(u,v) ? navy : theme.snow,ink(u,v)),brass);
+      const top = height(u-x,v-z)+.84;
+      lot.chimney = true;
+      box(u,v,h-.22,.35,.38,top-h+.22,0x572338,navy,0xab6954);
+      box(u,v,top,.46,.46,.14,brass,enamel(ink(u,v) ? navy : theme.snow,ink(u,v)),light);
     }
   }
+  // The small square pool occupies the alignment mark opposite the gates.
+  function fountain() {
+    block(.6);
+    plot("fountain",14,14,5,5,1);
+    box(14,14,0,5,5,.46,navy,navy,ice);
+    box(14,14,.46,4.85,4.85,.14,brass,navy,gold);
+    box(14,14,.6,3.48,3.48,.1,ice,0xa6ecfd);
+    cone(14,14,.7,.42,.14,1.1,brass);
+    cone(14,14,1.8,.15,.67,.27,brass);
+    cone(14,14,2.07,.67,.12,.08,ice);
+    cone(14,14,2.15,.12,0,.75,ice);
+  }
   function tree(x,z) {
-    const h = 1.25+rand()*2.72;
+    const h = 1.35+rand()*2.54;
+    block(h*.4);
+    plot("tree",x,z,1,1,h);
     const c = ink(x,z) ? theme.leaf : theme.bloom;
     // Individual fir whorls and rounded blossom crowns occupy only their own tile.
-    if (season === "winter" || season === "summer" && rand() < .55) {
+    if (season === "winter" || season === "summer" && (x+z)%2 === 0) {
       for (let j=0; j<3; j++) cone(x,z,h*(.07+.23*j),.52-j*.085,0,h*.47,shade(c,j*.04),7);
     } else {
       box(x,z,0,.15,.15,h*.64,brass);
@@ -287,6 +334,7 @@ export function buildTown(matrix, season, lit) {
     }
   }
   plinth();
+  plate(0,0,.003,41,41,theme.snow);
   const occupied = new Set();
   function reserve(x,z,w,d) {
     for (let u=x; u<x+w; u++) for (let v=z; v<z+d; v++) occupied.add(u+v*41);
@@ -303,14 +351,21 @@ export function buildTown(matrix, season, lit) {
     reserve(x-3,z-3,7,7);
     gate(x,z);
   }
-  // Separate residential blocks with lanes. The random stream is independent
-  // of the QR payload so the streets stay put on issue or revocation.
-  for (let z=-19; z<20; z++) for (let x=-19; x<20; x++) {
-    if (rand() > .17 || Math.abs(x) < 2 || Math.abs(z) < 2) continue;
-    const w = 2+Math.floor(rand()*3), d = 2+Math.floor(rand()*3);
-    if (fits(x,z,w,d) && (x+w<=-1 || x>=2) && (z+d<=-1 || z>=2)) {
-      reserve(x,z,w,d);
-      house(x+(w-1)/2,z+(d-1)/2,w,d);
+  reserve(12,12,5,5);
+  fountain();
+  // Keep a continuous processional avenue on each side of the clock square.
+  // Short terraces give the streets a readable rhythm even on small screens.
+  for (const sx of [-1,1]) for (const sz of [-1,1]) {
+    for(const [a,b,width,depth] of [
+      [2,6,4,3],[2,10,4,3],[2,14,3,4],[6,2,3,4],[10,2,4,3],[15,2,4,3],
+      [7,7,3,4],[11,6,4,3],[16,6,4,3],[7,12,3,3],[11,10,3,3],
+      [15,10,4,3],[6,16,4,4],[11,14,2,4],[14,15,3,4],[18,15,3,4]
+    ]) {
+      const x = sx*(a+(width-1)/2), z = sz*(b+(depth-1)/2);
+      const left=x-(width-1)/2, back=z-(depth-1)/2;
+      if(!fits(left,back,width,depth)) continue;
+      reserve(left,back,width,depth);
+      house(x,z,width,depth);
     }
   }
   for (let z=-20; z<=20; z++) for (let x=-20; x<=20; x++) {
@@ -318,13 +373,36 @@ export function buildTown(matrix, season, lit) {
     const dark = ink(x,z);
     const c = dark ? theme.slate[0] : theme.snow;
     const shadow = occupied.has(x-1+z*41) || occupied.has(x+(z-1)*41);
+    block(0);
     plate(x,z,.008,1,1,enamel(shade(c,shadow ? -.45 : -.14),dark),enamel(c,dark));
-    if (Math.abs(x)<1 || Math.abs(z)<1 || rand() < .38) continue;
-    if (rand() < .14) {
+    plot("path",x,z,1,1,0);
+    const band = Math.min(Math.abs(x),Math.abs(z));
+    const distance = Math.max(Math.abs(x),Math.abs(z));
+    if (band===0 || distance===4) continue;
+    if (band===1 ? distance%3 === 0 : rand() < .09) {
+      block(1.8);
+      plot("lamp",x,z,1,1,1.8);
       box(x,z,.01,.11,.11,1.4,navy);
       box(x,z,1.4,.32,.32,.5,0xff942d,c,light);
       lamps.push([x,1.72,z,1.8]);
-    } else tree(x,z);
+    } else if (band===1 ? distance%3===1 : rand()<.6) tree(x,z);
   }
-  return { vertices: new Float32Array(vertices), lamps };
+  const mesh = new Float32Array(vertices);
+  const atlas=townMaterials(mesh,lots,matrix,season);
+  setbacks.push([mesh.length,0,lamps.length]);
+  for(let k=0; k<setbacks.length-1; k++) {
+    const [start,level,firstLamp] = setbacks[k];
+    if(!level) continue;
+    for(let i=start; i<setbacks[k+1][0]; i+=6) {
+      const scale=1-(level<0 ? mesh[i+1] : level)/townFocalLength;
+      mesh[i]*=scale;
+      mesh[i+2]*=scale;
+    }
+    for(let i=firstLamp; i<setbacks[k+1][2]; i++) {
+      const scale=1-(level<0 ? lamps[i][1] : level)/townFocalLength;
+      lamps[i][0]*=scale;
+      lamps[i][2]*=scale;
+    }
+  }
+  return { vertices: mesh, lamps, atlas };
 }

@@ -1,4 +1,4 @@
-import { buildTown } from "./lab-town.js";
+import { buildTown, townFocalLength } from "./lab-town.js";
 import { createRenderer } from "./lab-town-renderer.js";
 
 const TAU = Math.PI * 2;
@@ -10,21 +10,23 @@ const night = {
   spring: ["#bd72ae","#fff0bc","#ffd0e1"]
 };
 
-// Only the camera changes on the way to the overhead view. At the pole
-// (x,z) maps directly to (column,row), independent of building height.
+// The camera travels from street level to directly over the clock.
+// Leave room for the closest edge and for the tip of the spire.
 function camera(w,h,angle,t) {
   const yaw = angle * (1-t), pitch = .365 + (Math.PI/2-.365)*t;
   const c = Math.cos(yaw), s = Math.sin(yaw);
   const up = Math.sin(pitch), forward = t === 1 ? 0 : Math.cos(pitch);
   const span = 25 * (Math.SQRT2*(1-t) + (Math.abs(c)+Math.abs(s))*t);
-  const above = Math.max(32*forward,span*up+7*forward), below = span*up+4*forward;
+  const above = Math.max(32*forward/(1-32*up/townFocalLength),span*up+7*forward);
+  const below = (span*up+4*forward)/(1-span*forward/townFocalLength);
   const unit = Math.min(w/(2*span+3),h/(above+below+3.2));
   return [unit*c, 0, -unit*s, w/2,
     unit*s*up, -unit*forward, unit*c*up, h/2 + (above-below)*unit/2,
-    s*forward, up, c*forward, 0];
+    s*forward, up, c*forward, 0, 1/townFocalLength];
 }
 function project(p,x,y,z) {
-  return [p[0]*x+p[1]*y+p[2]*z+p[3], p[4]*x+p[5]*y+p[6]*z+p[7]];
+  const w=1-(p[8]*x+p[9]*y+p[10]*z)*p[12];
+  return [(p[0]*x+p[1]*y+p[2]*z)/w+p[3], (p[4]*x+p[5]*y+p[6]*z)/w+p[7]];
 }
 function halo(ctx,x,y,r,color,alpha) {
   const g = ctx.createRadialGradient(x,y,0,x,y,r);
@@ -83,7 +85,8 @@ function illuminations(ctx,p,lamps,lit,t) {
   halo(ctx,a,b,unit*6,"#ff993f",alpha*(lit ? .78 : .22));
   const [x,y] = project(p,0,31,0);
   for(const [u,v] of [[-17,-17],[-17,17],[17,-17]]) {
-    const [i,j]=project(p,u,12.61,v);
+    const scale=1-12.61/townFocalLength;
+    const [i,j]=project(p,u*scale,12.61,v*scale);
     halo(ctx,i,j,unit*2.1,"#ff974b",.5*alpha);
     ctx.globalAlpha=alpha;
     star(ctx,i,j,unit*.52,"#ffe99f");
@@ -159,7 +162,7 @@ export function createRoom(canvas, currentSeason) {
     const stillMode=reduced();
     if(rebuild) {
       const town=buildTown(matrix,currentSeason,lit);
-      renderer.setMesh(town.vertices);
+      renderer.setMesh(town.vertices,town.atlas);
       lamps=town.lamps;
       rebuild=false; dirty=true;
     }

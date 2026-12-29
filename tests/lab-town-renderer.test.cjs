@@ -31,7 +31,7 @@ function setup(gl = null) {
       return canvas;
     }
   };
-  const env = { document, Float32Array, Uint8ClampedArray };
+  const env = { document, Float32Array, Uint8Array, Uint8ClampedArray };
   vm.runInNewContext(source.replace("export function createRenderer", "function createRenderer"), env);
   const renderer = env.createRenderer();
   const drawn = [];
@@ -44,16 +44,17 @@ function mockGL() {
     calls, VERTEX_SHADER: 1, FRAGMENT_SHADER: 2, COMPILE_STATUS: 3, LINK_STATUS: 4,
     ARRAY_BUFFER: 5, STATIC_DRAW: 6, DEPTH_TEST: 7, LESS: 8, CULL_FACE: 9,
     BLEND: 10, COLOR_BUFFER_BIT: 16, DEPTH_BUFFER_BIT: 32, FLOAT: 11, TRIANGLES: 12,
-    createShader: () => ({}), createProgram: () => ({}), createBuffer: () => ({}),
+    createShader: () => ({}), createProgram: () => ({}), createBuffer: () => ({}), createTexture: () => ({}),
     getShaderParameter: () => true, getProgramParameter: () => true,
-    getAttribLocation: (_p, name) => name === "position" ? 0 : 1,
+    getAttribLocation: (_p, name) => ({ position: 0, colour: 1, texcoord: 2 })[name],
     getUniformLocation: (_p, name) => ({ name }),
     isContextLost: () => false
   };
   for (const name of ["shaderSource","compileShader","attachShader","linkProgram","bindBuffer","bufferData",
     "viewport","clearColor","clearDepth","enable","depthFunc","disable","clear","useProgram",
     "enableVertexAttribArray","vertexAttribPointer","uniform4fv","uniform2f","drawArrays",
-    "deleteBuffer","deleteProgram","deleteShader"]) gl[name] = (...args) => calls.push([name, ...args]);
+    "deleteBuffer","deleteProgram","deleteShader","deleteTexture","activeTexture","bindTexture","texParameteri",
+    "texImage2D","pixelStorei","disableVertexAttribArray","vertexAttrib2f","uniform1i","uniform1f"]) gl[name] = (...args) => calls.push([name, ...args]);
   return gl;
 }
 test("software rendering uses depth, interpolates colour and clears each frame", () => {
@@ -115,4 +116,89 @@ test("shader failure falls back without affecting the destination", () => {
   h.renderer.draw(h.ctx, 4, 4, projection);
   assert.equal(h.canvases[1].image.data[0], 255);
   h.renderer.destroy();
+});
+
+function atlas(uv) {
+  return {
+    size: 2,
+    pixels: new Uint8Array([255,0,0,255, 0,255,0,255, 0,0,255,255, 255,255,255,255]),
+    uv: new Float32Array(uv)
+  };
+}
+test("software samples the top-down atlas at texel centres and interpolates without tint", () => {
+  const h = setup();
+  const pixel = (x, y) => Array.from(h.canvases[1].image.data.slice((y*4+x)*4, (y*4+x)*4+4));
+  const mesh = tri(1, green);
+  for (const [uv, expected] of [
+    [[.25,.25], [255,0,0,255]], [[.75,.25], [0,255,0,255]],
+    [[.25,.75], [0,0,255,255]], [[.75,.75], [255,255,255,255]],
+    [[.5,.5], [128,128,128,255]], [[0,0], [255,0,0,255]], [[1,1], [255,255,255,255]]
+  ]) {
+    h.renderer.setMesh(mesh, atlas([...uv, ...uv, ...uv]));
+    h.renderer.draw(h.ctx, 4, 4, projection);
+    assert.deepEqual(pixel(0, 0), expected);
+  }
+  h.renderer.setMesh(mesh, atlas([.25,.25, .75,.25, .25,.75]));
+  h.renderer.draw(h.ctx, 4, 4, projection);
+  assert.deepEqual(pixel(0, 0), [199,32,32,255]);
+  h.renderer.setMesh(mesh, atlas([-1,-1, -1,-1, -1,-1]));
+  h.renderer.draw(h.ctx, 4, 4, projection);
+  assert.deepEqual(pixel(0, 0), [0,255,0,255]);
+  h.renderer.destroy();
+});
+test("GPU uploads unflipped atlas and UVs again after restoration, and frees resources", () => {
+  const gl = mockGL(), h = setup(gl), texture = atlas([.25,.25, .75,.25, .25,.75]);
+  h.renderer.setMesh(tri(1, red), texture);
+  h.renderer.draw(h.ctx, 4, 4, projection);
+  assert.ok(gl.calls.some(([name, , , , w, h, , , , pixels]) => name === "texImage2D" && w === 2 && h === 2 && pixels === texture.pixels));
+  assert.ok(gl.calls.some(([name, , flip]) => name === "pixelStorei" && flip === false));
+  assert.ok(gl.calls.some(([name, , data]) => name === "bufferData" && data === texture.uv));
+  assert.ok(gl.calls.some(([name, index, size]) => name === "vertexAttribPointer" && index === 2 && size === 2));
+  h.canvases[0].events.get("webglcontextlost")({ preventDefault() {} });
+  h.canvases[0].events.get("webglcontextrestored")();
+  assert.equal(gl.calls.filter(([name, , , , w]) => name === "texImage2D" && w === 2).length, 2);
+  h.renderer.setMesh(tri(1, red));
+  h.renderer.draw(h.ctx, 4, 4, projection);
+  assert.ok(gl.calls.some(([name, index, u, v]) => name === "vertexAttrib2f" && index === 2 && u === -1 && v === -1));
+  h.renderer.destroy();
+  assert.ok(gl.calls.some(([name]) => name === "deleteTexture"));
+});
+test("rejects malformed atlases without replacing the previous mesh", () => {
+  const h = setup(), mesh = tri(1, red);
+  h.renderer.setMesh(mesh);
+  assert.throws(() => h.renderer.setMesh(mesh, { ...atlas([0,0,0,0,0,0]), size: 0 }), /atlas/);
+  assert.throws(() => h.renderer.setMesh(mesh, atlas([0,0])), /atlas/);
+  h.renderer.draw(h.ctx, 4, 4, projection);
+  assert.equal(h.canvases[1].image.data[0], 255);
+  h.renderer.destroy();
+});
+
+test("perspective uses the projection centre and corrects vertex colours and UVs", () => {
+  const h = setup();
+  const mesh = new Float32Array([0,0,0,...red, 4,0,50,...green, 0,4,0,...blue]);
+  const p = [1,0,0,4, 0,1,0,4, 0,0,1,0, .005];
+  const pixel = () => Array.from(h.canvases[1].image.data.slice((4*12+4)*4, (4*12+4)*4+4));
+  h.renderer.setMesh(mesh);
+  h.renderer.draw(h.ctx, 12, 12, p);
+  assert.deepEqual(pixel(), [193,31,31,255]);
+  h.renderer.setMesh(mesh, atlas([.25,.25, .75,.25, .25,.75]));
+  h.renderer.draw(h.ctx, 12, 12, p);
+  assert.deepEqual(pixel(), [201,31,31,255]);
+  h.renderer.destroy();
+});
+test("zero or omitted perspective retains orthographic output", () => {
+  const h = setup();
+  h.renderer.setMesh(tri(50, red, green, blue));
+  h.renderer.draw(h.ctx, 4, 4, projection);
+  const before = h.canvases[1].image.data.slice();
+  h.renderer.draw(h.ctx, 4, 4, [...projection, 0]);
+  assert.deepEqual(h.canvases[1].image.data, before);
+  h.renderer.destroy();
+  const gl = mockGL(), g = setup(gl);
+  g.renderer.setMesh(tri(1, red));
+  g.renderer.draw(g.ctx, 4, 4, [...projection, .005]);
+  assert.ok(gl.calls.some(([name, location, value]) => name === "uniform1f" && location.name === "inverseFocal" && value === .005));
+  g.renderer.draw(g.ctx, 4, 4, projection);
+  assert.ok(gl.calls.some(([name, location, value]) => name === "uniform1f" && location.name === "inverseFocal" && value === 0));
+  g.renderer.destroy();
 });

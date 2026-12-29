@@ -27,6 +27,7 @@ function setup(reduced = false) {
   const meshes = [], cameras = [];
   const env = { document, window: { matchMedia: () => ({ matches: false }), devicePixelRatio: 3,
       SHUKATSU_INVITE_QR: { matrix } },
+    townFocalLength: require("../lab-town.js").townFocalLength,
     buildTown: (code, season, lit) => ({ vertices: {code,season,lit}, lamps: [] }),
     createRenderer: () => ({
       setMesh(v) { meshes.push(v); },
