@@ -1,11 +1,13 @@
 import { buildGantry } from "./lab-gantry.js";
 
 // +Y points up, +Z faces the pier. The launch stand is fixed scenery.
-// Only the three curved rocket shells carry code modules.
-const { sin, cos, hypot, PI, min, max, abs, floor } = Math;
+// Only fixed, upward-facing parts of the vehicle carry code modules.
+const { sin, cos, hypot, PI, min, max, abs, floor, sqrt } = Math;
 const clamp = v => max(0, min(1, v));
 const smooth = t => t * t * (3 - 2 * t);
 const ink = 0x182638, steel = 0x788da5, white = 0xe9edf1, orange = 0xf56723;
+const unit = .3, booster = 16.5*unit;
+const half = 20, border = 5;
 const amber = 0xffb446, ice = 0xb9efff;
 
 function geometry() {
@@ -72,10 +74,83 @@ function geometry() {
     }
   }
   function light(x,y,z,color,r) { lamps.push({x,y,z,color,r}); }
-  const tools = {box, beam, light, lathe};
+  // Assign a QR address to the actual triangles at construction time.
+  // Painted metal has a negative packed colour, while tile addresses are
+  // nonnegative. No texture projection or new geometry during the orbit.
+  function tile(i,j) {
+    return max(abs(i),abs(j))>half ? 0xfffefdfc|0 : (j+half)*41+i+half;
+  }
+  function plate(x,z,y,poly) {
+    const a=point(poly[0][0],y,poly[0][1]);
+    let b=point(poly[1][0],y,poly[1][1]);
+    const address=tile(x,z);
+    for(let k=2;k<poly.length;k++) {
+      const c=point(poly[k][0],y,poly[k][1]);
+      faces.push(a,b,c,c,address);
+      b=c;
+    }
+  }
+  // Clip a horizontal ledge to the module boundaries. This keeps circular
+  // fairings round even where one square crosses several concentric rings.
+  function trim(poly,axis,edge,dir) {
+    const out=[];
+    let a=poly.at(-1);
+    for(const b of poly) {
+      const inside=(b[axis]-edge)*dir>=0;
+      if(inside!==((a[axis]-edge)*dir>=0)) {
+        const k=(edge-a[axis])/(b[axis]-a[axis]);
+        out.push([a[0]+(b[0]-a[0])*k,a[1]+(b[1]-a[1])*k]);
+      }
+      if(inside) out.push(b);
+      a=b;
+    }
+    return out;
+  }
+  function ledge(poly,y) {
+    const x=poly.map(v=>v[0]/unit+.5), z=poly.map(v=>v[1]/unit+.5);
+    const right=floor(max(...x)), end=floor(max(...z));
+    for(let i=floor(min(...x));i<=right;i++) {
+      const strip=trim(trim(poly,0,(i-.5)*unit,1),0,(i+.5)*unit,-1);
+      if(strip.length<3) continue;
+      for(let j=floor(min(...z));j<=end;j++) {
+        const part=trim(trim(strip,1,(j-.5)*unit,1),1,(j+.5)*unit,-1);
+        if(part.length>=3) plate(i,j,y,part);
+      }
+    }
+  }
+  function fairing(x,z,radius,y,height,levels,n) {
+    const rim=(a,r)=>[x+sin(a)*r,z+cos(a)*r];
+    for(let level=0;level<levels;level++) {
+      const r=radius*(1-level/levels), inner=radius*(1-(level+1)/levels);
+      const low=y+height*sqrt(max(0,1-r/radius));
+      const top=y+height*sqrt(max(0,1-inner/radius));
+      const color=level>=levels*.79 ? orange : level===1 ? 0xbfcfe1 : white;
+      for(let k=0;k<n;k++) {
+        const a=k*2*PI/n, b=(k+1)*2*PI/n;
+        const p=rim(a,r), q=rim(b,r);
+        quad(point(p[0],low,p[1]),point(q[0],low,q[1]),point(q[0],top,q[1]),point(p[0],top,p[1]),
+          color,sin((a+b)/2),0,cos((a+b)/2));
+        ledge([p,q,rim(b,inner),rim(a,inner)],top);
+      }
+    }
+  }
+  const tools={box,beam,light,lathe};
   pad(tools);
+  // Keep the gantry and access bridges outside the footprint of the vehicle.
+  const start=points.length, firstLamp=lamps.length;
   buildGantry(tools);
-  return {xyz:new Float32Array(points), faces:new Int32Array(faces), lamps};
+  for(let i=start;i<points.length;i+=3) points[i]+=5.6;
+  for(let i=firstLamp;i<lamps.length;i++) lamps[i].x+=5.6;
+  // The vehicle is floodlit, the ground support is in shadow.
+  for(let i=4;i<faces.length;i+=5) {
+    const rgb=faces[i];
+    faces[i]=0xff000000 | ((rgb&0xfefefe)>>>1);
+  }
+  const vehicle=points.length;
+  const firstFace=faces.length;
+  rocket({...tools,fairing});
+  stabilizers({plate,quad,point});
+  return {xyz:new Float32Array(points),faces:new Int32Array(faces),vehicle,firstFace,lamps};
 }
 
 function pad({box,beam,light,lathe}) {
@@ -99,7 +174,7 @@ function pad({box,beam,light,lathe}) {
     }
     box(k*7,2.76,0,1,.68,6.8,ink);
     // Perimeter floodlight pylons.
-    const x = k*15.3, z = 3.6*k;
+    const x = k*16.3, z = 5.6*k;
     for(const j of [-1,1]) {
       beam(x+j*.85,.24,z,x+j*.24,14,z,.18,steel);
       beam(x,.24,z+j*.85,x,14,z+j*.24,.17,steel);
@@ -129,203 +204,114 @@ function pad({box,beam,light,lathe}) {
 const mix = (a,b,t) => a+(b-a)*t;
 const phase = (t,a,b) => smooth(clamp((t-a)/(b-a)));
 
-// The unfolded skin is 51 by 51, including five white modules on each side.
-// Each booster wraps fourteen columns, with the remaining 23 on the core.
-// The seam at the back of each cylinder becomes an edge of its strip.
-const sections = [
-  {first:0, count:14, side:-1, height:27.5},
-  {first:14, count:23, side:0, height:42},
-  {first:37, count:14, side:1, height:27.5}
-];
-const coreRings = [[0,0],[1,.89],[3,2.05],[5,2.81],[6,3.04],[8,3.19],[13,3.19],
-  [14,2.79],[15,2.79],[16,2.83],[17,2.78],[23,2.78],[24,2.86],[25,2.84],
-  [26,2.79],[43,2.79],[44,2.83],[46,2.8],[47,2.68],[48,2.6],[49,1.28],[51,2.05]];
-const boosterRings = [[0,0],[2,.75],[4,1.29],[6,1.55],[8,1.68],[10,1.68],
-  [11,1.69],[12,1.68],[44,1.68],[46,1.62],[47,1.58],[48,.82],[51,1.16]];
-function radius(rings,row) {
-  for(let k=1;k<rings.length;k++) {
-    const [end,b]=rings[k], [start,a]=rings[k-1];
-    if(row<=end) return mix(a,b,(row-start)/(end-start));
-  }
-}
-
-function paint(side,row,u) {
-  if(side) {
-    if(row<1 || row===10 || row===45) return orange;
-    if(row===11 || row===44 || row===46 || row>=48) return ink;
-    if(row===18 || row===27 || row===36 || row===47) return steel;
-    if(row>36 && row<43 && abs(u)<.5 && row%2===0) return ink;
-    if(row>=12 && row<44 && abs(u-side*3.5)<.18) return steel;
-    return white;
-  }
-  if(row<1 || row===15 || row===25 || (row>=26 && row<44) || row===46) return orange;
-  if(row===16 || row===23 || row===24 || row===44 || row===48 || row>=49) return ink;
-  if(row===13 || row===22 || row===47) return 0xa9bacc;
-  return white;
-}
-
-// Subdivide curved surfaces for the fairing, paint and metallic highlights.
-// Every sub-face retains the address of its parent module throughout flight.
-function skin() {
-  const shells=[];
-  let offset=0;
-  for(const section of sections) {
-    const {count,side,first}=section;
-    const rings=side ? boosterRings : coreRings;
-    const columns=[], rows=[];
-    for(let i=0;i<count;i++) {
-      const n=side ? 2 : abs(i+.5-count/2)<2 ? 6 : 2;
-      for(let k=0;k<n;k++) columns.push(i+k/n-count/2);
+function rocket({box,beam,lathe,fairing}) {
+  const silver = 0xb9c6d4, seam = 0x607286;
+  // Vacuum jacket, instrument bay, interstage and a curved payload fairing.
+  lathe(0,0,[
+    [3,1.95],[4.3,1.18,ink],[4.5,2.35,seam],[5.1,2.55,ink],
+    [5.35,2.55,orange],[6,2.55,white],[6.16,2.56,seam],[7.8,2.55,white],
+    [8,2.55,silver],[8.3,2.55,ink],[8.48,2.56,white],
+    [9,2.55,orange],[15.2,2.55,0xe55b1d],[15.28,2.56,0xb9411a],
+    [20.6,2.55,orange],[20.72,2.55,0xb7441c],[24,2.55,orange],
+    [24.35,2.56,white],[25.8,2.56,ink],[26,2.57,silver],[26.2,2.56,ink],
+    [31.2,2.55,white],[31.32,2.56,seam],[31.85,2.56,white],[32.25,2.54,orange],
+    [32.56,2.55,ink],[32.9,2.55,silver],[33.9,2.96,white],[34.08,2.98,silver],
+    [38.2,2.98,white]
+  ],48);
+  fairing(0,0,3.08,38.2,6.8,23,48);
+  for (const i of [-1,1]) {
+    // Painted roundel and chevron on both sides of the fairing.
+    const z = 2.972*i;
+    for(let k=-7;k<=7;k++) {
+      const s = k*.096;
+      box(0,36.4+s,z,2*sqrt(.50-s*s),.102,.031,0xef382a);
     }
-    columns.push(count/2);
-    for(let j=0;j<51;j++) {
-      const n=!side && (j>=8 && j<=11 || j>=17 && j<=21) ? 5 : 1;
-      for(let k=0;k<n;k++) rows.push(j+k/n);
+    for (const j of [-1,1]) {
+      beam(j*.82,27.4,2.56*i,0,29.9,2.56*i,.25,ink);
+      beam(j*.49,27.4,2.56*i,0,28.67,2.56*i,.15,orange);
     }
-    rows.push(51);
-    const radii=rows.map(j=>radius(rings,j));
-    const bands=[];
-    for(let j=0;j<rows.length-1;j++) {
-      const v=(rows[j]+rows[j+1])/2, row=floor(v);
-      const slope=(radii[j+1]-radii[j])*51/(section.height*(rows[j+1]-rows[j]));
-      const faces=[];
-      for(let i=0;i<columns.length-1;i++) {
-        const u=(columns[i]+columns[i+1])/2;
-        const col=first+floor(count/2+u);
-        let color=paint(side,row,u);
-        if(!side) {
-          if((u/.99)**2+((v-10)/1.07)**2<1) color=0xe23125;
-          if(v>=17.6 && v<21.2) {
-            if(abs(abs(u)-(v-17.6)*.29)<.18) color=ink;
-            else if(abs(u)<(v-19.1)*.19) color=orange;
-          }
-          if(row>23 && row<45 && abs(abs(u)-3)<.3) color=0xd8e0df;
-        }
-        const code=col>=5 && col<46 && row>=5 && row<46;
-        faces.push({x:col-5, y:row-5, code, color, a:2*PI*u/count});
+    box(1.81*i,17.1,1.81,.24,17.9,.24,white);
+    box(-1.81*i,17.1,-1.81,.24,17.9,.24,white);
+    // Strap-on boosters with corrugated nozzles, separation bands and feed lines.
+    for (const j of [-1,1]) {
+      const x = booster*i, bz = booster*j;
+      lathe(x,bz,[
+        [3,.99],[3.32,.96,seam],[4,.65,ink],[4.14,1.35,silver],[4.8,1.5,ink],
+        [5.1,1.5,orange],[6.3,1.5,white],[6.45,1.505,ink],[10.5,1.5,white],
+        [10.65,1.51,seam],[15.05,1.5,white],[15.2,1.51,seam],[19.55,1.5,white],
+        [19.72,1.51,seam],[22.4,1.5,white],[22.9,1.5,ink],[23.5,1.5,orange],
+        [24.3,1.5,white]
+      ],32);
+      fairing(x,bz,1.55,24.3,4.6,12,32);
+      box(x,17,bz+j*1.5,.17,11,.08,silver);
+      for(let k=0;k<5;k++) box(x,17.1+k*.48,bz+1.5*j,.42,.23,.035,ink);
+      for(const height of [8,19.7,22.8]) {
+        beam(1.75*i,height,1.75*j,x,height,bz,.44,steel);
+        beam(1.75*i,height+1.1,1.75*j,x,height,bz,.18,silver);
       }
-      bands.push({faces,slope});
     }
-    shells.push({...section,offset,columns,rows,radii,bands});
-    offset+=columns.length*rows.length*3;
   }
-  return {shells,size:offset};
 }
 
+
+// The sloping banks of stabilizers bridge the space between the core
+// and the four strap-on boosters. Cold white outer vanes form the margin.
+// Panels hidden inside a fairing are omitted, including its entire centre.
+function stabilizers({plate,quad,point}) {
+  const limit=half+border;
+  function level(i,j) {
+    const x=abs(i), z=abs(j), u=max(x,z), v=min(x,z);
+    if(u>limit) return 0;
+    if(hypot(x+.5,z+.5)*unit<3.065 ||
+        hypot(abs(x-16.5)+.5,abs(z-16.5)+.5)*unit<1.53) return 0;
+    if(u-v<=2 && v>=6 && u<=15) return 24.1-(u-8)*.067;
+    // Four pairs of flared tail fins. The narrow central vanes reach
+    // higher up the fuselage, the shorter ones surround the four engines.
+    if(v>=12) return 8.1+1.35*(25-u)+.23*(v-12);
+    const ridge=v<=1 ? 4.3 : v<=4 ? 1.1 : v<=8 ? 0 : 1.6;
+    return 4.7+(25-u)*(.72+ridge*.12);
+  }
+  for(let i=-limit;i<=limit;i++) for(let j=-limit;j<=limit;j++) {
+    const y=level(i,j);
+    if(!y) continue;
+    const x=i*unit,z=j*unit,d=unit/2;
+    plate(i,j,y,[[x-d,z-d],[x+d,z-d],[x+d,z+d],[x-d,z+d]]);
+    for(const [sx,sz] of [[0,1],[0,-1],[1,0],[-1,0]]) {
+      const other=level(i+sx,j+sz);
+      if(y<=other) continue;
+      const low=max(y-1.35,other || y-.23);
+      const x0=x+(sx+sz)*d,z0=z+(sz-sx)*d,x1=x+(sx-sz)*d,z1=z+(sz+sx)*d;
+      const edge=max(abs(i),abs(j));
+      const rib=min(abs(i),abs(j));
+      const color=edge===25 || edge===19 ? orange :
+        rib<=1 || rib>=9 && rib<12 ? steel : edge%6===0 ? ink : 0xaec0ce;
+      quad(point(x0,y,z0),point(x0,low,z0),point(x1,low,z1),point(x1,y,z1),color,sx,0,sz);
+    }
+  }
+}
+
+// One rigid orthographic orbit, with progressively finer pitch control near
+// the zenith. Neither panel positions nor paint colours depend on the view.
 export function camera(w,h,yaw,t,lift=0) {
-  // Follow the vehicle out of its cradle. The coast and tower leave the
-  // frame before the wings swing down, even on a wide phone in landscape.
-  const rise=phase(t,0,.43), drop=84*rise;
-  const angle=.18+phase(t,.28,1)*(PI/2-.18);
-  // Ease around the stack during separation to keep the three barrels
-  // visible from each of the four starting angles.
-  const orbit=phase(t,.1,.47)*(1-phase(t,.62,.96));
-  const heading=yaw+.27*(1-smooth(t))+orbit*(.53*cos(yaw)-.87*sin(yaw)-.47);
-  const c=cos(heading), s=sin(heading), up=sin(angle), side=cos(angle);
-  const tilt=phase(t,.39,.99)*PI/2;
-  const offset=(3.15+lift*.5)*(1-rise);
-  const scale=min(w/41,h/(56+lift));
-  return {w,h,c,s,up,side,scale,cx:w/2,cy:h/2-offset*scale,t,lift,drop,
-    roll:sin(tilt), upright:cos(tilt),offset};
+  const pitch=PI/2-(PI/2-.117)*(1-t)**2;
+  const heading=yaw+.116*(1-smooth(t));
+  const c=cos(heading),s=sin(heading),up=sin(pitch),side=cos(pitch);
+  const span=abs(c)+abs(s);
+  const footprint=unit*53.2*span;
+  const scale=min(w/(footprint+24*side),h/(footprint*up+(52+lift)*side));
+  const target=24-3*side+lift*(1-.5*side);
+  return {w,h,c,s,up,side,scale,cx:w/2,cy:h/2+target*side*scale,t,lift};
 }
 
-function projectStand(mesh,frame,view) {
-  if(view.t>=.43) return;
-  const {c,s,up,side,scale,cx,cy,lift,drop}=view;
-  const {xyz,faces}=mesh, p=frame.vertices;
-  for(let i=0;i<xyz.length;i+=3) {
-    const x=xyz[i], y=xyz[i+1]-24-lift-drop, z=xyz[i+2];
-    const d=s*x+c*z;
-    p[i]=cx+scale*(c*x-s*z);
-    p[i+1]=cy+scale*(up*d-side*y);
-    p[i+2]=side*d+up*y;
-  }
-  for(let i=0;i<faces.length;i+=5) {
-    const a=faces[i], b=faces[i+1], c=faces[i+2], d=faces[i+3], material=faces[i+4];
-    triangle(frame,a,b,c,material);
-    triangle(frame,a,c,d,material);
-  }
-}
-
-function boosterOffset(t) {
-  return 4.52+15.9*phase(t,.16,.62)-1.92*phase(t,.69,.977);
-}
-
-// Open each tube along the rear seam, preserving the arc length of each
-// ring as its curvature falls to zero. The tips extend last. The end rings
-// and outboard edges supply the quiet zone, not a plane behind the model.
-function unfold(mesh,frame,view) {
-  const {t,c,s,up,side,roll,upright,w,h}=view;
-  const p=frame.skin;
-  let mx=0,my=0;
-  for (const section of mesh.shells) {
-    const {offset,columns,rows,radii,count,side:wing,height}=section;
-    const axis=wing*boosterOffset(t);
-    const extend=phase(t,wing ? .30:.44,.91);
-    const centerY=(height/2-21)*(1-extend);
-    const length=mix(height,51,extend);
-    let k=offset;
-    for (let j=0;j<rows.length;j++) {
-      const row=rows[j], r=radii[j];
-      const open=phase(t,(wing ? .26:.34)+row*.0025,.84+row*.002);
-      const curve=2*PI*(1-open)/count;
-      const width=mix(2*PI*r/count,1,open);
-      const along=centerY+(25.5-row)*length/51;
-      for (const u of columns) {
-        const phi=curve*u;
-        const x=axis+width*(curve<1e-7 ? u : sin(phi)/curve);
-        const curl=curve<1e-7 ? 0 : (cos(phi)-1)/curve;
-        const front=r*(1-open)+width*curl;
-        const y=along*upright+front*roll, z=front*upright-along*roll;
-        const d=x*s+z*c, a=x*c-z*s, b=up*d-side*y;
-        p[k++]=a; p[k++]=b; p[k++]=side*d+up*y;
-        mx=max(mx,abs(a)); my=max(my,abs(b));
-      }
-    }
-  }
-  const follow=phase(t,.18,.66);
-  const spanX=max(mx*2+2.2,41-12*follow);
-  const spanY=max(my*2+2.2,mix(56+view.lift,49,follow));
-  view.scale=min(w/spanX,h/spanY);
-  view.cy=h/2-view.offset*view.scale;
-  for(let i=0;i<p.length;i+=3) {
-    p[i]=view.cx+view.scale*p[i];
-    p[i+1]=view.cy+view.scale*p[i+1];
-  }
-}
-
-function hullMaterial(color,angle,slope,dark,strength) {
-  const nx=sin(angle), nz=cos(angle);
-  const key=max(0,-.7*nx+.57*slope+.46*nz);
-  const rim=max(0,.86*nx+.16*slope-.5*nz);
-  const glint=58*max(0,-.58*nx+.81*nz)**26;
-  const red=min(255,(color>>16)*(.32+.98*key+.24*rim)+glint);
-  const green=min(255,(color>>8&255)*(.42+.79*key+.4*rim)+glint);
-  const blue=min(255,(color&255)*(.59+.59*key+.61*rim)+glint);
-  const r=mix(red,dark?4:252,strength);
-  const g=mix(green,dark?15:254,strength);
-  const b=mix(blue,dark?29:255,strength);
-  return (r|0) | g<<8 | b<<16 | 0xff000000;
-}
-
-function drawSkin(mesh,frame,view,grid) {
-  const {t}=view;
-  for(const section of mesh.shells) {
-    const {columns,offset,bands,side}=section;
-    const stride=columns.length*3;
-    for(let j=0;j<bands.length;j++) {
-      const {slope,faces}=bands[j];
-      const row=faces[0].y+5;
-      const open=phase(t,(side ? .26:.34)+row*.0025,.84+row*.002);
-      const strength=.052+.948*phase(t,.135+.0025*row,.85+.002*row);
-      for(let i=0;i<faces.length;i++) {
-        const face=faces[i], dark=face.code && grid[face.y][face.x];
-        const material=hullMaterial(face.color,face.a*(1-open),slope*(1-open),dark,strength);
-        const a=offset+j*stride+i*3, b=a+3, d=a+stride, c=d+3;
-        triangle(frame,a,b,c,material);
-        triangle(frame,a,c,d,material);
-      }
-    }
+function project(mesh,frame,view) {
+  const {scale,cx,cy,side,up,s,c,lift}=view;
+  const {xyz,vehicle}=mesh, p=frame.vertices;
+  for(let k=0;k<xyz.length;k+=3) {
+    const x=xyz[k], y=xyz[k+1]+(k>=vehicle ? lift : 0), z=xyz[k+2];
+    const depth=s*x+c*z;
+    p[k]=cx+scale*(c*x-s*z);
+    p[k+1]=cy+scale*(up*depth-side*y);
+    p[k+2]=side*depth+up*y;
   }
 }
 
@@ -353,21 +339,24 @@ function triangle({vertices:p,w,h,z,colors},a,b,c,material) {
 }
 
 export function renderPad(mesh,frame,view,grid) {
-  unfold(mesh,frame,view);
   frame.z.fill(-Infinity);
   frame.colors.fill(0);
-  frame.vertices=frame.stand;
-  projectStand(mesh,frame,view);
-  frame.vertices=frame.skin;
-  drawSkin(mesh,frame,view,grid);
+  project(mesh,frame,view);
+  const {faces}=mesh;
+  for(let i=0;i<faces.length;i+=5) {
+    const a=faces[i],b=faces[i+1],c=faces[i+2],d=faces[i+3],paint=faces[i+4];
+    const color=paint<0 ? paint : grid[floor(paint/41)][paint%41] ? 0xff1d0f04 : 0xfffffefc;
+    triangle(frame,a,b,c,color);
+    if(c!==d) triangle(frame,a,c,d,color);
+  }
 }
 
 export function buildPad() {
-  const mesh={...geometry(),...skin()};
+  const mesh=geometry();
   return {
     mesh,
     frame(w,h,image) {
-      return {w,h,image,stand:new Float32Array(mesh.xyz.length),skin:new Float32Array(mesh.size),
+      return {w,h,image,vertices:new Float32Array(mesh.xyz.length),
         z:new Float32Array(w*h),colors:new Uint32Array(image.data.buffer)};
     }
   };
@@ -398,7 +387,7 @@ export function drawLaunch(ctx,{w:width,h:height,time,progress,yaw,arrival,grid,
     cache.view=view; cache.grid=grid; cache.yaw=yaw;
     cache.ctx.putImageData(cache.frame.image,0,0);
   }
-  const {cx,cy,scale,s,c,up,side,drop}=cache.view;
+  const {cx,cy,scale,s,c,up,side}=cache.view;
   ctx.drawImage(canvas,0,0,width,height);
   if(progress>=.43) return;
   const visible=1-phase(progress,.06,.43);
@@ -412,36 +401,33 @@ export function drawLaunch(ctx,{w:width,h:height,time,progress,yaw,arrival,grid,
   ctx.save();
   ctx.scale(width/w,height/h);
   ctx.globalCompositeOperation="lighter";
-  for(const {x,y:height,z,color,r} of pad.mesh.lamps) {
-    const y=height-24-lift-drop;
+  for(const {x,y,z,color,r} of pad.mesh.lamps) {
     const d=s*x+c*z, u=cx+scale*(c*x-s*z), v=cy+scale*(up*d-side*y);
     if(cache.frame.z[floor(v)*w+floor(u)]>side*d+up*y+1.2) continue;
     const green=color>>8&255;
     glow(u,v,r*scale,color,green<80 ? .22+.78*max(0,cos(4*time+x))**4 : .89);
   }
-  const launch=clamp(arrival*6);
-  const burn=max(launch,phase(progress,0,.09));
+  const burn=clamp(arrival*6);
   if(burn>0) {
-    const dx=boosterOffset(progress);
-    for(const x of [-dx,0,dx]) {
-      const u=cx+scale*x*c, v=cy+scale*(up*s*x+side*21);
-      const length=scale*(x?4:5.4)*side*burn+scale*lift;
+    for(const [x,z] of [[0,0],[-booster,-booster],[booster,-booster],[-booster,booster],[booster,booster]]) {
+      const u=cx+scale*(x*c-z*s), v=cy+scale*(up*(s*x+c*z)-side*(3+lift));
+      const length=scale*(4+lift)*side*burn;
       const jet=ctx.createLinearGradient(u,v,u,v+length);
-      jet.addColorStop(0,"#cbfaff"); jet.addColorStop(.23,launch?"#fffdac":"#f5feff");
-      jet.addColorStop(.63,launch?"#ff691d":"#459eff"); jet.addColorStop(1,"#ff531000");
+      jet.addColorStop(0,"#cbfaff"); jet.addColorStop(.23,"#fffdac");
+      jet.addColorStop(.63,"#ff691d"); jet.addColorStop(1,"#ff531000");
       const r=(x ? .82:1.4)*scale;
       ctx.fillStyle=jet; ctx.globalAlpha=visible*burn;
       ctx.beginPath(); ctx.moveTo(u-r,v); ctx.lineTo(u+r,v);
       ctx.lineTo(u+r*.42,v+length); ctx.lineTo(u-r*.42,v+length); ctx.fill();
-      glow(u,v+scale,r*(3+.31*sin(33*time+x)),launch?0xff8f32:0x3388ff,burn);
+      glow(u,v+scale,r*(3+.31*sin(33*time+x)),0xff8f32,burn);
     }
   }
   // Chilled vapour drifts away from the fill port. On liftoff the
   // condensate spreads along the flame trench in both directions.
-  for(let i=0; i<28 && (launch || !burn); i++) {
+  for(let i=0; i<28; i++) {
     const f=(time*.23+i*.618)%1;
     const u=cx+scale*((burn ? (i%2 ? -1:1) : -1)*(2+f*(6+12*burn)));
-    const v=cy-scale*side*(burn ? -22-lift+3*sin(3*f+i) : 1.3-4*f+sin(i+5*f));
+    const v=cy-scale*side*(burn ? 2+3*sin(3*f+i) : 25.3-4*f+sin(i+5*f));
     glow(u,v,scale*(.7+f*(2.9+burn*6)),burn ? 0xffbd8e : 0xc4eaff,
       (.062+.26*burn)*sin(PI*f));
   }

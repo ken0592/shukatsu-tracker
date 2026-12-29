@@ -49,7 +49,7 @@
       if (tilt.value === String(n) && tiltText === n) return;
       tilt.value = String(n);
       tiltText = n;
-      tilt.setAttribute("aria-valuetext", n === 0 ? "機体" : n === 100 ? "QR" : n + "%");
+      tilt.setAttribute("aria-valuetext", n === 0 ? "横" : n === 100 ? "真上" : n + "%");
     }
     let scope, active, busy, drag, scene, timer, checking, plain = false, unavailable = false;
     let serial = 0, viewSerial = 0, lastCheck = 0, mode = "ready", top = false, moved = false;
@@ -78,18 +78,18 @@
       rotateControls.hidden = !scene || top;
       side.hidden = !top;
       side.disabled = Boolean(busy);
-      side.textContent = unavailable ? "QRを隠す" : "機体に戻る";
+      side.textContent = unavailable ? "QRを隠す" : "横から見る";
       tilt.disabled = Boolean(!scene || plain || busy || unavailable);
       unavailableMessage.hidden = !(unavailable && !top);
       prev.disabled = next.disabled = Boolean(busy);
       dialog.dataset.scanning = String(Boolean(active && (top || sceneHasInvite)));
       stage.hidden = false;
-      stage.setAttribute("aria-label", top ? unavailable ? "白黒QRを隠す" : "ロケットの機体に戻る" : active ? "ロケットを招待QRに展開する" : "ロケットのQR展開をプレビュー");
+      stage.setAttribute("aria-label", top ? unavailable ? "白黒QRを隠す" : "ロケットを横から見る" : active ? "招待QRを真上から見る" : "ロケットを真上からプレビュー");
       hint.textContent = top ? active ? (plain || unavailable ? "白い余白までカメラに収めてください" : "白い余白まで写してください。読めないときは白黒QRへ") : "見本です。参加には招待QRを発行してください"
         : unavailable ? active ? "「QRを表示」で白黒QRを表示します" : "発行後は白黒QRを表示します"
         : done ? "ロケットが飛び立ち、新しい仲間が参加しました"
-        : sceneHasInvite ? "QRを展開中です。タップで展開を完了できます"
-        : "左右に回して機体を見る · タップでQRに展開";
+        : sceneHasInvite ? "タップで真上まで移動します"
+        : "左右に回して機体を見る · タップで真上へ";
       if (plainButton) {
         plainButton.hidden = !(top && active && scene);
         plainButton.disabled = Boolean(busy);

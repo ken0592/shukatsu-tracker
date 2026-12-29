@@ -36,8 +36,7 @@ export function createRoom(canvas, onFace = () => {}, onTilt = () => {}) {
     if (!w || !h) return;
     const scale=Math.min(2,Math.max(1.5,window.devicePixelRatio||1),1120/Math.max(w,h));
     canvas.width=background.width=Math.round(w*scale);
-    canvas.height=Math.round(h*scale);
-    background.height=canvas.height*2;
+    canvas.height=background.height=Math.round(h*scale);
     drawSky(background.getContext("2d"),background.width,canvas.height);
   }
   function stop() {
@@ -62,7 +61,7 @@ export function createRoom(canvas, onFace = () => {}, onTilt = () => {}) {
     }
     if(transition) {
       const t=still ? 1 : clamp((now-transition.start)/transition.duration);
-      // Keep a near-constant speed while the shells are opening.
+      // Ease into and out of the camera move.
       const ramp=.14;
       const edge=Math.min(t,1-t);
       const f=(edge<ramp ? edge*edge/(2*ramp) : edge-ramp/2)/(1-ramp);
@@ -76,9 +75,12 @@ export function createRoom(canvas, onFace = () => {}, onTilt = () => {}) {
     const t=progress;
     const time=still ? 1.5 : now/1000;
     const arrival=welcome ? smooth(still ? 1 : clamp((now-welcomeStart)/2100)) : 0;
-    // Follow the rocket into the star field. The scan position is static.
-    const rise=smooth(clamp(t/.69));
-    ctx.drawImage(background,0,Math.round((rise-1)*h));
+    // From above, the launch site is silhouetted against the dark sea.
+    ctx.drawImage(background,0,0);
+    if(t>0) {
+      ctx.fillStyle="rgba(4,11,27,"+smooth(clamp(t/.62))+")";
+      ctx.fillRect(0,0,w,h);
+    }
     const animating=Boolean(spin || transition || (arrival>0 && arrival<1));
     drawLaunch(ctx,{w,h,time,progress:t,yaw:angle*quarter,arrival,animating,moving:Boolean(spin),grid:matrix},cache);
     if(t!==lastTilt) { lastTilt=t; onTilt(t); }

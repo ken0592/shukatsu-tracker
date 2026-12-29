@@ -209,7 +209,7 @@
         <button class="invite-close" id="inviteClose" type="button" aria-label="招待画面を閉じる">×</button>
       </header>
       <div class="invite-studio">
-        <button class="invite-stage" id="inviteStage" type="button" aria-label="ロケットをQRに展開する" aria-describedby="inviteHint">
+        <button class="invite-stage" id="inviteStage" type="button" aria-label="ロケットを真上から見る" aria-describedby="inviteHint">
           <canvas id="inviteRoom" aria-hidden="true"></canvas>
           <canvas id="inviteQr" hidden aria-hidden="true"></canvas>
           <span id="inviteUnavailable" hidden>ロケットの表示を利用できません</span>
@@ -220,15 +220,15 @@
             <div class="invite-species" aria-live="polite" aria-atomic="true"><span id="inviteIndex">01 / 04</span><strong id="inviteSpecies">正面</strong></div>
             <button id="inviteNext" type="button" aria-label="右に回す"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>
           </div>
-          <button id="inviteSide" type="button" hidden>機体に戻る</button>
+          <button id="inviteSide" type="button" hidden>横から見る</button>
         </div>
         <div class="invite-tilt">
-          <label for="inviteTilt">展開</label>
-          <span aria-hidden="true">機体</span>
-          <input id="inviteTilt" type="range" min="0" max="100" step="1" value="0" aria-valuetext="機体" />
-          <span aria-hidden="true">QR</span>
+          <label for="inviteTilt">視点の高さ</label>
+          <span aria-hidden="true">横</span>
+          <input id="inviteTilt" type="range" min="0" max="100" step="1" value="0" aria-valuetext="横" />
+          <span aria-hidden="true">真上</span>
         </div>
-        <p id="inviteHint">左右に回して機体を見る · タップでQRに展開</p>
+        <p id="inviteHint">左右に回して機体を見る · タップで真上へ</p>
       </div>
       <div class="invite-controls">
         <div class="invite-terms">

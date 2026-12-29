@@ -195,14 +195,14 @@ test("swiping and keyboard navigation only rotate the rocket, never issue an inv
   assert.equal(Side.hidden, false);
   assert.equal(s.calls.length,0);
 });
-test("the rocket can unfold in a preview without issuing an invitation", async () => {
+test("the rocket can be viewed overhead in a preview without issuing an invitation", async () => {
   const s = setup(); s.api.setScope("admin"); s.api.open(); await settle();
   await s.nodes.Stage.fire("click");
   assert.equal(s.calls.length, 0);
   assert.equal(s.nodes.Label.textContent, "プレビュー（招待未発行）");
   assert.equal(s.nodes.Qr.hidden, true); assert.equal(s.nodes.Plain.hidden, true);
   assert.ok(s.scenes.some(([n, top, , matrix]) => n === "view" && top && matrix === null));
-  assert.equal(s.nodes.Stage.attrs["aria-label"], "ロケットの機体に戻る");
+  assert.equal(s.nodes.Stage.attrs["aria-label"], "ロケットを横から見る");
   await s.nodes.Action.fire("click");
   assert.equal(s.calls.filter(([n]) => n === "lab_issue_invite").length, 1);
   assert.ok(s.scenes.some(([n, top, , matrix]) => n === "view" && top && matrix));
@@ -252,7 +252,7 @@ test("hiding or expiring an invite clears the scene matrix, and tilting can rest
   assert.match(s.nodes.Status.textContent, /期限/);
 });
 
-test("a partially unfolded invitation can be hidden without showing its code again", async () => {
+test("a partially visible invitation can be hidden without showing its code again", async () => {
   const s = setup(); s.api.setScope("admin"); s.api.open(); await settle();
   await s.nodes.Action.fire("click");
   const matrix = s.scenes.at(-1)[3];

@@ -1,8 +1,6 @@
-// Two stacked views in one cached panorama. The camera tracks upward from
-// the coastal launch site into the star field without changing canvases.
+// Cached launch site at blue hour.
 export function drawSky(ctx, w, h) {
   ctx.save();
-  ctx.translate(0,h);
   ctx.scale(w / 760, h / 740);
   const W = 760, H = 740, horizon = 585;
   let seed = 4839221;
@@ -19,16 +17,6 @@ export function drawSky(ctx, w, h) {
     const g = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
     for (const [at, color] of stops) g.addColorStop(at, color);
     ctx.fillStyle = g; ctx.fillRect(-1, -1, 2, 2); ctx.restore();
-  }
-  const night=ctx.createLinearGradient(0,-H,0,0);
-  night.addColorStop(0,"#020615"); night.addColorStop(.58,"#0b1c39"); night.addColorStop(1,"#03091e");
-  ctx.fillStyle=night; ctx.fillRect(0,-H,W,H);
-  glow(81,-312,260,204,[[0,"#116ba635"],[1,"#116ba600"]]);
-  glow(705,-535,235,170,[[0,"#645cd32b"],[1,"#5841b100"]]);
-  for(let i=0;i<885;i++) {
-    const x=random()*W, y=-random()*H, a=random()**4;
-    ellipse(x,y,.28+.62*a,.28+.62*a,`rgba(213,233,255,${.17+.71*a})`);
-    if(a>.965) glow(x,y,5,5,[[0,"#c7dcffac"],[1,"#8accff00"]]);
   }
   const sky = ctx.createLinearGradient(0, 0, 0, horizon + 30);
   for (const [at, color] of [
