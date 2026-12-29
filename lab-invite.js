@@ -31,27 +31,50 @@
   // Persist only a public scenery ID. The invitation itself stays in memory.
   function sitePicker(get, dialog, onSelect) {
     const buttons = [...(get("Places")?.querySelectorAll("button[data-site]") || [])];
+    const shuffle = get("Shuffle");
     const key = "shukatsu-launch-site";
+    let previous;
     function mark(button) {
       dialog.dataset.site = button.dataset.site;
       get("Location").textContent = button.title;
       for (const item of buttons) item.setAttribute("aria-pressed", String(item === button));
     }
+    function remember(button) {
+      previous = button.dataset.site;
+      mark(button);
+      try { root.localStorage.setItem(key, previous); } catch {}
+    }
     let saved;
     try { saved = root.localStorage.getItem(key); } catch {}
-    if (buttons.length) mark(buttons.find(b => b.dataset.site === saved) || buttons[0]);
+    const last = buttons.find(b => b.dataset.site === saved);
+    previous = last?.dataset.site;
+    if (buttons.length) mark(last || buttons[0]);
     for (const button of buttons) {
       button.addEventListener("click", () => {
         const id = button.dataset.site;
         if (button.disabled || dialog.dataset.site === id) return;
         onSelect(id);
-        mark(button);
-        try { root.localStorage.setItem(key, id); } catch {}
+        remember(button);
       });
     }
+    function randomize() {
+      // Exclude the previous selection, including a manually chosen site.
+      const choices = buttons.filter(b => b.dataset.site !== previous);
+      if (!choices.length) return;
+      remember(choices[Math.floor(Math.random() * choices.length)]);
+    }
+    shuffle?.addEventListener("click", () => {
+      if (shuffle.disabled) return;
+      randomize();
+      onSelect(dialog.dataset.site);
+    });
     return {
       get site() { return dialog.dataset.site || "harbor"; },
-      disable(value) { for (const b of buttons) b.disabled = value; }
+      randomize,
+      disable(value) {
+        for (const b of buttons) b.disabled = value;
+        if (shuffle) shuffle.disabled = value;
+      }
     };
   }
 
@@ -81,10 +104,7 @@
     let scope, active, busy, drag, scene, timer, checking, plain = false, unavailable = false;
     let serial = 0, viewSerial = 0, lastCheck = 0, mode = "ready", top = false, moved = false;
     let tiltText = -1, sceneHasInvite = false;
-    const picker = sitePicker(get, dialog, site => {
-      scene.setSite(site);
-      if (top) display(false, mode === "used");
-    });
+    const picker = sitePicker(get, dialog, site => scene.setSite(site));
     const stillOpen = n => scope && dialog.open && n === serial;
     function say(text, error = false) {
       status.dataset.error = String(error);
@@ -276,7 +296,10 @@
       const n = ++serial;
       dialog.showModal();
       dialog.scrollTop = 0;
-      if (!active) mode = "ready";
+      if (!active) {
+        mode = "ready";
+        picker.randomize();
+      }
       if (active) {
         paintQr(qr, active.plainMatrix);
         top = Date.now() < active.deadline;

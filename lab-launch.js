@@ -8,19 +8,43 @@ import { buildGantry } from "./lab-gantry.js";
 // Only fixed, upward-facing parts of the vehicle carry code modules.
 const { sin, cos, hypot, PI, min, max, abs, floor, sqrt } = Math;
 const clamp = v => max(0, min(1, v));
+const mix = (a,b,t) => a+(b-a)*t;
 const smooth = t => t * t * (3 - 2 * t);
 const ink = 0x182638, steel = 0x788da5, white = 0xe9edf1, orange = 0xf56723;
 const unit = .3, booster = 16.5*unit;
 const half = 20, border = 5;
 const amber = 0xffb446, ice = 0xb9efff;
 
+// The 41 x 41 cells are painted on the rocket itself. Each cell gets one
+// flat color even if several different parts of the model share that cell.
+// The quiet border uses exactly the same light paint as the empty cells.
+function qrPaint(paper, start, end, center) {
+  // The rasterizer writes RGBA byte order through a Uint32Array.
+  const packed = rgb => 0xff000000 | (rgb & 255) << 16 | (rgb & 0xff00) | rgb >>> 16;
+  const ink=new Uint32Array(41*41);
+  const gradient=Uint32Array.from({length:121},(_,i)=>{
+    const channel=shift=>Math.round(mix(start>>shift & 255,end>>shift & 255,i/120));
+    return packed(channel(16)<<16 | channel(8)<<8 | channel(0));
+  });
+  for(let y=0;y<41;y++) for(let x=0;x<41;x++) {
+    // Accent the three 3 x 3 centers without touching their rings or gaps.
+    const left=abs(x-3)<=1, top=abs(y-3)<=1;
+    const eye=left && (top || abs(y-37)<=1) || top && abs(x-37)<=1;
+    ink[y*41+x]=eye ? packed(center) : gradient[x+2*y];
+  }
+  return {paper:packed(paper),ink};
+}
+
 // The flight hardware and every QR address are common to all four sites.
-// Only the side paint, ambient light and surrounding buildings vary.
 const stations = {
-  harbor: { build:buildPort, trim:orange, mid:0xe55b1d, seam:0xb9411a, emblem:0xef382a },
-  polar:  { build:buildPolar, trim:0x09b894, mid:0x038493, seam:0x106778, emblem:0x019993 },
-  mesa:   { build:buildMesa, trim:0xc42821, mid:0xb82624, seam:0x851d24, emblem:0xd73018 },
-  lunar:  { build:buildLunar, trim:0xeeb64d, mid:0x254578, seam:0x1b2949, emblem:0x376bd0 }
+  harbor: { build:buildPort, trim:orange, mid:0xe55b1d, seam:0xb9411a, emblem:0xef382a,
+    qr:qrPaint(0xfff9ec,0x101d4d,0x005486,0x8c380a) },
+  polar:  { build:buildPolar, trim:0x09b894, mid:0x038493, seam:0x106778, emblem:0x019993,
+    qr:qrPaint(0xedfff9,0x072844,0x005e53,0x005e60) },
+  mesa:   { build:buildMesa, trim:0xc42821, mid:0xb82624, seam:0x851d24, emblem:0xd73018,
+    qr:qrPaint(0xfff3e4,0x4e142c,0x952f0d,0x902207) },
+  lunar:  { build:buildLunar, trim:0xeeb64d, mid:0x254578, seam:0x1b2949, emblem:0x376bd0,
+    qr:qrPaint(0xf3f4ff,0x141b4a,0x503da3,0x204c96) }
 };
 
 function geometry(site) {
@@ -100,7 +124,7 @@ function geometry(site) {
   // Painted metal has a negative packed colour, while tile addresses are
   // nonnegative. No texture projection or new geometry during the orbit.
   function tile(i,j) {
-    return max(abs(i),abs(j))>half ? 0xfffefdfc|0 : (j+half)*41+i+half;
+    return max(abs(i),abs(j))>half ? paint.qr.paper : (j+half)*41+i+half;
   }
   function plate(x,z,y,poly) {
     const a=point(poly[0][0],y,poly[0][1]);
@@ -183,7 +207,7 @@ function geometry(site) {
   const firstFace=faces.length;
   rocket({...tools,fairing});
   stabilizers({plate,quad,point});
-  return {xyz:new Float32Array(points),faces:new Int32Array(faces),vehicle,firstFace,lamps};
+  return {xyz:new Float32Array(points),faces:new Int32Array(faces),vehicle,firstFace,lamps,qr:paint.qr};
 }
 
 function pad({box,beam,light,lathe}) {
@@ -251,7 +275,6 @@ function pad({box,beam,light,lathe}) {
   }
 }
 
-const mix = (a,b,t) => a+(b-a)*t;
 const phase = (t,a,b) => smooth(clamp((t-a)/(b-a)));
 
 function rocket({box,beam,lathe,fairing}) {
@@ -400,7 +423,7 @@ export function renderPad(mesh,frame,view,grid) {
   const shade=phase(view.t,.38,.94)*.88;
   for(let i=0;i<faces.length;i+=5) {
     const a=faces[i],b=faces[i+1],c=faces[i+2],d=faces[i+3],paint=faces[i+4];
-    let color=paint<0 ? paint : grid[floor(paint/41)][paint%41] ? 0xff1d0f04 : 0xfffffefc;
+    let color=paint<0 ? paint : grid[floor(paint/41)][paint%41] ? mesh.qr.ink[paint] : mesh.qr.paper;
     if(shade && a<mesh.vehicle) {
       const red=mix(color&255,4,shade), green=mix(color>>8&255,12,shade), blue=mix(color>>16&255,27,shade);
       color=0xff000000 | blue<<16 | green<<8 | red;

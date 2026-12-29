@@ -6,7 +6,7 @@ const { matrix } = require("../lab-invite-qr.js");
 const pad = buildPad(), mesh = pad.mesh;
 const sample = matrix("https://example.test/#lab=ABCDEFGHIJKLMNOPQRSTUV");
 const inverse = sample.map(row=>row.map(v=>!v));
-const unit = .3, black = 0xff1d0f04, white = 0xfffffefc, border = 0xfffefdfc;
+const unit = .3;
 
 function frame(w,h) {
   return pad.frame(w,h,{data:new Uint8ClampedArray(w*h*4)});
@@ -16,7 +16,8 @@ function frame(w,h) {
 function expected(x,z,turn) {
   let i=x,j=z;
   for(let k=0;k<turn;k++) [i,j]=[j,-i];
-  return Math.max(Math.abs(i),Math.abs(j))>20 ? border : sample[j+20][i+20] ? black : white;
+  if(Math.max(Math.abs(i),Math.abs(j))>20 || !sample[j+20][i+20]) return mesh.qr.paper>>>0;
+  return mesh.qr.ink[(j+20)*41+i+20];
 }
 
 test("the fixed vehicle carries all QR modules and five modules of quiet border at each quarter turn", () => {
@@ -35,11 +36,37 @@ test("the fixed vehicle carries all QR modules and five modules of quiet border 
   }
 });
 
-test("all sites have the same flight geometry and an identical overhead code", () => {
+function luminance(color) {
+  const channel = shift => {
+    const value = ((color>>>shift)&255)/255;
+    return value<=.04045 ? value/12.92 : ((value+.055)/1.055)**2.4;
+  };
+  return .2126*channel(0)+.7152*channel(8)+.0722*channel(16);
+}
+
+test("each site has its own high-contrast inks and a uniform quiet zone", () => {
+  const papers=new Set(), inks=new Set();
+  for(const site of ["harbor","polar","mesa","lunar"]) {
+    const {qr}=buildPad(site).mesh;
+    papers.add(qr.paper);
+    inks.add(qr.ink[0]);
+    const light=luminance(qr.paper);
+    assert.ok(light>.88);
+    for(const ink of qr.ink) {
+      assert.equal(ink>>>24,255);
+      assert.ok((light+.05)/(luminance(ink)+.05)>=7,site);
+    }
+  }
+  assert.equal(papers.size,4);
+  assert.equal(inks.size,4);
+});
+
+test("all sites have the same flight geometry and identical code pixels after thresholding", () => {
   const w=316, h=346, expected=frame(w,h);
   const flight=mesh.xyz.subarray(mesh.vehicle);
   for (const site of ["polar","mesa","lunar"]) {
     const other=buildPad(site), model=other.mesh;
+    const inks=new Set(model.qr.ink);
     assert.deepEqual(model.xyz.subarray(model.vehicle),flight);
     const picture=other.frame(w,h,{data:new Uint8ClampedArray(w*h*4)});
     for(let turn=0;turn<4;turn++) {
@@ -49,7 +76,12 @@ test("all sites have the same flight geometry and an identical overhead code", (
       const half=Math.floor(25.5*unit*view.scale);
       for(let y=h/2-half;y<h/2+half;y++) {
         const a=y*w+w/2-half, b=a+2*half;
-        assert.deepEqual(picture.colors.subarray(a,b),expected.colors.subarray(a,b));
+        for(let p=a;p<b;p++) {
+          const dark=expected.colors[p] !== (mesh.qr.paper>>>0);
+          const pixel=picture.colors[p];
+          if(dark) assert.ok(inks.has(pixel));
+          else assert.equal(pixel,model.qr.paper>>>0);
+        }
       }
     }
   }

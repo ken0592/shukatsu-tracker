@@ -17,11 +17,12 @@ class Element {
   close() { this.open = false; void this.fire("close"); }
   setPointerCapture() {}
 }
-function setup({ rpc, loadScene, origin = "https://example.test" } = {}) {
+function setup({ rpc, loadScene, origin = "https://example.test", settings = new Map(), random = () => .3, storageOff = false } = {}) {
   let now = 1000000, interval, joined = 0;
   class Clock extends Date { static now() { return now; } }
   const keys = ["Action", "Revoke", "Stage", "Status", "Hint", "Time", "Label", "Room", "Qr", "Plain", "SceneName", "Close", "Faces", "Rotate", "Side", "Tilt", "Unavailable", "Prev", "Next", "Places", "Location", "Species", "Index"];
   const nodes = Object.fromEntries(keys.map(k => [k, new Element()]));
+  nodes.Shuffle = new Element();
   nodes.Places.tabs = ["harbor","polar","mesa","lunar"].map(site => {
     const button = new Element();
     button.title = site;
@@ -34,12 +35,14 @@ function setup({ rpc, loadScene, origin = "https://example.test" } = {}) {
   doc.getElementById = key => key === "labInvite" ? dialog : nodes[key.slice(6)];
   const urls = [], calls = [], scenes = [];
   let tiltCallback;
-  const settings = new Map();
+  const math = Object.create(Math);
+  math.random = random;
   const root = { document: doc,
-    localStorage: { getItem: k => settings.get(k), setItem: (k, v) => settings.set(k, v) }, location: { origin, search: "?private=ignored", hash: "#ignored" },
+    localStorage: { getItem: k => { if (storageOff) throw Error(); return settings.get(k); },
+      setItem: (k, v) => { if (storageOff) throw Error(); settings.set(k, v); } }, location: { origin, search: "?private=ignored", hash: "#ignored" },
     SHUKATSU_INVITE_QR: { matrix(url) { urls.push(url); return [[true, false], [false, true]]; } },
     setInterval(fn) { interval = fn; return 1; }, clearInterval() { interval = null; } };
-  vm.runInNewContext(source, { window: root, URL, Date: Clock, btoa });
+  vm.runInNewContext(source, { window: root, URL, Date: Clock, btoa, Math: math });
   const scene = { setSite: site => scenes.push(["site",site]), view: (top, matrix, welcome, finish) => {
     scenes.push(["view", top, welcome, matrix]); finish?.();
   }, turn: x => scenes.push(["turn", x]), step: x => scenes.push(["step", x]), tilt: x => scenes.push(["tilt", x]),
@@ -281,13 +284,13 @@ test("the site picker changes only the scenery and cannot interrupt a live scan"
   const s = setup();
   s.api.setScope("member"); s.api.open(); await settle();
   const [port, polar, mesa, lunar] = s.nodes.Places.tabs;
-  assert.equal(port.attrs["aria-pressed"], "true");
-  await polar.fire("click");
-  assert.deepEqual(s.scenes.at(-1), ["site","polar"]);
+  assert.equal(polar.attrs["aria-pressed"], "true");
+  await port.fire("click");
+  assert.deepEqual(s.scenes.at(-1), ["site","harbor"]);
   await s.nodes.Stage.fire("click");
   await mesa.fire("click");
-  assert.deepEqual(s.scenes.at(-2), ["site","mesa"]);
-  assert.equal(s.nodes.Stage.dataset.qr, "false");
+  assert.deepEqual(s.scenes.at(-1), ["site","mesa"]);
+  assert.equal(s.nodes.Stage.dataset.qr, "true");
   assert.equal(s.calls.length, 0);
   await s.nodes.Action.fire("click");
   const code = s.scenes.at(-1)[3];
@@ -304,4 +307,70 @@ test("the site picker changes only the scenery and cannot interrupt a live scan"
   assert.equal(s.scenes.at(-1)[3], code);
   assert.equal(s.calls.length, 1);
   assert.deepEqual([...s.settings.values()], ["lunar"]);
+});
+
+test("a shuffle changes only the preview site and is locked during scanning", async () => {
+  const s = setup({random: () => 0});
+  s.api.setScope("member"); s.api.open(); await settle();
+  assert.equal(s.dialog.dataset.site, "harbor");
+  await s.nodes.Stage.fire("click");
+  await s.nodes.Shuffle.fire("click");
+  assert.deepEqual(s.scenes.at(-1), ["site","polar"]);
+  assert.equal(s.nodes.Stage.dataset.qr, "true");
+  assert.equal(s.calls.length, 0);
+  await s.nodes.Action.fire("click");
+  assert.equal(s.nodes.Shuffle.disabled, true);
+  const count = s.scenes.length;
+  await s.nodes.Shuffle.fire("click");
+  assert.equal(s.scenes.length, count);
+  assert.equal(s.calls.length, 1);
+  assert.equal(s.dialog.dataset.site, "polar");
+});
+
+test("new openings draw from all other sites and remember the last site across reloads", async () => {
+  const settings = new Map([["shukatsu-launch-site", "harbor"]]);
+  let draws = 0, value = 0;
+  const random = () => { draws++; return value; };
+  const s = setup({ settings, random });
+  s.api.setScope("member"); s.api.open(); await settle();
+  assert.equal(s.dialog.dataset.site, "polar");
+  assert.equal(settings.get("shukatsu-launch-site"), "polar");
+  await s.nodes.Close.fire("click");
+  value = .999;
+  s.api.open(); await settle();
+  assert.equal(s.dialog.dataset.site, "lunar");
+  assert.equal(draws, 2);
+  const reloaded = setup({ settings, random });
+  reloaded.api.setScope("member"); reloaded.api.open(); await settle();
+  assert.equal(reloaded.dialog.dataset.site, "mesa");
+  assert.equal(settings.get("shukatsu-launch-site"), "mesa");
+});
+
+test("manual choice, issuing and reopening an active invite do not draw again", async () => {
+  let draws = 0;
+  const s = setup({ random: () => { draws++; return .5; } });
+  s.api.setScope("member"); s.api.open(); await settle();
+  await s.nodes.Places.tabs[0].fire("click");
+  await s.nodes.Action.fire("click");
+  await s.nodes.Side.fire("click");
+  await s.nodes.Close.fire("click"); s.api.open(); await settle();
+  assert.equal(s.dialog.dataset.site, "harbor");
+  assert.equal(draws, 1);
+  assert.equal(s.calls.filter(([name]) => name === "lab_issue_invite").length, 1);
+});
+
+test("random selection still avoids repeats when storage is unavailable", async () => {
+  const s = setup({ storageOff: true, random: () => 0 });
+  s.api.setScope("member"); s.api.open(); await settle();
+  assert.equal(s.dialog.dataset.site, "harbor");
+  await s.nodes.Close.fire("click"); s.api.open(); await settle();
+  assert.equal(s.dialog.dataset.site, "polar");
+});
+
+test("the first opening can select any of the four sites", async () => {
+  for (const [value, site] of [[0,"harbor"], [.25,"polar"], [.5,"mesa"], [.75,"lunar"]]) {
+    const s = setup({ random: () => value });
+    s.api.setScope("member"); s.api.open(); await settle();
+    assert.equal(s.dialog.dataset.site, site);
+  }
 });
