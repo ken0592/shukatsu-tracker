@@ -1,3 +1,4 @@
+import { buildPort } from "./lab-port.js";
 import { buildGantry } from "./lab-gantry.js";
 
 // +Y points up, +Z faces the pier. The launch stand is fixed scenery.
@@ -73,7 +74,7 @@ function geometry() {
       prev = {start,y,r};
     }
   }
-  function light(x,y,z,color,r) { lamps.push({x,y,z,color,r}); }
+  function light(x,y,z,color,r,kind) { lamps.push({x,y,z,color,r,kind}); }
   // Assign a QR address to the actual triangles at construction time.
   // Painted metal has a negative packed colour, while tile addresses are
   // nonnegative. No texture projection or new geometry during the orbit.
@@ -146,6 +147,16 @@ function geometry() {
     const rgb=faces[i];
     faces[i]=0xff000000 | ((rgb&0xfefefe)>>>1);
   }
+  // The exterior of the floating platform catches light from its service bays.
+  for(let i=0;i<48;i++) {
+    const a=i*PI/24, x=sin(a), z=cos(a);
+    const r=18.01;
+    const width=i%4===0 ? .68 : .29;
+    beam(x*r-width*z,-.92,z*r+width*x,x*r+width*z,-.92,z*r-width*x,.12,
+      i%4===0 ? 0xffb15d : 0x6394b7,true);
+    if(i%4===0) light(x*r,-.92,z*r,0xffb663,.67);
+  }
+  buildPort(tools);
   const vehicle=points.length;
   const firstFace=faces.length;
   rocket({...tools,fairing});
@@ -155,7 +166,7 @@ function geometry() {
 
 function pad({box,beam,light,lathe}) {
   // Circular catwalk, hazard stripes and runway lights. No QR surface.
-  lathe(0,0,[[-2.1,17.4],[-1.5,18,steel],[-.4,18,ink],[-.24,18,amber,true],
+  lathe(0,0,[[-3.14,16.5],[-2.25,16.5,ink],[-2.1,17.4,steel],[-1.5,18,steel],[-.4,18,ink],[-.24,18,amber,true],
     [0,18,ink],[0,17.1,steel],[0,12,0x3b5067],[.02,11.7,orange],
     [.02,10.5,ink],[.02,10.35,white],[.02,0,0x374351]],80);
   for (let i=0;i<48;i++) {
@@ -189,9 +200,26 @@ function pad({box,beam,light,lathe}) {
     box(x,14.7,z,.14,2,.14,steel);
     light(x,15.76,z,0xff4029,.7);
   }
+  // Tank bands, inspection hatches and a common feed manifold.
   for (const z of [-9,-4,1]) {
     lathe(-11.5,z,[[.2,1.94],[.84,1.94,ink],[1.3,1.94,orange],
+      [1.54,1.94,white],[1.64,1.95,steel],[3.76,1.95,white],[3.87,1.96,steel],
       [4.28,1.94,white],[5,1.73,white],[5.7,1.12,white],[6,0,white]],20);
+    box(-11.5,6.03,z,.66,.21,.66,ink);
+    box(-11.5,6.19,z,.48,.12,.48,orange);
+    beam(-11.5,6.2,z,-13.81,6.2,z,.16,steel);
+    beam(-13.81,6.2,z,-13.81,.48,z,.16,orange);
+    for(let j=0;j<7;j++) box(-11.5,1.5+.51*j,z+1.95,.57,.07,.13,steel);
+    for(const d of [-1,1]) box(-11.5+.28*d,3.06,z+1.94,.06,3.38,.09,ink);
+    light(-11.5,6.26,z,0xff5025,.39);
+  }
+  for(let k=-2;k<=2;k++) {
+    // Cable ducts and warning paint at the edge of the service road.
+    for(const d of [-1,1]) {
+      const z=d*14.32;
+      box(k*2.05,.06,z,1.68,.08,.06,steel);
+      beam(k*2.05-.46,.055,z-.5,k*2.05+.46,.055,z-1.27,.14,k===0 ? white : amber);
+    }
   }
   for(let j=0;j<3;j++) {
     const z=7+j*.56;
@@ -298,7 +326,10 @@ export function camera(w,h,yaw,t,lift=0) {
   const c=cos(heading),s=sin(heading),up=sin(pitch),side=cos(pitch);
   const span=abs(c)+abs(s);
   const footprint=unit*53.2*span;
-  const scale=min(w/(footprint+24*side),h/(footprint*up+(52+lift)*side));
+  // Leave room for the lighthouse and antenna in narrow portrait windows.
+  // This extra framing tapers away before the overhead reading angle.
+  const spanX=max(footprint+24*side,52.5*side);
+  const scale=min(w/spanX,h/(footprint*up+(52+lift)*side));
   const target=24-3*side+lift*(1-.5*side);
   return {w,h,c,s,up,side,scale,cx:w/2,cy:h/2+target*side*scale,t,lift};
 }
@@ -343,9 +374,15 @@ export function renderPad(mesh,frame,view,grid) {
   frame.colors.fill(0);
   project(mesh,frame,view);
   const {faces}=mesh;
+  // Dim the launch site as the camera approaches the reading angle.
+  const shade=phase(view.t,.38,.94)*.88;
   for(let i=0;i<faces.length;i+=5) {
     const a=faces[i],b=faces[i+1],c=faces[i+2],d=faces[i+3],paint=faces[i+4];
-    const color=paint<0 ? paint : grid[floor(paint/41)][paint%41] ? 0xff1d0f04 : 0xfffffefc;
+    let color=paint<0 ? paint : grid[floor(paint/41)][paint%41] ? 0xff1d0f04 : 0xfffffefc;
+    if(shade && a<mesh.vehicle) {
+      const red=mix(color&255,4,shade), green=mix(color>>8&255,12,shade), blue=mix(color>>16&255,27,shade);
+      color=0xff000000 | blue<<16 | green<<8 | red;
+    }
     triangle(frame,a,b,c,color);
     if(c!==d) triangle(frame,a,c,d,color);
   }
@@ -364,7 +401,7 @@ export function buildPad() {
 
 // Cache rasterized hardware between camera moves. Only beacon lights,
 // condensation and exhaust are animated when the camera is parked.
-export function drawLaunch(ctx,{w:width,h:height,time,progress,yaw,arrival,grid,animating},cache) {
+export function drawLaunch(ctx,{w:width,h:height,time,progress,yaw,arrival,grid,animating,coast},cache) {
   // Keep the CPU rasterizer responsive on dense displays. Restore native
   // backing resolution at rest, including the final scan-ready frame.
   const factor=animating ? min(1,760/max(width,height)) : 1;
@@ -388,6 +425,12 @@ export function drawLaunch(ctx,{w:width,h:height,time,progress,yaw,arrival,grid,
     cache.ctx.putImageData(cache.frame.image,0,0);
   }
   const {cx,cy,scale,s,c,up,side}=cache.view;
+  if(coast) {
+    ctx.save();
+    ctx.scale(width/w,height/h);
+    coast.paint(ctx,cache.view,time,pad.mesh.lamps);
+    ctx.restore();
+  }
   ctx.drawImage(canvas,0,0,width,height);
   if(progress>=.43) return;
   const visible=1-phase(progress,.06,.43);
@@ -403,7 +446,7 @@ export function drawLaunch(ctx,{w:width,h:height,time,progress,yaw,arrival,grid,
   ctx.globalCompositeOperation="lighter";
   for(const {x,y,z,color,r} of pad.mesh.lamps) {
     const d=s*x+c*z, u=cx+scale*(c*x-s*z), v=cy+scale*(up*d-side*y);
-    if(cache.frame.z[floor(v)*w+floor(u)]>side*d+up*y+1.2) continue;
+    if(u<0 || v<0 || u>=w || v>=h || cache.frame.z[floor(v)*w+floor(u)]>side*d+up*y+1.2) continue;
     const green=color>>8&255;
     glow(u,v,r*scale,color,green<80 ? .22+.78*max(0,cos(4*time+x))**4 : .89);
   }

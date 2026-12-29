@@ -35,9 +35,8 @@ export function createRoom(canvas, onFace = () => {}, onTilt = () => {}) {
     const {clientWidth:w,clientHeight:h}=canvas.parentElement;
     if (!w || !h) return;
     const scale=Math.min(2,Math.max(1.5,window.devicePixelRatio||1),1120/Math.max(w,h));
-    canvas.width=background.width=Math.round(w*scale);
-    canvas.height=background.height=Math.round(h*scale);
-    drawSky(background.getContext("2d"),background.width,canvas.height);
+    canvas.width=Math.round(w*scale);
+    canvas.height=Math.round(h*scale);
   }
   function stop() {
     cancelAnimationFrame(frame); clearTimeout(timer); frame=timer=0;
@@ -75,14 +74,8 @@ export function createRoom(canvas, onFace = () => {}, onTilt = () => {}) {
     const t=progress;
     const time=still ? 1.5 : now/1000;
     const arrival=welcome ? smooth(still ? 1 : clamp((now-welcomeStart)/2100)) : 0;
-    // From above, the launch site is silhouetted against the dark sea.
-    ctx.drawImage(background,0,0);
-    if(t>0) {
-      ctx.fillStyle="rgba(4,11,27,"+smooth(clamp(t/.62))+")";
-      ctx.fillRect(0,0,w,h);
-    }
     const animating=Boolean(spin || transition || (arrival>0 && arrival<1));
-    drawLaunch(ctx,{w,h,time,progress:t,yaw:angle*quarter,arrival,animating,moving:Boolean(spin),grid:matrix},cache);
+    drawLaunch(ctx,{w,h,time,progress:t,yaw:angle*quarter,arrival,animating,moving:Boolean(spin),grid:matrix,coast},cache);
     if(t!==lastTilt) { lastTilt=t; onTilt(t); }
     done?.();
     if(dead || document.hidden) return;
@@ -104,6 +97,8 @@ export function createRoom(canvas, onFace = () => {}, onTilt = () => {}) {
     if(document.hidden) stop();
     else request();
   }
+  const {clientWidth,clientHeight}=canvas.parentElement;
+  const coast=drawSky(background.getContext("2d"),clientWidth,clientHeight,request);
   const resize=new ResizeObserver(()=>{ if(!dead) { measure(); request(); } });
   resize.observe(canvas.parentElement);
   document.addEventListener("visibilitychange",visibility);
@@ -130,6 +125,7 @@ export function createRoom(canvas, onFace = () => {}, onTilt = () => {}) {
       document.removeEventListener("visibilitychange",visibility);
       if(cache.canvas) cache.canvas.width=cache.canvas.height=1;
       for (const key of Object.keys(cache)) delete cache[key];
+      coast?.destroy();
       matrix=transition=spin=null; background.width=background.height=1;
     }
   };
