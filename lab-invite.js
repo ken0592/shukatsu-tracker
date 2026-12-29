@@ -1,6 +1,5 @@
 (function (root) {
   "use strict";
-  const seasons = { spring: "桜と時計塔", summer: "星降る時計塔", autumn: "紅葉と時計塔", winter: "雪の時計塔" };
   const lifetime = 600000;
   const valid = data => data && /^[0-9a-f-]{36}$/i.test(data.id) && /^[0-9a-f]{32}$/.test(data.token)
     && Number.isFinite(Date.parse(data.expires_at));
@@ -37,17 +36,15 @@
     const action = get("Action"), revoke = get("Revoke"), stage = get("Stage");
     const status = get("Status"), hint = get("Hint"), time = get("Time"), label = get("Label");
     const room = get("Room"), qr = get("Qr"), plainButton = get("Plain");
-    const tabs = [...dialog.querySelectorAll("[data-invite-season]")];
-    let scope, active, busy, season, drag, scene, timer, checking, plain = false, unavailable = false;
+    const faces = get("Faces"), prev = get("Prev"), next = get("Next");
+    const animals = ["ジンベエザメ", "アオウミガメ", "マンタ", "ミズクラゲ"];
+    function showFace(i) {
+      get("Index").textContent = "0" + (i+1) + " / 04";
+      get("Species").textContent = animals[i];
+    }
+    let scope, active, busy, drag, scene, timer, checking, plain = false, unavailable = false;
     let serial = 0, viewSerial = 0, lastCheck = 0, mode = "ready", top = false, moved = false;
     const stillOpen = n => scope && dialog.open && n === serial;
-    function seasonTo(value) {
-      season = Object.hasOwn(seasons, value) ? value : "winter";
-      dialog.dataset.season = season;
-      get("SeasonName").textContent = seasons[season];
-      for (const tab of tabs) tab.setAttribute("aria-pressed", String(tab.dataset.inviteSeason === season));
-      scene?.season(season);
-    }
     function say(text, error = false) {
       status.dataset.error = String(error);
       status.textContent = text;
@@ -64,23 +61,24 @@
       else time.textContent = done ? "参加完了" : "発行後10分間有効";
       revoke.hidden = !active;
       action.disabled = revoke.disabled = Boolean(busy);
-      action.textContent = busy ? "処理中…" : active ? top ? unavailable ? "QRを隠す" : "街に戻る" : "QRを表示"
+      action.textContent = busy ? "処理中…" : active ? top ? unavailable ? "QRを隠す" : "水槽に戻る" : "QRを表示"
         : mode === "ready" ? "招待QRを発行" : "新しいQRを発行";
       stage.disabled = Boolean(busy);
       stage.dataset.qr = String(top);
+      faces.hidden = !scene || top;
+      prev.disabled = next.disabled = Boolean(busy);
       dialog.dataset.scanning = String(Boolean(top && active));
       stage.hidden = unavailable && !top;
-      stage.setAttribute("aria-label", top ? unavailable ? "白黒QRを隠す" : "時計塔の街を斜めから見る" : active ? "真上から招待QRを見る"
-        : done ? "時計塔に明かりがともりました" : "真上から街をプレビュー");
+      stage.setAttribute("aria-label", top ? unavailable ? "白黒QRを隠す" : "水槽を横から見る" : active ? "真上から招待QRを見る" : "真上から水槽をプレビュー");
       hint.textContent = top ? active ? (plain || unavailable ? "白い余白までカメラに収めてください" : "白い余白まで写してください。読めないときは「白黒QRに切替」") : "見本です。参加には招待QRを発行してください"
-        : unavailable ? "白黒QRを表示しています" : done ? "時計塔に明かりがともりました"
-        : "ドラッグで見回す · タップで真上へ";
+        : unavailable ? active ? "「QRを表示」で白黒QRを表示します" : "水槽を表示できないため、発行後は白黒QRを表示します"
+        : done ? "小さなクラゲが仲間入りしました"
+        : "左右に回して4つの面を見る · タップで真上へ";
       if (plainButton) {
         plainButton.hidden = !(top && active && scene);
         plainButton.disabled = Boolean(busy);
-        plainButton.textContent = plain ? "街のQRに切替" : "白黒QRに切替";
+        plainButton.textContent = plain ? "水槽のQRに切替" : "白黒QRに切替";
       }
-      for (const tab of tabs) tab.disabled = unavailable || Boolean(busy);
     }
     function display(showQr, welcome = false) {
       top = Boolean(showQr && (active || scene));
@@ -229,7 +227,6 @@
       dialog.showModal();
       dialog.scrollTop = 0;
       if (!active) mode = "ready";
-      seasonTo(doc.documentElement.dataset.season);
       if (active) {
         paintQr(qr, active.plainMatrix);
         top = Date.now() < active.deadline;
@@ -239,8 +236,10 @@
       render();
       void Promise.resolve().then(loadScene).then(module => {
         if (!stillOpen(n)) return;
-        scene = module.createRoom(room, season);
+        showFace(0);
+        scene = module.createRoom(room, showFace);
         if (active || mode === "used") display(top, mode === "used");
+        else render();
       }).catch(() => {
         if (stillOpen(n)) {
           scene = null;
@@ -252,7 +251,6 @@
     }
     get("Close").addEventListener("click", () => dialog.close());
     dialog.addEventListener("close", () => { if (!dialog.open) { dispose(); stage.hidden = false; } });
-    for (const tab of tabs) tab.addEventListener("click", () => seasonTo(tab.dataset.inviteSeason));
     action.addEventListener("click", () => {
       if (busy) return;
       if (!active) return issue();
@@ -260,6 +258,16 @@
       display(!top);
     });
     plainButton?.addEventListener("click", togglePlain);
+    const rotate = direction => {
+      if (!busy && scene && !top) scene.step(direction);
+    };
+    prev.addEventListener("click", () => rotate(-1));
+    next.addEventListener("click", () => rotate(1));
+    stage.addEventListener("keydown", e => {
+      if (top || !["ArrowLeft", "ArrowRight"].includes(e.key)) return;
+      e.preventDefault();
+      rotate(e.key === "ArrowLeft" ? -1 : 1);
+    });
     revoke.addEventListener("click", cancel);
     stage.addEventListener("pointerdown", e => {
       moved = false;
@@ -273,7 +281,12 @@
       if (moved) scene.turn((e.clientX - drag.x) / Math.max(1, stage.clientWidth));
       drag.x = e.clientX;
     });
-    stage.addEventListener("lostpointercapture", () => { drag = null; });
+    function release(e) {
+      if (drag?.id !== e.pointerId) return;
+      if (moved && !top) scene?.settle();
+      drag = null;
+    }
+    for (const event of ["pointerup","pointercancel","lostpointercapture"]) stage.addEventListener(event, release);
     stage.addEventListener("click", e => {
       if ((!moved || !e.detail) && !busy) {
         if (active && Date.now() >= active.deadline) watch(true);

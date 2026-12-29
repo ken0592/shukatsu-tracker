@@ -1,9 +1,9 @@
 #labInviteOpen { display: inline-flex; align-items: center; gap: 6px; margin: 0 auto 10px 0; }
 #labInviteOpen .ui-icon { width: 17px; height: 17px; }
 #labInvite {
-  --glow: #a8e1ff;
-  --gold: #ffda96;
-  --sky: #182f59;
+  --glow: #8cf4fb;
+  --tide: #88f1e6;
+  --sky: #102e51;
   width: min(1130px, calc(100vw - 32px));
   max-height: 96dvh;
   padding: 0; overflow: auto; overscroll-behavior: contain;
@@ -12,20 +12,18 @@
   background: radial-gradient(ellipse at 33% 50%, var(--sky), transparent 58%), #080f23;
   box-shadow: 0 20px 120px #020518bd; isolation: isolate;
 }
-#labInvite[data-season="spring"] { --glow: #ffc2da; --sky: #422648; }
-#labInvite[data-season="summer"] { --glow: #91f3d2; --sky: #003746; }
-#labInvite[data-season="autumn"] { --glow: #ffcb85; --sky: #3e2539; }
 #labInvite::backdrop { background: #050920db; }
 #labInvite[open] {
-  display: grid; grid-template-columns: minmax(0,1fr) clamp(295px,30%,354px);
+  display: grid; grid-template-columns: minmax(0,1fr) clamp(300px,31%,360px);
   grid-template-rows: 1fr auto 1fr;
 }
 #labInvite header, .invite-terms { display: flex; gap: 10px; justify-content: space-between; align-items: center; }
 #labInvite header { grid-column: 2; align-self: end; padding: 24px 25px 20px 0; }
 #labInvite :is(h2,p) { margin: 0; }
 #labInvite h2 { margin-top: 6px; font-size: clamp(21px,2.5vw,30px); font-weight: 650; color: white; letter-spacing: .065em; }
-#inviteSeasonName { font-size: 13px; letter-spacing: .13em; color: var(--gold); font-weight: 600; }
-#inviteSeasonName::before { content: "✦"; margin-right: .6em; }
+#inviteSceneName { font-size: 13px; letter-spacing: .13em; color: var(--tide); font-weight: 600; }
+#inviteSceneName { display: flex; align-items: center; gap: 9px; }
+#inviteSceneName svg, #inviteFaces svg { width: 24px; height: 21px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 #labInvite button {
   color: inherit; font: inherit; line-height: 1.35; cursor: pointer;
   border-radius: 13px; border: 1px solid #cbe2ff36; background: #a2beff11;
@@ -39,11 +37,11 @@
 .invite-studio {
   grid-column: 1; grid-row: 1 / 4; position: relative;
   display: flex; flex-direction: column; align-items: center; justify-content: center;
-  padding: 12px 8px 22px; min-width: 0;
+  padding: 0 24px 0 0; min-width: 0;
 }
 #labInvite .invite-stage {
   display: grid; position: relative; place-items: center; padding: 0; border: none;
-  cursor: grab; width: 100%; height: clamp(355px, min(55vw,78dvh),680px); overflow: hidden;
+  cursor: grab; width: 100%; height: clamp(340px, min(48vw,72dvh),635px); border-radius: 0; overflow: hidden;
   background: transparent; user-select: none; touch-action: pan-y; -webkit-tap-highlight-color: transparent;
 }
 #labInvite .invite-stage:active { cursor: grabbing; }
@@ -52,20 +50,26 @@
 #labInvite .invite-stage[data-qr="true"] { cursor: zoom-out; }
 #inviteRoom { width: 100%; height: 100%; position: absolute; pointer-events: none; }
 #inviteQr { position: absolute; height: 94%; width: auto; max-width: 97%; aspect-ratio: 1; object-fit: contain; pointer-events: none; image-rendering: pixelated; }
-#inviteHint { font-size: 13px; color: #d1def5; letter-spacing: .045em; text-align: center; padding: 4px 8px 0; }
+#inviteHint { font-size: 12px; color: #b5cce0; letter-spacing: .04em; text-align: center; padding: 7px 10px 16px; }
+#labInvite #inviteFaces[hidden] { display: none; }
+#inviteFaces { display: flex; gap: 16px; align-items: center; justify-content: center; padding-top: 5px; }
+#inviteFaces button { border-radius: 50%; width: 42px; height: 42px; display: grid; place-items: center; padding: 0; color: #b8eaf6; }
+#labInvite #inviteFaces button:hover { background-color: #2c5a7b66; }
+.invite-species { display: flex; gap: 14px; align-items: center; justify-content: center; min-width: 180px; }
+#inviteIndex { font: 500 12px/1.5 ui-monospace,monospace; letter-spacing: .1em; color: var(--tide); }
+#inviteSpecies { min-width: 7.1em; font-size: 16px; letter-spacing: .08em; text-align: left; }
+#labInvite #inviteStage[data-qr="false"] #inviteRoom { mask-image: linear-gradient(90deg,black 95%,transparent),linear-gradient(180deg,black 94%,transparent); mask-composite: intersect; }
+#labInvite #inviteStage[data-qr="true"] { height: clamp(380px, min(55vw,81dvh),695px); }
+
 .invite-controls { grid-column: 2; grid-row: 2; margin: 0 25px 18px 0; padding: 19px; border: 1px solid #bfdcff24; border-radius: 20px; background: linear-gradient(138deg,#b5d6ff13,#a8bdff08); }
-.invite-seasons { display: flex; gap: 3px; margin: 0 auto 24px; border: 1px solid #b7d6ff20; padding: 3px; border-radius: 28px; background: #03091c8c; }
-#labInvite .invite-seasons button { display: inline-flex; justify-content: center; align-items: center; flex: 1; gap: 5px; font-size: 13px; min-height: 36px; padding: 3px 5px; border: 1px solid transparent; background: transparent; border-radius: 25px; color: #c3cde7; }
-.invite-seasons svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linejoin: round; stroke-linecap: round; }
-#labInvite .invite-seasons button[aria-pressed="true"] { background: var(--glow); color: #08132a; font-weight: 700; }
 .invite-terms { flex-wrap: wrap; row-gap: 6px; }
 .invite-terms strong { font-size: 15px; color: white; }
-#inviteTime { font-weight: 600; color: var(--gold); font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+#inviteTime { font-weight: 600; color: var(--tide); font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 #labInvite #inviteStatus { margin: 10px 0 20px; color: #c3cfe8; font-size: 13px; line-height: 1.8; }
 #labInvite #inviteStatus[data-error="true"] { color: #ffc9b8; }
 .invite-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
 #labInvite .invite-buttons button { flex: 1; min-height: 42px; padding: 7px 3px; font-size: 13px; font-weight: 600; white-space: nowrap; }
-#labInvite #inviteAction { flex-basis: 100%; background: linear-gradient(120deg,#ffedbf,#ffd191); color: #201625; min-height: 48px; font-size: 15px; font-weight: 700; }
+#labInvite #inviteAction { flex-basis: 100%; background: linear-gradient(120deg,#a1fcdf,#8bdcf9); color: #05283c; min-height: 48px; font-size: 15px; font-weight: 700; }
 #labInvite #inviteRevoke { color: #ffc2bd; }
 #labInvite[data-scanning="true"] #invitePlain { color: #101832; border-color: white; background: white; }
 #labInvite[data-scanning="true"] #inviteHint { color: white; font-weight: 600; }
@@ -73,12 +77,16 @@
   #labInvite[open] { display: block; width: min(580px,calc(100vw - 16px)); border-radius: 21px; background-position: center; }
   #labInvite header { padding: 16px 18px 0; }
   #labInvite h2 { margin-top: 2px; font-size: 20px; }
-  .invite-studio { padding: 0 2px 12px; }
+  .invite-studio { padding: 0; margin-top: 12px; }
   #labInvite .invite-stage { height: clamp(245px,min(94vw,48dvh),510px); }
-  #inviteHint { font-size: 12px; padding-top: 0; }
+  #labInvite #inviteStage[data-qr="true"] { height: clamp(242px,min(96vw,50dvh),520px); }
+  #labInvite #inviteStage[data-qr="false"] #inviteRoom { mask-image: linear-gradient(180deg,transparent,black 6% 94%,transparent); }
+  #inviteHint { font-size: 11px; padding: 6px 10px 10px; }
+  #inviteFaces { gap: 12px; padding-top: 0; }
+  .invite-species { min-width: 0; gap: 9px; }
+  #inviteSpecies { font-size: 14px; }
+  #inviteIndex { font-size: 11px; }
   .invite-controls { margin: 0; padding: 14px 16px; border: 0; border-top: 1px solid #bfdcff24; border-radius: 0; }
-  .invite-seasons { margin-bottom: 14px; }
-  #labInvite .invite-seasons button { min-height: 31px; }
   #labInvite #inviteStatus { margin: 6px 0 12px; line-height: 1.55; }
   #labInvite #inviteAction { min-height: 43px; }
 }
@@ -86,9 +94,10 @@
   #labInvite[open] { grid-template-columns: 51% 49%; }
   #labInvite header { padding: 10px 12px 6px 0; }
   #labInvite h2 { font-size: 18px; margin-top: 0; }
-  #labInvite .invite-stage { height: 79dvh; }
+  #labInvite .invite-stage { height: 68dvh; }
+  #labInvite #inviteStage[data-qr="true"] { height: 82dvh; }
+  #inviteHint { padding-bottom: 7px; }
   .invite-controls { padding: 8px 12px; margin: 0 12px 10px 0; }
-  .invite-seasons { margin-bottom: 6px; }
   #labInvite #inviteStatus { margin: 3px 0 8px; line-height: 1.45; }
   #labInvite .invite-buttons button, #labInvite #inviteAction { min-height: 34px; }
 }

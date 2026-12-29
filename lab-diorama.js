@@ -1,105 +1,81 @@
-import { buildTown, townFocalLength } from "./lab-town.js";
-import { createRenderer } from "./lab-town-renderer.js";
+import { drawAquarium } from "./lab-aquarium.js";
 
-const TAU = Math.PI * 2;
-const clamp = n => Math.min(1, Math.max(0, n));
-const night = {
-  winter: ["#5386d5","#fffbe3","#ccefff"],
-  summer: ["#0c9a9d","#ffecaa","#fff88d"],
-  autumn: ["#ac5662","#ffdc91","#ff9145"],
-  spring: ["#bd72ae","#fff0bc","#ffd0e1"]
-};
+const {sin, cos, PI} = Math;
+const clamp = v=>Math.max(0,Math.min(1,v));
+const smooth = t=>t*t*(3-2*t);
+const mix = (a,b,t)=>a+(b-a)*t;
+const fract = n=>n-Math.floor(n);
+const plankton = Array.from({length: 186}, (_,i)=>[
+  fract((i+.1)*.618034), fract(sin(7*i+3)*448.349), fract(.754877*i)
+]);
 
-// The camera travels from street level to directly over the clock.
-// Leave room for the closest edge and for the tip of the spire.
-function camera(w,h,angle,t) {
-  const yaw = angle * (1-t), pitch = .365 + (Math.PI/2-.365)*t;
-  const c = Math.cos(yaw), s = Math.sin(yaw);
-  const up = Math.sin(pitch), forward = t === 1 ? 0 : Math.cos(pitch);
-  const span = 25 * (Math.SQRT2*(1-t) + (Math.abs(c)+Math.abs(s))*t);
-  const above = Math.max(32*forward/(1-32*up/townFocalLength),span*up+7*forward);
-  const below = (span*up+4*forward)/(1-span*forward/townFocalLength);
-  const unit = Math.min(w/(2*span+3),h/(above+below+3.2));
-  return [unit*c, 0, -unit*s, w/2,
-    unit*s*up, -unit*forward, unit*c*up, h/2 + (above-below)*unit/2,
-    s*forward, up, c*forward, 0, 1/townFocalLength];
-}
-function project(p,x,y,z) {
-  const w=1-(p[8]*x+p[9]*y+p[10]*z)*p[12];
-  return [(p[0]*x+p[1]*y+p[2]*z)/w+p[3], (p[4]*x+p[5]*y+p[6]*z)/w+p[7]];
-}
-function halo(ctx,x,y,r,color,alpha) {
-  const g = ctx.createRadialGradient(x,y,0,x,y,r);
-  g.addColorStop(0,color); g.addColorStop(1,color+"00");
-  ctx.globalAlpha = alpha;
-  ctx.fillStyle = g;
-  ctx.fillRect(x-r,y-r,r*2,r*2);
-  ctx.globalAlpha = 1;
-}
-function star(ctx,x,y,r,c) {
-  ctx.fillStyle = c;
-  ctx.beginPath();
-  ctx.moveTo(x,y-r);
-  for(let i=1;i<8;i++){
-    const a = i*Math.PI/4, l = i%2 ? r*.22 : r;
-    ctx.lineTo(x+Math.sin(a)*l,y-Math.cos(a)*l);
-  }
-  ctx.fill();
-}
-function sky(ctx,w,h,theme,t) {
-  const size = Math.min(w,h);
-  halo(ctx,w*.5,h*.5,size*.5,theme[0],.88);
+// Cache the shafts of moonlight at display resolution. Only the specks of
+// plankton and the animal move while waiting for the invite to be read.
+function water(ctx,w,h) {
+  const g=ctx.createRadialGradient(w*.43,-h*.1,0,w*.43,-h*.1,Math.max(w*.8,h*1.1));
+  g.addColorStop(0,"#165178");g.addColorStop(.31,"#0c3059");
+  g.addColorStop(.66,"#071a3a");g.addColorStop(1,"#030b20");
+  ctx.fillStyle=g; ctx.fillRect(0,0,w,h);
   ctx.save();
-  for (let i=1; i<=215; i++) {
-    const x = w*(i*.618034%1), y = h*(Math.sin(8*i)*235.5%1+1)%h;
-    ctx.globalAlpha = .22 + (i%7)*.09;
-    if (i%11 === 0) star(ctx,x,y,size*.008,theme[1]);
-    else {
-      const r = size*(.00075+i%4*.00062);
-      ctx.fillStyle = i%3 ? "#e6f6ff" : theme[1];
-      ctx.fillRect(x,y,r,r);
-    }
+  ctx.globalCompositeOperation="lighter";
+  for(let i=0;i<26;i++) {
+    const x=w*(.14+fract(i*.618)*.78), spread=w*(.014+.17*fract(i*.724));
+    const y=h*(.36+.64*fract(i*.856)), dx=-w*(.1+.24*fract(i*.593));
+    const ray=ctx.createLinearGradient(x,0,x+dx,y);
+    ray.addColorStop(0,"#39b4d9");ray.addColorStop(1,"#1c81e100");
+    ctx.fillStyle=ray;ctx.globalAlpha=.017+.039*fract(i*.838);
+    ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x+spread*.25,0);
+    ctx.lineTo(x+dx+spread,y);ctx.lineTo(x+dx,y);ctx.fill();
   }
-  // Cut the crescent out of two circular arcs, leaving the sky visible.
-  const x = w*.734, y = h*.158, r = size*.047;
-  halo(ctx,x,y,r*3.6,theme[1],.23*(1-t));
-  ctx.globalAlpha = 1-t;
-  ctx.fillStyle = theme[1];
-  ctx.beginPath();
-  ctx.arc(x,y,r,-1.47, .74, true);
-  ctx.arc(x+r*.838,y-r*.322,r,Math.PI-1.47,Math.PI+.74);
-  ctx.fill();
+  for(const [u,v,s] of plankton) {
+    if(s<.68) continue;
+    const r=(.002+s**12*.019)*h;
+    const fog=ctx.createRadialGradient(u*w,v*h,0,u*w,v*h,r);
+    fog.addColorStop(0,"#5ddfff");fog.addColorStop(1,"#3789fc00");
+    ctx.fillStyle=fog;ctx.globalAlpha=.05+s**18*.17;
+    ctx.fillRect(u*w-r,v*h-r,2*r,2*r);
+  }
   ctx.restore();
 }
-function illuminations(ctx,p,lamps,lit,t) {
-  if (t===1) return;
-  const unit = Math.hypot(p[0],p[2]), alpha = (1-t)**2;
+function specks(ctx,w,h,time) {
   ctx.save();
-  ctx.globalCompositeOperation = "lighter";
-  for (const [x,y,z,r] of lamps) {
-    if (x*p[8]+z*p[10]<-5) continue;
-    const [a,b] = project(p,x,y,z);
-    halo(ctx,a,b,r*unit,"#ff851e",.15*alpha);
+  for (const [u,v,q] of plankton) {
+    const x=w*fract(u+.021*sin(v*50+time*.27)), y=h*fract(v-time*(.002+.009*q));
+    const r=Math.max(.6,Math.min(w,h)*(.00065+.0028*q**4));
+    ctx.globalAlpha=(.18+.54*q)*(.74+.26*sin(u*88+time*.75));
+    ctx.fillStyle=q<.63 ? "#9acffe" : "#a4fdfb";
+    ctx.beginPath(); ctx.arc(x,y,r,0,PI*2); ctx.fill();
   }
-  const [a,b] = project(p,0,16,0);
-  halo(ctx,a,b,unit*6,"#ff993f",alpha*(lit ? .78 : .22));
-  const [x,y] = project(p,0,31,0);
-  for(const [u,v] of [[-17,-17],[-17,17],[17,-17]]) {
-    const scale=1-12.61/townFocalLength;
-    const [i,j]=project(p,u*scale,12.61,v*scale);
-    halo(ctx,i,j,unit*2.1,"#ff974b",.5*alpha);
-    ctx.globalAlpha=alpha;
-    star(ctx,i,j,unit*.52,"#ffe99f");
-  }
-  halo(ctx,x,y,Math.min(y,unit*(lit ? 8 : 4)),"#ffbd51",alpha*(lit ? .96 : .55));
-  ctx.globalAlpha=alpha;
-  star(ctx,x,y,unit*(lit ? 3.25 : 1.43),"#fff6b4");
   ctx.restore();
 }
 
-// Street lamps and reflections cross tile edges under perspective. In the
-// stationary scan view, bound the brightness of the entire module, including
-// those edges. Only the locator patterns and quiet zone need opaque ink.
+// During the flight dots of light propagate from the centre of the tank
+// towards the edge. The QR is never sampled from moving frames.
+function reveal(ctx, grid, step, cx, cy, t, demo) {
+  if (t<=0) return;
+  ctx.save();
+  const size = grid.length;
+  const progress = t*1.55;
+  const scale = .75+.25*t;
+  const radius = step*(demo ? .42 : .48);
+  const limit = Math.round(Math.min(grid.length/2,progress*size));
+  for (let j=0; j<size; j++) for (let i=0; i<size; i++) {
+    const dx=i-(size-1)/2, dy=j-(size-1)/2;
+    if (Math.max(Math.abs(dx),Math.abs(dy))>limit) continue;
+    const wave = clamp((progress-Math.hypot(dx,dy)*.032)*2.7);
+    if(!wave) continue;
+    const dark=grid[j][i];
+    ctx.globalAlpha = wave*(dark ? .74 : .78);
+    const x=cx+dx*step*scale, y=cy+dy*step*scale;
+    const r=radius*wave;
+    ctx.fillStyle=dark ? "#020b25" : "#bcfaff";
+    ctx.beginPath(); ctx.arc(x,y,r,0,PI*2); ctx.fill();
+  }
+  ctx.restore();
+}
+
+// Only stationary, issued codes get this high-contrast treatment. The
+// three corner targets, timing, alignment and quiet zone stay fully opaque.
 export function lightForCamera(ctx, grid, step, cx, cy) {
   const size=grid.length;
   const x=i=>Math.round(cx+(i-size/2)*step);
@@ -111,7 +87,7 @@ export function lightForCamera(ctx, grid, step, cx, cy) {
   ctx.save();
   ctx.fillStyle="#ffffff";
   ctx.globalAlpha=1;
-  // A continuous white margin covers the star inlays on the plinth.
+  // A continuous white margin covers the rim of the tank.
   const left=x(-4.6), right=x(size+4.6), top=y(-4.6), bottom=y(size+4.6);
   ctx.fillRect(left,top,right-left,y(0)-top);
   ctx.fillRect(left,y(size),right-left,bottom-y(size));
@@ -123,7 +99,7 @@ export function lightForCamera(ctx, grid, step, cx, cy) {
       let end=i+1;
       while(end<size && grid[j][end]===dark && fixed(end,j)===solid) end++;
       ctx.fillStyle=dark ? "#030713" : "#ffffff";
-      ctx.globalAlpha=solid ? 1 : .56;
+      ctx.globalAlpha=solid ? 1 : dark ? .69 : .845;
       ctx.fillRect(x(i),y(j),x(end)-x(i),y(j+1)-y(j));
       i=end;
     }
@@ -131,140 +107,121 @@ export function lightForCamera(ctx, grid, step, cx, cy) {
   ctx.restore();
 }
 
-export function createRoom(canvas, currentSeason) {
-  const ctx = canvas.getContext("2d");
-  const still = document.createElement("canvas"), buffer = still.getContext("2d");
-  // A scanned preview contains plain text, never a URL or a usable token.
-  const preview = window.SHUKATSU_INVITE_QR.matrix("PREVIEW ONLY / NO INVITATION");
-  const renderer = createRenderer();
-  let matrix = preview, lit = false, lamps;
-  let yaw = .57, progress = 0, transition = null, celebration = 0;
-  let frame = 0, idle = 0, dead = false, dirty = true, rebuild = true;
-  const reduced = () => document.documentElement.dataset.motion === "off" ||
+export function createRoom(canvas, onFace = () => {}) {
+  const ctx=canvas.getContext("2d");
+  const background=document.createElement("canvas"), textures=[];
+  const preview=window.SHUKATSU_INVITE_QR.matrix("PREVIEW ONLY / NO INVITATION");
+  let matrix=preview, welcome=false, welcomeStart=0;
+  const resting=.2, quarter=PI/2;
+  let progress=0, angle=0, face=0, spin=null, transition=null, dead=false;
+  function report() {
+    const index=(Math.round(angle)%4+4)%4;
+    if (index!==face) { face=index; onFace(index); }
+  }
+  function rotateTo(goal) {
+    if (dead || progress || transition) return;
+    spin={start:performance.now(), from:angle, goal};
+    request();
+  }
+  function align() {
+    if(!spin) return;
+    angle=spin.goal;
+    spin=null;
+    report();
+  }
+  let frame=0, timer=0;
+  const reduced=()=>document.documentElement.dataset.motion==="off" ||
     window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
   function measure() {
-    const {clientWidth:w,clientHeight:h} = canvas.parentElement;
+    const {clientWidth:w,clientHeight:h}=canvas.parentElement;
     if (!w || !h) return;
-    const scale = Math.min(2, Math.max(1.5,window.devicePixelRatio || 1), 1550/Math.max(w,h));
-    still.width = canvas.width = Math.round(w*scale);
-    still.height = canvas.height = Math.round(h*scale);
-    dirty = true;
-  }
-  function weather(time,w,h,theme) {
-    const winter = currentSeason==="winter", summer = currentSeason==="summer";
-    const size = Math.min(w,h);
-    ctx.save();
-    ctx.fillStyle = theme[2];
-    for(let i=0;i<53;i++){
-      const phase=i*2.4;
-      const x=w*((i*.61803+.04)%1)+Math.cos(phase+time*.45)*size*.025;
-      const y=h*((i*.3461+.17+time*(summer?-.045:.056)+2e5)%1);
-      const r=size*(.0017+(i%6)*.0006);
-      ctx.globalAlpha=.38+.28*Math.sin(i+time*1.9);
-      ctx.beginPath();
-      if(winter || summer) ctx.arc(x,y,r,0,TAU);
-      else ctx.ellipse(x,y,r*1.93,r*.86,phase+time*1.3,0,TAU);
-      ctx.fill();
-    }
-    ctx.restore();
-  }
-  function welcome(now,p) {
-    if(!celebration) return;
-    const t=clamp((now-celebration)/1900);
-    if(t===1){ celebration=0; return; }
-    const [x,y]=project(p,0,24,0);
-    ctx.save();
-    ctx.globalAlpha=1-t;
-    for(let i=0;i<34;i++){
-      const a=i*2.4, d=(8+(i%6)*1.8)*Math.sin(t*1.8)*Math.hypot(p[0],p[2]);
-      star(ctx,x+Math.cos(a)*d,y+Math.sin(a)*d+t*t*d*.7,d*.053,"#fff5bd");
-    }
-    ctx.restore();
+    const scale=Math.min(2,Math.max(1.5,window.devicePixelRatio||1),1440/Math.max(w,h));
+    canvas.width=background.width=Math.round(w*scale);
+    canvas.height=background.height=Math.round(h*scale);
+    water(background.getContext("2d"),background.width,background.height);
   }
   function stop() {
-    cancelAnimationFrame(frame); clearTimeout(idle); frame=idle=0;
+    cancelAnimationFrame(frame); clearTimeout(timer); frame=timer=0;
   }
   function request() {
     if(dead || document.hidden || frame) return;
-    clearTimeout(idle); frame=requestAnimationFrame(draw);
+    clearTimeout(timer);timer=0;
+    frame=requestAnimationFrame(draw);
   }
   function draw(now) {
     frame=0;
-    const w=canvas.width, h=canvas.height;
-    if(dead || document.hidden || !w || !h) return;
+    const {width:w,height:h}=canvas;
+    if(!w || !h || dead || document.hidden) return;
+    const still=reduced();
     let done;
-    const stillMode=reduced();
-    if(rebuild) {
-      const town=buildTown(matrix,currentSeason,lit);
-      renderer.setMesh(town.vertices,town.atlas);
-      lamps=town.lamps;
-      rebuild=false; dirty=true;
+    if(spin) {
+      const k=still ? 1 : clamp((now-spin.start)/520);
+      angle=mix(spin.from,spin.goal,smooth(k));
+      report();
+      if(k===1) align();
     }
-    if(transition){
-      const t=stillMode ? 1 : clamp((now-transition.start)/transition.duration);
-      const ease=t*t*t*(10+t*(-15+6*t));
-      progress=transition.from+(transition.goal-transition.from)*ease;
-      dirty=true;
-      if(t===1){
+    if(transition) {
+      const t=still ? 1 : clamp((now-transition.start)/transition.duration);
+      progress=mix(transition.from,transition.goal,smooth(t));
+      if(t===1) {
         progress=transition.goal;
         done=transition.finish;
         transition=null;
-        if(lit && !progress && !stillMode) celebration=now;
       }
     }
-    const p=camera(w,h,yaw,progress), theme=night[currentSeason];
-    if(dirty) {
-      buffer.clearRect(0,0,w,h);
-      sky(buffer,w,h,theme,progress);
-      renderer.draw(buffer,w,h,p);
-      illuminations(buffer,p,lamps,lit,progress);
-      if(progress===1 && matrix!==preview) lightForCamera(buffer,matrix,p[0],p[3],p[7]);
-      dirty=false;
-    }
-    ctx.clearRect(0,0,w,h);
-    ctx.drawImage(still,0,0);
-    if(!progress) {
-      weather(stillMode ? 0 : now/1000,w,h,theme);
-      welcome(now,p);
-    }
+    const t=progress, size=Math.min(w,h), step=size/53.2;
+    const time=still ? 1.5 : now/1000;
+    const arrival=welcome ? smooth(still ? 1 : clamp((now-welcomeStart)/1600)) : 0;
+    ctx.drawImage(background,0,0);
+    specks(ctx,w,h,time);
+    // Follow the nearest quarter turn to the surface. Return to the same
+    // viewing face instead of spinning all the way around a second time.
+    const yaw=(angle-(t ? Math.round(angle/4)*4 : 0))*quarter+resting;
+    drawAquarium(ctx,{w,h,time,progress:t,yaw,arrival,moving:Boolean(spin)},textures);
+    const demo=matrix===preview;
+    if(t>.58 && (demo || t<1)) reveal(ctx,matrix,step,w/2,h/2,(t-.58)/.42,demo);
+    if(t===1 && !demo) lightForCamera(ctx,matrix,step,w/2,h/2);
     done?.();
     if(dead || document.hidden) return;
-    if(transition || celebration) request();
-    else if(!progress && !stillMode) idle=setTimeout(request,84);
+    if(transition || spin) request();
+    else if(!t && !still && !frame) timer=setTimeout(request,27);
   }
-  function season(value) {
-    if(value===currentSeason || dead) return;
-    currentSeason=value; rebuild=true; request();
-  }
+
   function view(showQr, code, welcomeLight, finish) {
     if(dead) return;
-    const next=code || preview;
-    if(lit!==welcomeLight || matrix!==next) {
-      matrix=next; lit=welcomeLight; rebuild=true;
-    }
+    align();
+    matrix=code || preview;
+    if(welcomeLight && !welcome) welcomeStart=performance.now();
+    welcome=Boolean(welcomeLight);
     const goal=Number(showQr);
-    transition={goal,from:progress,start:performance.now(),duration:Math.max(1,Math.abs(goal-progress)*1350),finish};
-    celebration=0;
+    transition={goal,from:progress,start:performance.now(),duration:Math.max(1,Math.abs(goal-progress)*1250),finish};
     request();
   }
   function visibility() {
     if(document.hidden) stop();
     else request();
   }
-  const resize=new ResizeObserver(()=>{ measure(); request(); });
+  const resize=new ResizeObserver(()=>{ if(!dead) { measure(); request(); } });
   resize.observe(canvas.parentElement);
   document.addEventListener("visibilitychange",visibility);
   measure(); request();
-  return { season, view,
+  return {view,
     turn(delta) {
       if(dead || transition || progress) return;
-      yaw=Math.atan2(Math.sin(yaw-delta*4.6),Math.cos(yaw-delta*4.6));
-      dirty=true; request();
+      spin=null;
+      angle-=delta*2.6;
+      report();
+      request();
     },
-    destroy(){
-      dead=true; stop(); resize.disconnect(); renderer.destroy();
+    step(direction) { rotateTo((spin?.goal ?? Math.round(angle))+direction); },
+    settle() { rotateTo(Math.round(angle)); },
+    destroy() {
+      dead=true;stop();resize.disconnect();
       document.removeEventListener("visibilitychange",visibility);
-      transition=null; matrix=lamps=null; still.width=still.height=1;
+      for (const texture of textures) if(texture) texture.canvas.width=texture.canvas.height=1;
+      textures.length=0;
+      matrix=transition=spin=null; background.width=background.height=1;
     }
   };
 }

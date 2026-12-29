@@ -20,12 +20,9 @@ class Element {
 function setup({ rpc, loadScene, origin = "https://example.test" } = {}) {
   let now = 1000000, interval, joined = 0;
   class Clock extends Date { static now() { return now; } }
-  const keys = ["Action", "Revoke", "Stage", "Status", "Hint", "Time", "Label", "Room", "Qr", "Plain", "SeasonName", "Close"];
+  const keys = ["Action", "Revoke", "Stage", "Status", "Hint", "Time", "Label", "Room", "Qr", "Plain", "SceneName", "Close", "Faces", "Prev", "Next", "Species", "Index"];
   const nodes = Object.fromEntries(keys.map(k => [k, new Element()]));
   const dialog = new Element();
-  dialog.tabs = ["spring", "summer", "autumn", "winter"].map(s => {
-    const el = new Element(); el.dataset.inviteSeason = s; return el;
-  });
   const doc = new Element();
   doc.documentElement = { dataset: { season: "spring" } };
   doc.getElementById = key => key === "labInvite" ? dialog : nodes[key.slice(6)];
@@ -34,9 +31,10 @@ function setup({ rpc, loadScene, origin = "https://example.test" } = {}) {
     SHUKATSU_INVITE_QR: { matrix(url) { urls.push(url); return [[true, false], [false, true]]; } },
     setInterval(fn) { interval = fn; return 1; }, clearInterval() { interval = null; } };
   vm.runInNewContext(source, { window: root, URL, Date: Clock, btoa });
-  const scene = { season: s => scenes.push(["season", s]), view: (top, matrix, welcome, finish) => {
+  const scene = { view: (top, matrix, welcome, finish) => {
     scenes.push(["view", top, welcome, matrix]); finish();
-  }, turn: x => scenes.push(["turn", x]), destroy: () => scenes.push(["destroy"]) };
+  }, turn: x => scenes.push(["turn", x]), step: x => scenes.push(["step", x]),
+    settle: () => scenes.push(["settle"]), destroy: () => scenes.push(["destroy"]) };
   const client = { rpc: async (name, args) => {
     calls.push([name, args]);
     if (rpc) return rpc(name, args);
@@ -64,7 +62,7 @@ test("invite URL uses only the same origin and fragment, with quiet zone", async
   await s.nodes.Plain.fire("click");
   assert.equal(s.nodes.Qr.hidden, false);
   assert.equal(s.nodes.Room.hidden, true);
-  assert.equal(s.nodes.Plain.textContent, "街のQRに切替");
+  assert.equal(s.nodes.Plain.textContent, "水槽のQRに切替");
   await s.nodes.Plain.fire("click");
   assert.equal(s.nodes.Qr.hidden, true);
   assert.equal(s.nodes.Room.hidden, false);
@@ -88,9 +86,9 @@ test("fallback keeps its own mask after reopening and does not issue or extend t
   assert.notEqual(s.nodes.Time.textContent, initial);
   assert.equal(s.calls.filter(([name]) => name === "lab_issue_invite").length, 1);
 });
-test("scene seasons, QR toggle, close and reopen retain the active invite", async () => {
+test("QR toggle, close and reopen retain the active invite", async () => {
   const s = setup(); s.api.setScope("admin"); s.api.open(); await settle();
-  await s.dialog.tabs[1].fire("click"); assert.equal(s.dialog.dataset.season, "summer");
+  assert.equal(s.dialog.dataset.season, undefined);
   await s.nodes.Action.fire("click"); await s.nodes.Action.fire("click");
   assert.equal(s.nodes.Qr.hidden, true); assert.equal(s.nodes.Room.hidden, false);
   assert.equal(s.nodes.Plain.hidden, true);
@@ -173,16 +171,34 @@ test("the readable QR still works if the diorama module is unavailable", async (
   assert.equal(s.nodes.Stage.hidden, true);
 });
 
-test("the street can be previewed without issuing an invitation", async () => {
+test("swiping and keyboard navigation only rotate the tank, never issue an invitation", async () => {
+  const s = setup(); s.api.setScope("admin"); s.api.open(); await settle();
+  const { Stage, Faces, Prev, Next, Species } = s.nodes;
+  assert.equal(Faces.hidden, false);
+  assert.equal(Species.textContent, "ジンベエザメ");
+  await Prev.fire("click");
+  await Next.fire("click");
+  await Stage.fire("keydown", {key:"ArrowRight", preventDefault() {}});
+  assert.deepEqual(s.scenes.slice(-3), [["step",-1],["step",1],["step",1]]);
+  Stage.clientWidth=500;
+  await Stage.fire("pointerdown", {pointerId:1, button:0, clientX:250});
+  await Stage.fire("pointermove", {pointerId:1, clientX:90});
+  await Stage.fire("pointerup", {pointerId:1, clientX:90});
+  await Stage.fire("click", {detail:1});
+  assert.deepEqual(s.scenes.slice(-2), [["turn",-.32],["settle"]]);
+  assert.equal(Stage.dataset.qr, "false");
+  await Stage.fire("click", {detail:0});
+  assert.equal(Faces.hidden, true);
+  assert.equal(s.calls.length,0);
+});
+test("the aquarium can be previewed without issuing an invitation", async () => {
   const s = setup(); s.api.setScope("admin"); s.api.open(); await settle();
   await s.nodes.Stage.fire("click");
   assert.equal(s.calls.length, 0);
   assert.equal(s.nodes.Label.textContent, "プレビュー（招待未発行）");
   assert.equal(s.nodes.Qr.hidden, true); assert.equal(s.nodes.Plain.hidden, true);
   assert.ok(s.scenes.some(([n, top, , matrix]) => n === "view" && top && matrix === null));
-  await s.dialog.tabs[3].fire("click");
-  assert.equal(s.dialog.dataset.season, "winter");
-  assert.equal(s.nodes.SeasonName.textContent, "雪の時計塔");
+  assert.equal(s.nodes.Stage.attrs["aria-label"], "水槽を横から見る");
   await s.nodes.Action.fire("click");
   assert.equal(s.calls.filter(([n]) => n === "lab_issue_invite").length, 1);
   assert.ok(s.scenes.some(([n, top, , matrix]) => n === "view" && top && matrix));
