@@ -83,11 +83,13 @@
     if (!share || !global.SHUKATSU_LAB_BULK || !global.SHUKATSU_LAB_BULK_MODEL) return null;
     const byId = id => document.getElementById(id);
     const adminOpen = byId("labAdminOpen"), myPostsOpen = byId("labMyPostsOpen");
+    const inviteOpen = byId("labInviteOpen");
     const accessPanel = byId("labAccessPanel"), accessMessage = byId("labAccessMessage");
     const cancelRequest = byId("labCancelRequest"), refreshAccess = byId("labRefreshAccess");
     const isMember = access => access === "member" || access === "admin";
     const entrance = createEntrance(client, open, calendar, share, (access, previous) => {
       admin?.setScope(access === "admin" ? scope : null);
+      invites?.setScope(isMember(access) ? scope : null);
       if (adminOpen && access !== "admin") adminOpen.hidden = true;
       if (adminOpen && access === "admin" && dialog.open && !ui.browse.hidden) adminOpen.hidden = false;
       if (isMember(previous) && !isMember(access)) {
@@ -110,6 +112,16 @@
       }
     });
     const admin = global.SHUKATSU_LAB_ADMIN?.mount({ client });
+    const invites = global.SHUKATSU_LAB_INVITE?.mount({ client, onJoined: () => {
+      if (dialog.open && !busy) return refreshRoomData();
+    } });
+    const receive = global.SHUKATSU_LAB_JOIN?.mount({ client, onJoined: () => {
+      if (dialog.open) void run();
+      else openRoom();
+    } });
+    inviteOpen?.addEventListener("click", () => {
+      if (isMember(entrance.getAccess()) && !busy) invites?.open();
+    });
     const myPosts = global.SHUKATSU_LAB_POSTS?.mount({ client, onChange: () => {
       if (dialog.open && isMember(entrance.getAccess()) && !busy) return refreshRoomData();
     } });
@@ -181,6 +193,7 @@
       if (accessPanel) accessPanel.hidden = mode !== "access";
       if (myPostsOpen) myPostsOpen.hidden = !scope;
       if (adminOpen) adminOpen.hidden = entrance.getAccess() !== "admin" || mode !== "browse";
+      if (inviteOpen) inviteOpen.hidden = !isMember(entrance.getAccess()) || mode !== "browse";
       ui.leave.hidden = entrance.getAccess() === "admin";
       ui.retry.hidden = mode !== "retry";
       ui.inside.hidden = !["browse", "post", "preview", "bulk"].includes(mode);
@@ -252,10 +265,12 @@
     }
 
     function setScope(userId) {
+      receive?.setScope(userId || null);
       if (scope === userId) return;
       scope = userId;
       entrance.setScope(userId);
       admin?.setScope(null);
+      invites?.setScope(null);
       myPosts?.setScope(userId || null);
       if (myPostsOpen) myPostsOpen.hidden = !userId;
       if (dialog.open) dialog.close();
@@ -578,7 +593,7 @@
     for (const input of [ui.mine, ui.year, ui.track, ui.stage]) input.addEventListener("change", () => renderList());
     ui.leave.addEventListener("click", () => {
       if (entrance.getAccess() !== "member") return;
-      if (global.confirm("研究室を退出しますか？ 再参加にはキーコードと承認が必要です。\n投稿は残ります。退出後もカレンダーの入口から自分の共有を管理できます。")) run("lab_leave");
+      if (global.confirm("研究室を退出しますか？ 発行済みの招待QRは無効になります。再参加には共通キーと、承認または招待QRが必要です。\n投稿は残ります。退出後もカレンダーの入口から自分の共有を管理できます。")) run("lab_leave");
     });
     return { setScope, setDay: entrance.setDay };
   }

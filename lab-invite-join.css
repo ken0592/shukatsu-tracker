@@ -1,0 +1,33 @@
+.lab-invite-banner {
+  position: fixed; z-index: 10; top: max(8px, env(safe-area-inset-top));
+  left: 50%; transform: translateX(-50%); width: min(600px, calc(100% - 24px)); box-sizing: border-box;
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
+  margin: 0; padding: 8px 12px; max-width: 760px;
+  color: var(--text, #202938); background: var(--soft, #f1f5f9);
+  border: 1px solid var(--accent-line, #cbd5e1); border-radius: 12px;
+}
+.lab-invite-banner[hidden] { display: none; }
+.lab-invite-banner p, .lab-invite-dialog p { margin: 0; font-size: 14px; line-height: 1.6; }
+.lab-invite-dialog {
+  width: min(440px, calc(100% - 24px)); box-sizing: border-box; padding: 22px;
+  color: var(--text, #202938); background: var(--panel, #fff);
+  border: 1px solid var(--accent-line, #cbd5e1); border-radius: 16px;
+  box-shadow: 0 16px 60px #10182833; overscroll-behavior: contain;
+}
+.lab-invite-dialog::backdrop { background: rgb(16 24 40 / 48%); }
+.lab-invite-dialog h2 { margin: 0 0 10px; font-size: 20px; }
+.lab-invite-dialog h2::before {
+  content: ""; display: inline-block; width: 12px; height: 12px; margin-right: 8px;
+  border-radius: 50%; background: #eeb84b; box-shadow: 0 0 0 3px #eeb84b33;
+}
+.lab-invite-form { display: grid; gap: 12px; margin-top: 16px; }
+.lab-invite-form label { display: grid; gap: 6px; font-size: 14px; }
+.lab-invite-form input { width: 100%; min-width: 0; box-sizing: border-box; font-size: 16px; }
+.lab-invite-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.lab-invite-message { color: var(--muted, #64748b); }
+.lab-invite-message:empty { display: none; }
+.lab-invite-form button:disabled { opacity: .55; cursor: default; }
+@media (max-width: 480px) {
+  .lab-invite-dialog { padding: 16px; }
+  .lab-invite-dialog button, .lab-invite-banner button { min-height: 40px; }
+}

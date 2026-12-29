@@ -6,6 +6,7 @@
     <meta name="theme-color" content="#2563eb" />
     <title>就活管理</title>
     <link rel="manifest" href="./manifest.json" />
+    <script src="./lab-invite-join.js"></script>
     <script src="./season-theme.js"></script>
     <link rel="stylesheet" href="./styles.css" />
     <link rel="stylesheet" href="./scenes.css" />
@@ -18,6 +19,8 @@
     <link rel="stylesheet" href="./lab-room.css" />
     <link rel="stylesheet" href="./lab-my-posts.css" />
     <link rel="stylesheet" href="./lab-admin.css" />
+    <link rel="stylesheet" href="./lab-invite.css" />
+    <link rel="stylesheet" href="./lab-invite-join.css" />
     <link rel="stylesheet" href="./privacy-settings.css" />
     <link rel="stylesheet" href="./career-ai.css" />
     <link rel="stylesheet" href="./ai-es.css" />
@@ -197,6 +200,39 @@
       </div>
     </dialog>
 
+    <dialog id="labInvite" aria-labelledby="inviteTitle">
+      <header>
+        <div>
+          <p id="inviteSeasonName">夜の研究室</p>
+          <h2 id="inviteTitle">研究室に招待</h2>
+        </div>
+        <button class="invite-close" id="inviteClose" type="button" aria-label="招待画面を閉じる">×</button>
+      </header>
+      <div class="invite-studio">
+        <div class="invite-seasons" role="group" aria-label="箱庭の季節">
+          <button type="button" data-invite-season="spring">春</button>
+          <button type="button" data-invite-season="summer">夏</button>
+          <button type="button" data-invite-season="autumn">秋</button>
+          <button type="button" data-invite-season="winter">冬</button>
+        </div>
+        <button class="invite-stage" id="inviteStage" type="button" aria-label="箱庭をタップして招待QRを発行">
+          <canvas id="inviteRoom" aria-hidden="true"></canvas>
+          <canvas id="inviteQr" hidden aria-hidden="true"></canvas>
+        </button>
+        <p id="inviteHint">ドラッグで見回す · タップで招待QRを発行</p>
+      </div>
+      <div class="invite-controls">
+        <div class="invite-terms">
+          <strong id="inviteLabel">1人用の招待QR</strong>
+          <span id="inviteTime">10分間有効</span>
+        </div>
+        <p id="inviteStatus" role="status"></p>
+        <div class="invite-buttons">
+          <button id="inviteRevoke" type="button" hidden>招待を取り消す</button>
+          <button id="inviteAction" type="button">招待QRを発行</button>
+        </div>
+      </div>
+    </dialog>
     <dialog id="labRoom" aria-labelledby="labTitle">
       <header class="lab-heading">
         <div>
@@ -225,6 +261,9 @@
           </div>
         </section>
         <div class="lab-actions">
+          <button class="secondary-button small-button" type="button" id="labInviteOpen" aria-haspopup="dialog" aria-controls="labInvite" hidden>
+            <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h2v2h-2zM20 14v4h-4v3M20 20v1"/></svg>招待QR
+          </button>
           <button class="lab-link" type="button" id="labMyPostsOpen" aria-haspopup="dialog">自分の共有を管理</button>
         </div>
         <section data-lab="inside" hidden>
@@ -1081,6 +1120,8 @@
     <script src="./lab-bulk.js"></script>
     <script src="./lab-my-posts.js"></script>
     <script src="./lab-admin.js"></script>
+    <script src="./lab-invite-qr.js"></script>
+    <script src="./lab-invite.js"></script>
     <script src="./lab-room.js"></script>
     <script src="./privacy-settings.js"></script>
     <script src="./app.js"></script>

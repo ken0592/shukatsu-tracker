@@ -1,0 +1,142 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
+const source = fs.readFileSync(path.join(__dirname, "..", "lab-invite.js"), "utf8");
+const id = "00000000-0000-4000-8000-000000000001", token = "a".repeat(32);
+const settle = () => new Promise(resolve => setImmediate(resolve));
+class Element {
+  constructor() { this.dataset = {}; this.events = {}; this.attrs = {}; this.rects = []; }
+  setAttribute(k, v) { this.attrs[k] = v; }
+  addEventListener(k, fn) { (this.events[k] ||= []).push(fn); }
+  async fire(k, event = {}) { for (const fn of this.events[k] || []) await fn(event); }
+  querySelectorAll() { return this.tabs || []; }
+  getContext() { return { fillRect: (...args) => this.rects.push(args) }; }
+  showModal() { this.open = true; }
+  close() { this.open = false; void this.fire("close"); }
+  setPointerCapture() {}
+}
+function setup({ rpc, loadScene, origin = "https://example.test" } = {}) {
+  let now = 1000000, interval, joined = 0;
+  class Clock extends Date { static now() { return now; } }
+  const keys = ["Action", "Revoke", "Stage", "Status", "Hint", "Time", "Label", "Room", "Qr", "SeasonName", "Close"];
+  const nodes = Object.fromEntries(keys.map(k => [k, new Element()]));
+  const dialog = new Element();
+  dialog.tabs = ["spring", "summer", "autumn", "winter"].map(s => {
+    const el = new Element(); el.dataset.inviteSeason = s; return el;
+  });
+  const doc = new Element();
+  doc.documentElement = { dataset: { season: "spring" } };
+  doc.getElementById = key => key === "labInvite" ? dialog : nodes[key.slice(6)];
+  const urls = [], calls = [], scenes = [];
+  const root = { document: doc, location: { origin, search: "?private=ignored", hash: "#ignored" },
+    SHUKATSU_INVITE_QR: { matrix(url) { urls.push(url); return [[true, false], [false, true]]; } },
+    setInterval(fn) { interval = fn; return 1; }, clearInterval() { interval = null; } };
+  vm.runInNewContext(source, { window: root, URL, Date: Clock });
+  const scene = { season: s => scenes.push(["season", s]), view: (top, matrix, welcome, finish) => {
+    scenes.push(["view", top, welcome]); finish();
+  }, turn: x => scenes.push(["turn", x]), destroy: () => scenes.push(["destroy"]) };
+  const client = { rpc: async (name, args) => {
+    calls.push([name, args]);
+    if (rpc) return rpc(name, args);
+    if (name === "lab_issue_invite") return { data: { id, token, expires_at: new Date(99999999).toISOString() } };
+    if (name === "lab_invite_state") return { data: "active" };
+    return { data: true };
+  } };
+  const api = root.SHUKATSU_LAB_INVITE.mount({ client, onJoined: () => joined++,
+    loadScene: loadScene || (async () => ({ createRoom: () => scene })) });
+  return { api, nodes, dialog, doc, urls, calls, scenes, root, joined: () => joined,
+    tick: async ms => { now += ms; interval?.(); await settle(); } };
+}
+test("invite URL uses only the same origin and fragment, with quiet zone", async () => {
+  const s = setup(); s.api.setScope("admin"); s.api.open(); await settle();
+  await s.nodes.Action.fire("click");
+  assert.equal(s.urls[0], `https://example.test/#lab-invite=${token}`);
+  assert.equal(new URL(s.urls[0]).search, "");
+  assert.equal(s.nodes.Qr.width, 160);
+  assert.deepEqual(s.nodes.Qr.rects[0], [0, 0, 160, 160]);
+  assert.deepEqual(s.nodes.Qr.rects[1], [64, 64, 16, 16]);
+  for (const node of Object.values(s.nodes)) assert.ok(!String(node.textContent || "").includes(token));
+  assert.equal(s.nodes.Qr.hidden, false);
+});
+test("scene seasons, QR toggle, close and reopen retain the active invite", async () => {
+  const s = setup(); s.api.setScope("admin"); s.api.open(); await settle();
+  await s.dialog.tabs[1].fire("click"); assert.equal(s.dialog.dataset.season, "summer");
+  await s.nodes.Action.fire("click"); await s.nodes.Action.fire("click");
+  assert.equal(s.nodes.Qr.hidden, true); assert.equal(s.nodes.Room.hidden, false);
+  await s.nodes.Close.fire("click"); assert.equal(s.dialog.open, false);
+  s.api.open(); await settle();
+  assert.equal(s.calls.filter(([n]) => n === "lab_issue_invite").length, 1);
+  assert.ok(s.calls.some(([n]) => n === "lab_invite_state"));
+  assert.ok(s.scenes.some(([n]) => n === "destroy"));
+});
+test("consumed invite welcomes once and notifies the room", async () => {
+  const s = setup({ rpc: async name => name === "lab_issue_invite"
+    ? { data: { id, token, expires_at: new Date(99999999).toISOString() } } : { data: "used" } });
+  s.api.setScope("admin"); s.api.open(); await settle(); await s.nodes.Action.fire("click");
+  await s.tick(5000); await s.tick(5000);
+  assert.equal(s.joined(), 1); assert.equal(s.nodes.Qr.width, 1);
+  assert.ok(s.scenes.some(([n, , welcome]) => n === "view" && welcome === true));
+});
+test("expiration and revocation remove the QR and permit reissue", async () => {
+  const s = setup(); s.api.setScope("admin"); s.api.open(); await settle();
+  await s.nodes.Action.fire("click"); await s.tick(600001);
+  assert.equal(s.nodes.Qr.width, 1); assert.match(s.nodes.Status.textContent, /期限/);
+  await s.nodes.Action.fire("click"); await s.nodes.Revoke.fire("click");
+  assert.equal(s.calls.at(-1)[0], "lab_revoke_invite");
+  assert.equal(s.calls.at(-1)[1].p_id, id);
+  assert.match(s.nodes.Status.textContent, /取り消/); assert.equal(s.joined(), 0);
+});
+test("issue errors do not display a QR or leak the error payload", async () => {
+  const s = setup({ rpc: async () => ({ error: { message: "lab_invite_limit" } }) });
+  s.api.setScope("admin"); s.api.open(); await settle(); await s.nodes.Action.fire("click");
+  assert.equal(s.urls.length, 0); assert.match(s.nodes.Status.textContent, /20回/);
+  assert.equal(s.nodes.Action.disabled, false);
+});
+test("scope switch ignores outstanding issue and scene responses", async () => {
+  let resolveIssue, resolveScene, created = 0;
+  const s = setup({ rpc: () => new Promise(r => { resolveIssue = r; }),
+    loadScene: () => new Promise(r => { resolveScene = r; }) });
+  s.api.setScope("a"); s.api.open(); const pending = s.nodes.Action.fire("click");
+  s.api.setScope("b");
+  resolveIssue({ data: { id, token, expires_at: new Date(99999999).toISOString() } });
+  resolveScene({ createRoom() { created++; } });
+  await pending; await settle();
+  assert.equal(s.urls.length, 0); assert.equal(s.dialog.open, false); assert.equal(s.joined(), 0); assert.equal(created, 0);
+});
+test("a late consumed-state response cannot notify another account", async () => {
+  let resolveState;
+  const s = setup({ rpc: async name => name === "lab_issue_invite"
+    ? { data: { id, token, expires_at: new Date(99999999).toISOString() } }
+    : new Promise(r => { resolveState = r; }) });
+  s.api.setScope("a"); s.api.open(); await settle(); await s.nodes.Action.fire("click");
+  await s.tick(5000); s.api.setScope("b"); resolveState({ data: "used" }); await settle();
+  assert.equal(s.joined(), 0); assert.equal(s.dialog.open, false);
+});
+test("failed revocation preserves the active invitation for retry", async () => {
+  const s = setup({ rpc: async name => name === "lab_issue_invite"
+    ? { data: { id, token, expires_at: new Date(99999999).toISOString() } }
+    : { error: { message: "failure" } } });
+  s.api.setScope("admin"); s.api.open(); await settle(); await s.nodes.Action.fire("click");
+  await s.nodes.Revoke.fire("click");
+  assert.match(s.nodes.Status.textContent, /取り消せません/);
+  assert.equal(s.nodes.Revoke.hidden, false); assert.equal(s.nodes.Revoke.disabled, false);
+});
+test("insecure origins and invalid tokens cannot generate QR URLs", () => {
+  const s = setup(); const url = s.root.SHUKATSU_LAB_INVITE.inviteUrl;
+  assert.throws(() => url({ origin: "http://example.test" }, token));
+  assert.throws(() => url({ origin: "https://example.test" }, "bad"));
+  assert.equal(url({ origin: "http://localhost:3000" }, token), `http://localhost:3000/#lab-invite=${token}`);
+});
+
+test("the readable QR still works if the diorama module is unavailable", async () => {
+  const s = setup({ loadScene: async () => { throw new Error("offline"); } });
+  s.api.setScope("admin"); s.api.open(); await settle();
+  assert.equal(s.nodes.Stage.hidden, true);
+  await s.nodes.Action.fire("click");
+  assert.equal(s.nodes.Stage.hidden, false);
+  assert.equal(s.nodes.Qr.hidden, false);
+  await s.nodes.Action.fire("click");
+  assert.equal(s.nodes.Stage.hidden, true);
+});

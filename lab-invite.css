@@ -1,0 +1,76 @@
+#labInviteOpen { display: inline-flex; align-items: center; gap: 6px; margin: 0 auto 10px 0; }
+#labInviteOpen .ui-icon { width: 17px; height: 17px; }
+#labInvite {
+  --glow: #a6ddff;
+  --night: #101832;
+  --sky: #2b4a75;
+  width: min(600px, calc(100vw - 20px));
+  max-height: 96dvh;
+  padding: 0; overflow: auto; overscroll-behavior: contain;
+  border: 1px solid #c0ddff38; border-radius: 24px;
+  color: #f4f7ff; color-scheme: dark; background: var(--night);
+  box-shadow: 0 18px 100px #03082099; isolation: isolate;
+}
+#labInvite[data-season="spring"] { --glow: #ffbfda; --sky: #634168; }
+#labInvite[data-season="summer"] { --glow: #86f3d7; --sky: #12505d; }
+#labInvite[data-season="autumn"] { --glow: #ffcb85; --sky: #64414a; }
+#labInvite::backdrop { background: #080d24c4; }
+#labInvite header, .invite-terms, .invite-buttons { display: flex; gap: 10px; justify-content: space-between; align-items: center; }
+#labInvite header { padding: 18px 22px 0; }
+#labInvite :is(h2,p) { margin: 0; }
+#labInvite h2 { margin-top: 3px; font-size: 20px; color: white; letter-spacing: .045em; }
+#inviteSeasonName { font-size: 12px; letter-spacing: .1em; color: var(--glow); font-weight: 650; }
+#labInvite button {
+  color: inherit; font: inherit; line-height: 1.35; cursor: pointer;
+  border-radius: 12px; border: 1px solid #cbe2ff36; background: #a2beff11;
+  touch-action: manipulation;
+}
+#labInvite button:focus-visible { outline: 2px solid var(--glow); outline-offset: 2px; }
+#labInvite button:hover:not(:disabled,.invite-stage) { border-color: var(--glow); }
+#labInvite button:disabled { opacity: .62; cursor: wait; }
+#labInvite .invite-close { width: 37px; height: 37px; padding: 0; font-size: 22px; border-radius: 50%; }
+.invite-studio {
+  position: relative;
+  background: radial-gradient(ellipse at 50% 55%, var(--sky), transparent 71%);
+  padding: 0 0 12px;
+}
+.invite-seasons {
+  display: flex; gap: 3px; width: max-content; margin: 8px auto 0;
+  border: 1px solid #b7d6ff20; padding: 3px; border-radius: 24px; background: #09112678;
+}
+#labInvite .invite-seasons button { font-size: 13px; min-width: 42px; min-height: 29px; padding: 3px 8px; border: 1px solid transparent; background: transparent; border-radius: 24px; color: #c3cde7; }
+#labInvite .invite-seasons button[aria-pressed="true"] { background: var(--glow); color: #101832; font-weight: 700; }
+#labInvite .invite-stage {
+  display: grid; position: relative; place-items: center; padding: 0; border: none;
+  cursor: grab; width: 100%; height: clamp(232px,min(79vw, 51dvh), 470px); overflow: hidden;
+  background: transparent; user-select: none; touch-action: pan-y; -webkit-tap-highlight-color: transparent;
+}
+#labInvite .invite-stage:active { cursor: grabbing; }
+#labInvite .invite-stage:disabled { opacity: 1; cursor: default; }
+#labInvite .invite-stage:focus-visible { outline-offset: -3px; }
+#labInvite .invite-stage[data-qr="true"] { cursor: zoom-out; }
+#inviteRoom { width: 100%; height: 100%; position: absolute; pointer-events: none; }
+#inviteQr { position: absolute; height: 94%; width: auto; max-width: 97%; aspect-ratio: 1; object-fit: contain; pointer-events: none; image-rendering: pixelated; }
+#inviteHint { font-size: 12px; color: #c7d4ef; text-align: center; padding: 2px 8px 0; }
+.invite-controls { padding: 16px 22px 20px; border-top: 1px solid #adc7ff26; background: #131e3b; }
+.invite-terms strong { font-size: 16px; color: white; }
+#inviteTime { font-weight: 700; color: var(--glow); font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+#labInvite #inviteStatus { margin: 7px 0 14px; color: #c7d4ef; font-size: 13px; line-height: 1.65; }
+#labInvite #inviteStatus[data-error="true"] { color: #ffc9b8; }
+#labInvite .invite-buttons button { flex: 1; min-height: 43px; font-size: 14px; padding: 8px 4px; font-weight: 650; }
+#labInvite #inviteAction { background: var(--glow); color: #09142d; }
+@media (max-width: 480px), (max-height: 690px) {
+  #labInvite header { padding: 13px 15px 0; }
+  #labInvite h2 { font-size: 18px; }
+  .invite-controls { padding: 12px 15px 15px; }
+  #labInvite .invite-buttons button { font-size: 13px; }
+}
+@media (max-height: 530px) and (min-width: 630px) {
+  #labInvite { width: min(800px, 96vw); }
+  #labInvite[open] { display: grid; grid-template-columns: 54% 46%; grid-template-rows: auto 1fr; }
+  #labInvite header, .invite-controls { grid-column: 2; }
+  .invite-studio { grid-column: 1; grid-row: 1 / 3; }
+  #labInvite .invite-stage { height: min(72dvh, 365px); }
+  .invite-controls { align-self: center; background: transparent; border: none; }
+  .invite-buttons { flex-direction: column-reverse; align-items: stretch; }
+}

@@ -54,7 +54,7 @@
     const rotate = button("キーを変更", () => {
       if (!validCode(key.value)) { tell("キーは空白なしの半角英数字・記号12〜64文字で入力してください。", true); return; }
       const code = key.value;
-      ask("変更後は新しいキーを再表示できません。安全な場所に控えましたか？ 承認待ちの申請は取り消されます。既存メンバーは参加したままです。", "変更を確定", () => run("lab_rotate_code", { p_code: code }, "参加キーを変更しました。"));
+      ask("変更後は新しいキーを再表示できません。安全な場所に控えましたか？ 未使用の招待QRと承認待ちの申請は無効になります。既存メンバーは参加したままです。", "変更を確定", () => run("lab_rotate_code", { p_code: code }, "参加キーを変更しました。"));
     });
     key.addEventListener("input", resetConfirmation);
     const keyActions = make("div", null, "lab-admin-actions");
@@ -99,7 +99,7 @@
       const actions = {
         pending: [["承認", "approve", "研究室への参加を承認します。"], ["却下", "reject", "参加申請を却下します。投稿は削除されません。"]],
         member: [["強制退出・ブロック", "block", "参加を停止し、再参加をブロックします。共有投稿は残ります。"]],
-        blocked: [["ブロック解除", "unblock", "ブロックを解除します。再参加には申請と承認が必要です。"]]
+        blocked: [["ブロック解除", "unblock", "ブロックを解除します。再参加には再申請と承認、または招待QRと共通キーが必要です。"]]
       };
       for (const [state, title] of states) {
         const section = make("section", null, "lab-admin-group");
