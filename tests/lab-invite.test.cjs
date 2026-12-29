@@ -20,20 +20,13 @@ class Element {
 function setup({ rpc, loadScene, origin = "https://example.test", settings = new Map(), random = () => .3, storageOff = false } = {}) {
   let now = 1000000, interval, joined = 0;
   class Clock extends Date { static now() { return now; } }
-  const keys = ["Action", "Revoke", "Stage", "Status", "Hint", "Time", "Label", "Room", "Qr", "Plain", "SceneName", "Close", "Faces", "Rotate", "Side", "Tilt", "Unavailable", "Prev", "Next", "Places", "Location", "Species", "Index"];
+  const keys = ["Action", "Revoke", "Stage", "Status", "Hint", "Time", "Label", "Room", "Qr", "Plain", "SceneName", "Close", "Faces", "Rotate", "Side", "Tilt", "Unavailable", "Prev", "Next", "Location", "Species", "Index"];
   const nodes = Object.fromEntries(keys.map(k => [k, new Element()]));
-  nodes.Shuffle = new Element();
-  nodes.Places.tabs = ["harbor","polar","mesa","lunar"].map(site => {
-    const button = new Element();
-    button.title = site;
-    button.dataset.site = site;
-    return button;
-  });
   const dialog = new Element();
   const doc = new Element();
   doc.documentElement = { dataset: { season: "spring" } };
   doc.getElementById = key => key === "labInvite" ? dialog : nodes[key.slice(6)];
-  const urls = [], calls = [], scenes = [];
+  const urls = [], calls = [], scenes = [], createdSites = [];
   let tiltCallback;
   const math = Object.create(Math);
   math.random = random;
@@ -43,7 +36,7 @@ function setup({ rpc, loadScene, origin = "https://example.test", settings = new
     SHUKATSU_INVITE_QR: { matrix(url) { urls.push(url); return [[true, false], [false, true]]; } },
     setInterval(fn) { interval = fn; return 1; }, clearInterval() { interval = null; } };
   vm.runInNewContext(source, { window: root, URL, Date: Clock, btoa, Math: math });
-  const scene = { setSite: site => scenes.push(["site",site]), view: (top, matrix, welcome, finish) => {
+  const scene = { view: (top, matrix, welcome, finish) => {
     scenes.push(["view", top, welcome, matrix]); finish?.();
   }, turn: x => scenes.push(["turn", x]), step: x => scenes.push(["step", x]), tilt: x => scenes.push(["tilt", x]),
     settle: () => scenes.push(["settle"]), destroy: () => scenes.push(["destroy"]) };
@@ -55,8 +48,8 @@ function setup({ rpc, loadScene, origin = "https://example.test", settings = new
     return { data: true };
   } };
   const api = root.SHUKATSU_LAB_INVITE.mount({ client, onJoined: () => joined++,
-    loadScene: loadScene || (async () => ({ createRoom: (_room, _face, onTilt) => { tiltCallback = onTilt; return scene; } })) });
-  return { api, settings, nodes, dialog, doc, urls, calls, scenes, root, tiltFrame: value => tiltCallback?.(value), joined: () => joined,
+    loadScene: loadScene || (async () => ({ createRoom: (_room, _face, onTilt, site) => { tiltCallback = onTilt; createdSites.push(site); return scene; } })) });
+  return { api, settings, nodes, dialog, doc, urls, calls, scenes, createdSites, root, tiltFrame: value => tiltCallback?.(value), joined: () => joined,
     tick: async ms => { now += ms; interval?.(); await settle(); } };
 }
 test("invite URL uses only the same origin and fragment, with quiet zone", async () => {
@@ -280,82 +273,64 @@ test("a partially visible invitation can be hidden without showing its code agai
   assert.equal(s.dialog.dataset.scanning, "false");
   assert.equal(s.calls.filter(([name]) => name === "lab_issue_invite").length, 1);
 });
-test("the site picker changes only the scenery and cannot interrupt a live scan", async () => {
-  const s = setup();
-  s.api.setScope("member"); s.api.open(); await settle();
-  const [port, polar, mesa, lunar] = s.nodes.Places.tabs;
-  assert.equal(polar.attrs["aria-pressed"], "true");
-  await port.fire("click");
-  assert.deepEqual(s.scenes.at(-1), ["site","harbor"]);
-  await s.nodes.Stage.fire("click");
-  await mesa.fire("click");
-  assert.deepEqual(s.scenes.at(-1), ["site","mesa"]);
-  assert.equal(s.nodes.Stage.dataset.qr, "true");
-  assert.equal(s.calls.length, 0);
-  await s.nodes.Action.fire("click");
-  const code = s.scenes.at(-1)[3];
-  assert.ok(code);
-  assert.equal(lunar.disabled, true);
-  await lunar.fire("click");
-  assert.equal(s.dialog.dataset.site, "mesa");
-  await s.nodes.Side.fire("click");
-  await lunar.fire("click");
-  assert.equal(s.dialog.dataset.site, "lunar");
-  assert.equal(lunar.attrs["aria-pressed"], "true");
-  assert.equal(mesa.attrs["aria-pressed"], "false");
-  await s.nodes.Action.fire("click");
-  assert.equal(s.scenes.at(-1)[3], code);
-  assert.equal(s.calls.length, 1);
-  assert.deepEqual([...s.settings.values()], ["lunar"]);
+test("the invitation has no controls for choosing or redrawing a site", () => {
+  const html = fs.readFileSync(path.join(__dirname, "..", "index.html"), "utf8");
+  const dialog = html.match(/<dialog id="labInvite"[\s\S]*?<\/dialog>/)?.[0];
+  assert.ok(dialog);
+  assert.match(dialog, /id="inviteLocation"/);
+  assert.doesNotMatch(dialog, /data-site\s*=|invitePlaces|inviteShuffle|ランダムに選ぶ/);
 });
 
-test("a shuffle changes only the preview site and is locked during scanning", async () => {
-  const s = setup({random: () => 0});
-  s.api.setScope("member"); s.api.open(); await settle();
-  assert.equal(s.dialog.dataset.site, "harbor");
-  await s.nodes.Stage.fire("click");
-  await s.nodes.Shuffle.fire("click");
-  assert.deepEqual(s.scenes.at(-1), ["site","polar"]);
-  assert.equal(s.nodes.Stage.dataset.qr, "true");
-  assert.equal(s.calls.length, 0);
-  await s.nodes.Action.fire("click");
-  assert.equal(s.nodes.Shuffle.disabled, true);
-  const count = s.scenes.length;
-  await s.nodes.Shuffle.fire("click");
-  assert.equal(s.scenes.length, count);
-  assert.equal(s.calls.length, 1);
-  assert.equal(s.dialog.dataset.site, "polar");
+test("each fresh opening randomly selects a site and passes it to the scene", async () => {
+  for (const [value, site, name] of [
+    [0,"harbor","海上発射基地"], [.25,"polar","極光の雪原"],
+    [.5,"mesa","夕陽の峡谷"], [.75,"lunar","月面基地"]
+  ]) {
+    const s = setup({ random: () => value });
+    s.api.setScope("member"); s.api.open(); await settle();
+    assert.equal(s.dialog.dataset.site, site);
+    assert.equal(s.nodes.Location.textContent, name);
+    assert.deepEqual(s.createdSites, [site]);
+    assert.equal(s.settings.get("shukatsu-launch-site"), site);
+  }
 });
 
-test("new openings draw from all other sites and remember the last site across reloads", async () => {
+test("new openings exclude the last site, including after a reload", async () => {
   const settings = new Map([["shukatsu-launch-site", "harbor"]]);
   let draws = 0, value = 0;
   const random = () => { draws++; return value; };
   const s = setup({ settings, random });
   s.api.setScope("member"); s.api.open(); await settle();
   assert.equal(s.dialog.dataset.site, "polar");
-  assert.equal(settings.get("shukatsu-launch-site"), "polar");
+  assert.deepEqual(s.createdSites, ["polar"]);
   await s.nodes.Close.fire("click");
   value = .999;
   s.api.open(); await settle();
   assert.equal(s.dialog.dataset.site, "lunar");
+  assert.deepEqual(s.createdSites, ["polar","lunar"]);
   assert.equal(draws, 2);
   const reloaded = setup({ settings, random });
   reloaded.api.setScope("member"); reloaded.api.open(); await settle();
   assert.equal(reloaded.dialog.dataset.site, "mesa");
+  assert.deepEqual(reloaded.createdSites, ["mesa"]);
   assert.equal(settings.get("shukatsu-launch-site"), "mesa");
 });
 
-test("manual choice, issuing and reopening an active invite do not draw again", async () => {
+test("rotating, issuing, and reopening an active invitation keep its site", async () => {
   let draws = 0;
   const s = setup({ random: () => { draws++; return .5; } });
   s.api.setScope("member"); s.api.open(); await settle();
-  await s.nodes.Places.tabs[0].fire("click");
+  await s.nodes.Next.fire("click");
+  await s.nodes.Stage.fire("click");
+  await s.nodes.Side.fire("click");
   await s.nodes.Action.fire("click");
+  const code = s.scenes.at(-1)[3];
   await s.nodes.Side.fire("click");
   await s.nodes.Close.fire("click"); s.api.open(); await settle();
-  assert.equal(s.dialog.dataset.site, "harbor");
+  assert.equal(s.dialog.dataset.site, "mesa");
+  assert.deepEqual(s.createdSites, ["mesa","mesa"]);
   assert.equal(draws, 1);
+  assert.ok(code);
   assert.equal(s.calls.filter(([name]) => name === "lab_issue_invite").length, 1);
 });
 
@@ -365,12 +340,4 @@ test("random selection still avoids repeats when storage is unavailable", async 
   assert.equal(s.dialog.dataset.site, "harbor");
   await s.nodes.Close.fire("click"); s.api.open(); await settle();
   assert.equal(s.dialog.dataset.site, "polar");
-});
-
-test("the first opening can select any of the four sites", async () => {
-  for (const [value, site] of [[0,"harbor"], [.25,"polar"], [.5,"mesa"], [.75,"lunar"]]) {
-    const s = setup({ random: () => value });
-    s.api.setScope("member"); s.api.open(); await settle();
-    assert.equal(s.dialog.dataset.site, site);
-  }
 });

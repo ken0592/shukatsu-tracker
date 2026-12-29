@@ -5,7 +5,7 @@ const clamp = v=>Math.max(0,Math.min(1,v));
 const smooth = t=>t*t*(3-2*t);
 const mix = (a,b,t)=>a+(b-a)*t;
 
-export function createRoom(canvas, onFace = () => {}, onTilt = () => {}, initialSite = "harbor") {
+export function createRoom(canvas, onFace = () => {}, onTilt = () => {}, site = "harbor") {
   const ctx=canvas.getContext("2d");
   const background=document.createElement("canvas"), cache={};
   const preview=window.SHUKATSU_INVITE_QR.matrix("PREVIEW ONLY / NO INVITATION");
@@ -97,24 +97,13 @@ export function createRoom(canvas, onFace = () => {}, onTilt = () => {}, initial
     if(document.hidden) stop();
     else request();
   }
-  let site=initialSite;
-  function scenery() {
-    const {clientWidth,clientHeight}=canvas.parentElement;
-    return drawSky(background.getContext("2d"),clientWidth,clientHeight,request,site);
-  }
-  let coast=scenery();
+  const {clientWidth,clientHeight}=canvas.parentElement;
+  const coast=drawSky(background.getContext("2d"),clientWidth,clientHeight,request,site);
   const resize=new ResizeObserver(()=>{ if(!dead) { measure(); request(); } });
   resize.observe(canvas.parentElement);
   document.addEventListener("visibilitychange",visibility);
   measure(); request();
   return {view,
-    setSite(next) {
-      if(dead || next===site || !["harbor","polar","mesa","lunar"].includes(next)) return;
-      coast?.destroy();
-      site=next;
-      coast=scenery();
-      request();
-    },
     tilt(value) {
       if (dead || !Number.isFinite(value)) return;
       transition=null;

@@ -28,54 +28,20 @@
     }));
   }
 
-  // Persist only a public scenery ID. The invitation itself stays in memory.
-  function sitePicker(get, dialog, onSelect) {
-    const buttons = [...(get("Places")?.querySelectorAll("button[data-site]") || [])];
-    const shuffle = get("Shuffle");
+  const launchSites = {
+    harbor: "海上発射基地", polar: "極光の雪原", mesa: "夕陽の峡谷", lunar: "月面基地"
+  };
+
+  // Store only the last public scene ID, never the invitation.
+  function randomSite(previous) {
     const key = "shukatsu-launch-site";
-    let previous;
-    function mark(button) {
-      dialog.dataset.site = button.dataset.site;
-      get("Location").textContent = button.title;
-      for (const item of buttons) item.setAttribute("aria-pressed", String(item === button));
+    if (!previous) {
+      try { previous = root.localStorage.getItem(key); } catch {}
     }
-    function remember(button) {
-      previous = button.dataset.site;
-      mark(button);
-      try { root.localStorage.setItem(key, previous); } catch {}
-    }
-    let saved;
-    try { saved = root.localStorage.getItem(key); } catch {}
-    const last = buttons.find(b => b.dataset.site === saved);
-    previous = last?.dataset.site;
-    if (buttons.length) mark(last || buttons[0]);
-    for (const button of buttons) {
-      button.addEventListener("click", () => {
-        const id = button.dataset.site;
-        if (button.disabled || dialog.dataset.site === id) return;
-        onSelect(id);
-        remember(button);
-      });
-    }
-    function randomize() {
-      // Exclude the previous selection, including a manually chosen site.
-      const choices = buttons.filter(b => b.dataset.site !== previous);
-      if (!choices.length) return;
-      remember(choices[Math.floor(Math.random() * choices.length)]);
-    }
-    shuffle?.addEventListener("click", () => {
-      if (shuffle.disabled) return;
-      randomize();
-      onSelect(dialog.dataset.site);
-    });
-    return {
-      get site() { return dialog.dataset.site || "harbor"; },
-      randomize,
-      disable(value) {
-        for (const b of buttons) b.disabled = value;
-        if (shuffle) shuffle.disabled = value;
-      }
-    };
+    const choices = Object.keys(launchSites).filter(site => site !== previous);
+    const site = choices[Math.floor(Math.random() * choices.length)];
+    try { root.localStorage.setItem(key, site); } catch {}
+    return site;
   }
 
   function mount({ client, onJoined, loadScene = () => import("./lab-diorama.js") }) {
@@ -104,7 +70,7 @@
     let scope, active, busy, drag, scene, timer, checking, plain = false, unavailable = false;
     let serial = 0, viewSerial = 0, lastCheck = 0, mode = "ready", top = false, moved = false;
     let tiltText = -1, sceneHasInvite = false;
-    const picker = sitePicker(get, dialog, site => scene.setSite(site));
+    let site;
     const stillOpen = n => scope && dialog.open && n === serial;
     function say(text, error = false) {
       status.dataset.error = String(error);
@@ -117,7 +83,6 @@
     }
     function render() {
       const done = mode === "used";
-      picker.disable(Boolean(busy || !scene?.setSite || (active && top)));
       label.textContent = done ? "新しい仲間が参加しました" : active ? "1人だけ参加できます" : "プレビュー（招待未発行）";
       if (active) count();
       else time.textContent = done ? "参加完了" : "発行後10分間有効";
@@ -294,12 +259,14 @@
     function open() {
       if (!scope || dialog.open) return;
       const n = ++serial;
-      dialog.showModal();
-      dialog.scrollTop = 0;
       if (!active) {
         mode = "ready";
-        picker.randomize();
+        site = randomSite(site);
       }
+      dialog.dataset.site = site;
+      get("Location").textContent = launchSites[site];
+      dialog.showModal();
+      dialog.scrollTop = 0;
       if (active) {
         paintQr(qr, active.plainMatrix);
         top = Date.now() < active.deadline;
@@ -310,7 +277,7 @@
       void Promise.resolve().then(loadScene).then(module => {
         if (!stillOpen(n)) return;
         showFace(0);
-        scene = module.createRoom(room, showFace, showTilt, picker.site);
+        scene = module.createRoom(room, showFace, showTilt, site);
         if (active || mode === "used") display(top, mode === "used");
         else render();
       }).catch(() => {

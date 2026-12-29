@@ -6,7 +6,7 @@ const { matrix } = require("../lab-invite-qr.js");
 const source = fs.readFileSync(require.resolve("../lab-diorama.js"), "utf8");
 const qr = matrix("https://example.test/#lab-invite=" + "a".repeat(32));
 
-function setup(reduced = false) {
+function setup(reduced = false, site) {
   const frames = new Map(), timers = new Map(), scenes = [], faces = [], tilts = [];
   let last = 0, now = 0, painted = false, overlays = 0, skies = 0, disconnected = false;
   const queue = (set, fn) => { set.set(++last, fn); return last; };
@@ -42,7 +42,7 @@ function setup(reduced = false) {
     setTimeout: fn => queue(timers, fn), clearTimeout: id => timers.delete(id),
     requestAnimationFrame: fn => queue(frames, fn), cancelAnimationFrame: id => frames.delete(id) };
   vm.runInNewContext(source.replace(/^import .*;$/gm, "").replace(/^export function /gm, "function "), env);
-  const room = env.createRoom(canvas, face => faces.push(face), value => tilts.push(value));
+  const room = env.createRoom(canvas, face => faces.push(face), value => tilts.push(value), site);
   function tick(delta) {
     painted = false;
     now += delta;
@@ -189,31 +189,22 @@ test("manual tilt scrubs continuously, keeps the grid, and reports only changes"
   h.room.destroy();
 });
 
-test("changing sites preserves the camera and QR, including with reduced motion", () => {
-  const h = setup(true);
-  h.room.view(true, qr, false);
-  h.room.tilt(.34);
-  h.room.step(1);
-  h.tick(16);
-  const start = h.scenes.at(-1);
-  assert.equal(start.site, "harbor");
-  for (const site of ["polar","lunar","mesa","harbor"]) {
-    const n = h.skies();
-    h.room.setSite(site);
-    h.room.setSite(site);
-    h.room.setSite("unknown");
+test("the assigned launch site stays fixed through rotation, tilt and QR display", () => {
+  for (const site of ["harbor","polar","mesa","lunar"]) {
+    const h = setup(true, site);
     h.tick(16);
-    const scene = h.scenes.at(-1);
-    assert.equal(scene.site, site);
-    assert.equal(scene.yaw, start.yaw);
-    assert.equal(scene.progress, .34);
-    assert.equal(scene.grid, qr);
-    assert.equal(h.skies(), n + 1);
+    h.room.step(1);
+    h.tick(16);
+    h.room.tilt(.34);
+    h.tick(16);
+    h.room.view(true, qr, false);
+    h.tick(16);
+    assert.equal(h.scenes.at(-1).grid, qr);
+    assert.ok(h.scenes.every(scene => scene.site === site));
+    assert.equal(h.skies(), 1);
     assert.equal(h.active(), 0);
+    h.room.destroy();
   }
-  h.room.destroy();
-  h.room.setSite("lunar");
-  assert.equal(h.active(), 0);
 });
 
 test("motion off skips the flight and keeps no background drawing timer", () => {

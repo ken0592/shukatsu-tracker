@@ -22,22 +22,6 @@
 #labInvite[data-site="polar"] { --sky: #133a46; --tide: #8cf5dc; }
 #labInvite[data-site="mesa"] { --sky: #4a2b32; --tide: #ffbe86; }
 #labInvite[data-site="lunar"] { --sky: #202b56; --tide: #b6cafe; }
-#invitePlaces { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)) 38px; gap: 5px; width: 100%; }
-#labInvite #invitePlaces button {
-  display: flex; align-items: center; justify-content: center; gap: 4px;
-  min-height: 40px; padding: 0; border-radius: 11px; font-size: 12px; color: #c8d8e9; white-space: nowrap;
-}
-#invitePlaces svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.55; stroke-linecap: round; stroke-linejoin: round; }
-#labInvite #invitePlaces #inviteShuffle { color: var(--tide); }
-#inviteShuffle svg { width: 21px; height: 21px; }
-@media (max-width: 354px) {
-  #labInvite #invitePlaces button { gap: 2px; }
-  #invitePlaces [data-site] svg { width: 14px; }
-}
-#labInvite #invitePlaces [aria-pressed="true"] {
-  color: var(--tide); background: #ffffff13; border-color: currentColor; font-weight: 650;
-}
-#labInvite #invitePlaces button:disabled { cursor: default; }
 #labInvite :is(h2,p) { margin: 0; }
 #labInvite h2 { margin-top: 6px; font-size: clamp(21px,2.5vw,30px); font-weight: 650; color: white; letter-spacing: .065em; }
 #inviteSceneName { font-size: 13px; letter-spacing: .13em; color: var(--tide); font-weight: 600; }
@@ -113,10 +97,9 @@
 @media (max-width: 800px) and (orientation: portrait), (max-width: 650px) {
   #labInvite[open] { display: block; width: min(580px,calc(100vw - 16px)); border-radius: 21px; background-position: center; }
   #labInvite header { padding: 12px 14px 0; gap: 8px; }
-  #labInvite #invitePlaces button { min-height: 36px; }
   #labInvite h2 { margin-top: 2px; font-size: 20px; }
   .invite-studio { padding: 0; margin-top: 8px; }
-  #labInvite .invite-stage { height: clamp(245px,min(94vw,48dvh,96dvh - 440px),510px); }
+  #labInvite .invite-stage { height: clamp(245px,min(94vw,48dvh,96dvh - 398px),510px); }
   #inviteHint { font-size: 11px; padding: 2px 10px 7px; }
   #inviteRotate { gap: 12px; }
   .invite-species { min-width: 0; gap: 9px; }
@@ -130,7 +113,6 @@
 @media (max-height: 530px) and (min-width: 651px) {
   #labInvite[open] { grid-template-columns: 51% 49%; }
   #labInvite header { padding: 10px 12px 6px 0; }
-  #labInvite #invitePlaces button { min-height: 32px; }
   #labInvite h2 { font-size: 18px; margin-top: 0; }
   #labInvite .invite-stage { height: 68dvh; }
   #inviteHint { padding-bottom: 7px; }
