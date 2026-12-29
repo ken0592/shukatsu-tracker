@@ -174,7 +174,7 @@ test("the readable QR still works if the diorama module is unavailable", async (
   assert.equal(s.nodes.Unavailable.hidden, false);
 });
 
-test("swiping and keyboard navigation only rotate the launch pad, never issue an invitation", async () => {
+test("swiping and keyboard navigation only rotate the rocket, never issue an invitation", async () => {
   const s = setup(); s.api.setScope("admin"); s.api.open(); await settle();
   const { Stage, Rotate, Side, Prev, Next, Species } = s.nodes;
   assert.equal(Rotate.hidden, false);
@@ -195,14 +195,14 @@ test("swiping and keyboard navigation only rotate the launch pad, never issue an
   assert.equal(Side.hidden, false);
   assert.equal(s.calls.length,0);
 });
-test("the launch pad can be previewed without issuing an invitation", async () => {
+test("the rocket can unfold in a preview without issuing an invitation", async () => {
   const s = setup(); s.api.setScope("admin"); s.api.open(); await settle();
   await s.nodes.Stage.fire("click");
   assert.equal(s.calls.length, 0);
   assert.equal(s.nodes.Label.textContent, "プレビュー（招待未発行）");
   assert.equal(s.nodes.Qr.hidden, true); assert.equal(s.nodes.Plain.hidden, true);
   assert.ok(s.scenes.some(([n, top, , matrix]) => n === "view" && top && matrix === null));
-  assert.equal(s.nodes.Stage.attrs["aria-label"], "発射台を横から見る");
+  assert.equal(s.nodes.Stage.attrs["aria-label"], "ロケットの機体に戻る");
   await s.nodes.Action.fire("click");
   assert.equal(s.calls.filter(([n]) => n === "lab_issue_invite").length, 1);
   assert.ok(s.scenes.some(([n, top, , matrix]) => n === "view" && top && matrix));
@@ -250,4 +250,22 @@ test("hiding or expiring an invite clears the scene matrix, and tilting can rest
   assert.ok(s.scenes.some(([name, top, , code]) => name === "view" && !top && code === null));
   assert.equal(s.nodes.Qr.width, 1);
   assert.match(s.nodes.Status.textContent, /期限/);
+});
+
+test("a partially unfolded invitation can be hidden without showing its code again", async () => {
+  const s = setup(); s.api.setScope("admin"); s.api.open(); await settle();
+  await s.nodes.Action.fire("click");
+  const matrix = s.scenes.at(-1)[3];
+  await s.nodes.Action.fire("click");
+  assert.equal(s.nodes.Action.textContent, "QRを表示");
+  s.nodes.Tilt.value = "18"; await s.nodes.Tilt.fire("input");
+  assert.equal(s.scenes.at(-2)[3], matrix);
+  assert.equal(s.nodes.Action.textContent, "QRを隠す");
+  assert.equal(s.dialog.dataset.scanning, "true");
+  assert.equal(s.nodes.Plain.hidden, true);
+  await s.nodes.Action.fire("click");
+  assert.deepEqual(s.scenes.at(-1), ["view",false,false,null]);
+  assert.equal(s.nodes.Action.textContent, "QRを表示");
+  assert.equal(s.dialog.dataset.scanning, "false");
+  assert.equal(s.calls.filter(([name]) => name === "lab_issue_invite").length, 1);
 });

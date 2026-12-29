@@ -49,7 +49,7 @@
       if (tilt.value === String(n) && tiltText === n) return;
       tilt.value = String(n);
       tiltText = n;
-      tilt.setAttribute("aria-valuetext", n === 0 ? "横" : n === 100 ? "真上" : n + "%");
+      tilt.setAttribute("aria-valuetext", n === 0 ? "機体" : n === 100 ? "QR" : n + "%");
     }
     let scope, active, busy, drag, scene, timer, checking, plain = false, unavailable = false;
     let serial = 0, viewSerial = 0, lastCheck = 0, mode = "ready", top = false, moved = false;
@@ -71,24 +71,25 @@
       else time.textContent = done ? "参加完了" : "発行後10分間有効";
       revoke.hidden = !active;
       action.disabled = revoke.disabled = Boolean(busy);
-      action.textContent = busy ? "処理中…" : active ? top ? "QRを隠す" : "QRを表示"
+      action.textContent = busy ? "処理中…" : active ? sceneHasInvite || top ? "QRを隠す" : "QRを表示"
         : mode === "ready" ? "招待QRを発行" : "新しいQRを発行";
       stage.disabled = Boolean(busy || (unavailable && !top));
       stage.dataset.qr = String(top);
       rotateControls.hidden = !scene || top;
       side.hidden = !top;
       side.disabled = Boolean(busy);
-      side.textContent = unavailable ? "QRを隠す" : "横から見る";
+      side.textContent = unavailable ? "QRを隠す" : "機体に戻る";
       tilt.disabled = Boolean(!scene || plain || busy || unavailable);
       unavailableMessage.hidden = !(unavailable && !top);
       prev.disabled = next.disabled = Boolean(busy);
-      dialog.dataset.scanning = String(Boolean(top && active));
+      dialog.dataset.scanning = String(Boolean(active && (top || sceneHasInvite)));
       stage.hidden = false;
-      stage.setAttribute("aria-label", top ? unavailable ? "白黒QRを隠す" : "発射台を横から見る" : active ? "真上から招待QRを見る" : "真上から発射台をプレビュー");
-      hint.textContent = top ? active ? (plain || unavailable ? "白い余白までカメラに収めてください" : "白い余白まで写してください。読めないときは「白黒QRに切替」") : "見本です。参加には招待QRを発行してください"
+      stage.setAttribute("aria-label", top ? unavailable ? "白黒QRを隠す" : "ロケットの機体に戻る" : active ? "ロケットを招待QRに展開する" : "ロケットのQR展開をプレビュー");
+      hint.textContent = top ? active ? (plain || unavailable ? "白い余白までカメラに収めてください" : "白い余白まで写してください。読めないときは白黒QRへ") : "見本です。参加には招待QRを発行してください"
         : unavailable ? active ? "「QRを表示」で白黒QRを表示します" : "発行後は白黒QRを表示します"
         : done ? "ロケットが飛び立ち、新しい仲間が参加しました"
-        : "左右に回して発射台を見る · タップで真上へ";
+        : sceneHasInvite ? "QRを展開中です。タップで展開を完了できます"
+        : "左右に回して機体を見る · タップでQRに展開";
       if (plainButton) {
         plainButton.hidden = !(top && active && scene);
         plainButton.disabled = Boolean(busy);
@@ -272,7 +273,7 @@
       if (busy) return;
       if (!active) return issue();
       if (Date.now() >= active.deadline) return watch(true);
-      display(!top);
+      display(!(top || sceneHasInvite));
     });
     plainButton?.addEventListener("click", togglePlain);
     side.addEventListener("click", () => {

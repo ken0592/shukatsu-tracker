@@ -84,8 +84,8 @@
 #inviteTime { font-weight: 600; color: var(--tide); font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 #labInvite #inviteStatus { margin: 10px 0 12px; color: #c3cfe8; font-size: 13px; line-height: 1.8; height: 7.2em; overflow: auto; }
 #labInvite #inviteStatus[data-error="true"] { color: #ffc9b8; }
-.invite-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
-#labInvite .invite-buttons button[hidden] { display: block; visibility: hidden; pointer-events: none; }
+/* Keep the stage still when the second row of invite actions appears. */
+.invite-buttons { display: flex; flex-wrap: wrap; gap: 8px; min-height: 98px; align-content: center; }
 #labInvite .invite-buttons button { flex: 1; min-height: 42px; padding: 7px 3px; font-size: 13px; font-weight: 600; white-space: nowrap; }
 #labInvite #inviteAction { flex-basis: 100%; background: linear-gradient(120deg,#ffcf8d,#f3ab61); color: #34220e; min-height: 48px; font-size: 15px; font-weight: 700; }
 #labInvite #inviteRevoke { color: #ffc2bd; }
@@ -103,7 +103,8 @@
   #inviteSpecies { font-size: 14px; }
   #inviteIndex { font-size: 11px; }
   .invite-controls { margin: 0; padding: 14px 16px; border: 0; border-top: 1px solid #bfdcff24; border-radius: 0; }
-  #labInvite #inviteStatus { margin: 6px 0 12px; line-height: 1.55; height: 6.2em; }
+  #labInvite #inviteStatus { margin: 6px 0 12px; line-height: 1.55; height: 4.65em; }
+  .invite-buttons { min-height: 93px; }
   #labInvite #inviteAction { min-height: 43px; }
 }
 @media (max-height: 530px) and (min-width: 651px) {
@@ -113,6 +114,7 @@
   #labInvite .invite-stage { height: 68dvh; }
   #inviteHint { padding-bottom: 7px; }
   .invite-controls { padding: 8px 12px; margin: 0 12px 10px 0; }
+  .invite-buttons { min-height: 76px; }
   #labInvite #inviteStatus { margin: 3px 0 8px; line-height: 1.45; height: 5.8em; }
   #labInvite .invite-buttons button, #labInvite #inviteAction { min-height: 34px; }
 }

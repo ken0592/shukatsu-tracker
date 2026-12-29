@@ -27,41 +27,75 @@ test("all 1,681 modules and the white border line up from each of the four sides
         assert.equal(ink ? f.image.data[k+2]<40 : f.image.data[k]>245,true,
           "side "+side+", column "+x+", row "+z);
       }
-      // The centre of the code really is the roof of the vehicle.
-      assert.ok(f.z[Math.floor(cy)*w+Math.floor(cx)]>44);
+      // The rails and both seams are closed. No background shows
+      // through even between sub-faces smaller than a single pixel.
+      for(let v=Math.ceil(cy-25*scale);v<cy+25*scale;v++)
+        for(let u=Math.ceil(cx-25*scale);u<cx+25*scale;u++)
+          assert.equal(f.image.data[4*(v*w+u)+3],255);
     }
   }
 });
 
-test("the same pad and rocket carry the projected pattern through the entire tilt", () => {
-  const a=frame(313,298), b=frame(313,298);
+test("each QR cell belongs to exactly one of the three rocket shells", () => {
+  const seen=new Set();
+  for(const shell of pad.mesh.shells) {
+    const ids=new Set();
+    for(const {faces} of shell.bands) for(const {x,y,code} of faces) {
+      if(!code) continue;
+      assert.ok(x>=0 && x<41 && y>=0 && y<41);
+      ids.add(y*41+x);
+    }
+    assert.equal(ids.size,41*(shell.side ? 9 : 23));
+    for(const id of ids) { assert.ok(!seen.has(id)); seen.add(id); }
+  }
+  assert.equal(seen.size,1681);
+});
+
+test("only the three shells react to the invitation, from liftoff to full deployment", () => {
+  const a=frame(313,298), b=frame(313,298), stand=frame(313,298);
   const inverted=sample.map(row=>row.map(v=>!v));
+  const fixed={...pad.mesh,shells:[],size:0};
   for (const t of [0,.27,.56,.8,.99,1]) {
-    const view=camera(a.w,a.h,0,t,0);
+    const view=camera(a.w,a.h,0,t);
     renderPad(pad.mesh,a,view,sample);
     renderPad(pad.mesh,b,view,inverted);
     assert.deepEqual(a.z,b.z);
-    let changed=0,high=0;
+    let changed=0;
     for (let k=0;k<a.z.length;k++) {
-      if(a.image.data[4*k]===b.image.data[4*k]) continue;
-      changed++;
-      const v=(Math.floor(k/a.w)+.5-view.cy)/view.scale;
-      if(a.z[k]*view.up-v*view.side>34) high++;
+      if(a.colors[k]!==b.colors[k]) changed++;
     }
-    assert.ok(changed>1000 && high>10,"pattern missing at "+t);
+    assert.ok(changed>1000,"pattern missing at "+t);
+    if(t===0) {
+      const view=camera(a.w,a.h,0,0);
+      const empty={...stand,skin:new Float32Array(0)};
+      renderPad(fixed,empty,view,sample);
+      let compared=0;
+      for(let k=0;k<a.z.length;k++) {
+        if(stand.colors[k] && stand.z[k]===a.z[k]) {
+          assert.equal(a.colors[k],b.colors[k]);
+          compared++;
+        }
+      }
+      assert.ok(compared>1000);
+    }
+    if(t===1) {
+      renderPad({...pad.mesh,faces:[]},stand,view,sample);
+      assert.deepEqual(stand.colors,a.colors);
+    }
   }
 });
 
-test("the vehicle and service tower stay in frame during turns, flight and tilt", () => {
-  const {xyz,vehicle}=pad.mesh;
-  for (const [w,h] of [[320,480],[604,350]]) for(const lift of [0,9.5]) {
-    for(let i=0; i<16; i++) for(let j=0; j<=10; j++) {
-      const {scale,cx,cy,c,s,up,side}=camera(w,h,i*Math.PI/8,j/10,lift);
+test("the rocket, both boosters and all unfolded edges stay in frame", () => {
+  for(const [w,h] of [[194,295],[285,185]]) {
+    const f=frame(w,h);
+    for(let i=0;i<8;i++) for(let j=0;j<=10;j++) {
+      const t=j/10;
+      const view=camera(w,h,i*Math.PI/4,t,j===0?9.5:0);
+      renderPad(pad.mesh,f,view,sample);
       let margin=Infinity;
-      for(let k=0; k<xyz.length; k+=3) {
-        const x=xyz[k], y=xyz[k+1]+(k>=vehicle ? lift : 0), z=xyz[k+2];
-        const u=cx+scale*(c*x-s*z), v=cy+scale*(up*(s*x+c*z)-side*y);
-        margin=Math.min(margin,u,v,w-u,h-v);
+      for(let k=0;k<f.skin.length;k+=3) {
+        const x=f.skin[k], y=f.skin[k+1];
+        margin=Math.min(margin,x,y,w-x,h-y);
       }
       assert.ok(margin>=0,"out of frame at yaw "+i+", tilt "+j);
     }

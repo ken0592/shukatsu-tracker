@@ -8,7 +8,7 @@
 
 個人用の設定を済ませた後、[supabase-lab-room.sql](supabase-lab-room.sql)、[supabase-lab-seniors.sql](supabase-lab-seniors.sql)、[supabase-lab-bulk.sql](supabase-lab-bulk.sql)、[supabase-lab-admin.sql](supabase-lab-admin.sql)、[supabase-lab-invites.sql](supabase-lab-invites.sql) の順に SQL Editor で適用します。以前のSQLを再実行したら、それ以降も順に再適用してください。管理機能の初回適用時は既存の非ブロック会員も再承認待ちになります。カレンダーの入口は表示上の仕掛けです。参加状態は `lab_access()`、閲覧権限は `lab_room()` で確認します。先輩検索では本人が掲載を選んだ投稿だけにランダムな共通コードが付きます。
 
-招待QRはログイン済みの会員なら誰でも発行できます。研究室の「招待QR」で「招待QRを発行」を選び、招待された人はスマートフォンの標準カメラで読み取って共通キーを入力します。招待は1人用で10分間有効です。発行上限は1時間5件、24時間20件です。発行し直すと前の招待は失効し、発行者は取り消しもできます。キー変更や発行者の退出・ブロックでも未使用の招待は失効します。発行履歴は24時間分を保持し、次回発行時にそれより古い履歴を破棄します。発射台のプレビューは端末内で生成され、招待は発行されません。発行後の視点の変更や白黒表示への切り替えでも招待は再発行されません。
+招待QRはログイン済みの会員なら誰でも発行できます。研究室の「招待QR」で「招待QRを発行」を選び、招待された人はスマートフォンの標準カメラで読み取って共通キーを入力します。招待は1人用で10分間有効です。発行上限は1時間5件、24時間20件です。発行し直すと前の招待は失効し、発行者は取り消しもできます。キー変更や発行者の退出・ブロックでも未使用の招待は失効します。発行履歴は24時間分を保持し、次回発行時にそれより古い履歴を破棄します。ロケットのプレビューは端末内で生成され、招待は発行されません。発行後の展開や白黒表示への切り替えでも招待は再発行されません。
 
 確認用SQLは [tests/lab-room-access.sql](tests/lab-room-access.sql)、[tests/lab-seniors-access.sql](tests/lab-seniors-access.sql)、[tests/lab-bulk-access.sql](tests/lab-bulk-access.sql)、[tests/lab-admin-access.sql](tests/lab-admin-access.sql)、[tests/lab-invites-access.sql](tests/lab-invites-access.sql) です。架空のアカウントを使い、変更をロールバックします。キー変更を含むテストは利用の少ない時間に実行してください。
 
