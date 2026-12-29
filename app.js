@@ -389,6 +389,13 @@ const detailSwipeState = {
 };
 
 const scratchpad = window.SHUKATSU_SCRATCHPAD?.mount();
+state.personalSync = window.SHUKATSU_PERSONAL_SYNC?.createStore({
+  storage: () => window.localStorage,
+  db: supabaseClient && window.SHUKATSU_PERSONAL_DB?.create(supabaseClient),
+  quick: window.SHUKATSU_QUICK,
+  drafts: window.SHUKATSU_ES_DRAFTS,
+  onQuick: () => companyQuick?.refresh()
+});
 const companyArchive = window.SHUKATSU_ARCHIVE.createStore({
   storage: () => window.localStorage,
   client: () => supabaseClient,
@@ -462,6 +469,7 @@ function bindEvents() {
     else if (action) void companyLayoutSync.choose(action);
   });
   window.addEventListener("storage", event => {
+    state.personalSync?.storageChanged(event.key);
     const owner = companyOrderOwner();
     if (owner && (event.key === null || event.key === companyArchive.storageKey(owner))) {
       if (companyArchive.mode === "cloud") void companyArchive.refresh();
@@ -490,6 +498,7 @@ function bindEvents() {
   });
   const refreshDashboard = () => {
     refreshLocalDate();
+    void state.personalSync?.refresh();
     void refreshCompanyPins();
     void refreshCompanyLayout();
     if (!arrangeCompanies.busy && !state.loading && !state.archivePrompt) void companyArchive.refresh();
@@ -498,6 +507,12 @@ function bindEvents() {
   window.addEventListener("online", refreshDashboard);
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible") refreshDashboard();
+    else if (state.session) {
+      // Commit the last keystrokes before the browser suspends timers.
+      window.SHUKATSU_ES_DRAFTS?.entry.flush();
+      window.SHUKATSU_ES_DRAFTS?.detail.flush();
+      void state.personalSync?.refresh(false);
+    }
   });
   window.setInterval(() => {
     if (document.visibilityState === "visible") refreshDashboard();
@@ -1056,6 +1071,7 @@ function clearUserScopedUiState(options = {}) {
   if (els.templateDialog.open) els.templateDialog.close();
   if (els.entryDialog.open) els.entryDialog.close();
   if (els.companyDetailDialog.open) closeCompanyDetail({ allowDiscard: true });
+  state.personalSync?.setScope(companyOrderOwner());
   if (state.pendingEntryConflict) finishEntryConflict(null);
   if (!els.celebrationOverlay.hidden) closeCelebration();
 }
@@ -2794,6 +2810,7 @@ function openCompanyDetail(id) {
   setDetailTab(state.detailTab);
   globalThis.window?.SHUKATSU_ES_DRAFTS?.detail.start({
     owner: companyOrderOwner(), target: "detail:" + values.id, revision: values.updatedAt,
+    sync: state.personalSync?.forDraft(),
     form: els.companyDetailForm, capture: captureDetailDraft, restore: restoreDetailDraft
   });
 
@@ -3549,6 +3566,7 @@ function bindCompanyQuick() {
   if (!quick) return;
   companyQuick = quick.mount({
     root: document.querySelector("#companyQuick"),
+    syncStore: state.personalSync,
     storage: localStorage,
     context: () => ({
       owner: companyOrderOwner(),
@@ -3589,7 +3607,16 @@ function recordCompanyQuick(id) {
   if (!window.SHUKATSU_USAGE.enabled(localStorage, owner)) return;
   const entry = state.entries.find(item => item.id === id);
   if (!entry || isTrashed(entry) || state.archive.ids.has(id)) return;
-  if (window.SHUKATSU_QUICK?.record(localStorage, owner, id)) companyQuick?.refresh();
+  const quick = window.SHUKATSU_QUICK;
+  if (!quick || state.personalSync?.quickConflict()) return;
+  const before = quick.read(localStorage, owner);
+  if (quick.record(localStorage, owner, id)) {
+    state.personalSync?.quickChanged(before, quick.read(localStorage, owner), id);
+    companyQuick?.refresh();
+  } else if (before.recent[0] === id && owner.startsWith("cloud:")) {
+    // The first recent item on this device may have moved on another device.
+    state.personalSync?.quickChanged(before, before, id);
+  }
 }
 
 function recordCompanyUsage(id, kind) {
@@ -4471,6 +4498,8 @@ async function loadCloudData() {
   const isCurrent = () => isCurrentUserScope(scope) && state.cloudRequestId === requestId;
   state.loading = true;
   companyArchive.setScope(companyOrderOwner());
+  state.personalSync?.setScope(companyOrderOwner());
+  void state.personalSync?.refresh();
   renderMode();
   try {
     const [entries, templates] = await Promise.all([
@@ -6404,6 +6433,7 @@ function openEntryDialog(entry = null, options = {}) {
   if (!state.entryDraftKind) {
     globalThis.window?.SHUKATSU_ES_DRAFTS?.entry.start({
       owner: companyOrderOwner(), target: entry ? "entry:" + entry.id : "entry:new",
+      sync: state.personalSync?.forDraft(),
       revision: entry?.updatedAt || "", form: els.entryForm,
       capture: captureEntryDraft, restore: restoreEntryDraft
     });

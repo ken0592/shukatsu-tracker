@@ -15,17 +15,14 @@
     return prefix + encodeURIComponent(owner);
   }
   function filters(source = {}, includeSearch = true) {
+    if (!source || typeof source !== "object") source = {};
     const result = {};
     for (const key of keys) result[key] = choices[key].includes(source[key]) ? source[key] : "all";
     result.searchQuery = includeSearch ? String(source.searchQuery || "").slice(0, 200) : "";
     result.searchNamesOnly = Boolean(result.searchQuery && source.searchNamesOnly);
     return result;
   }
-  function read(storage, owner) {
-    const key = storageKey(owner);
-    if (!key) return { recent: [], favorites: [] };
-    let value;
-    try { value = JSON.parse(storage.getItem(key) || "{}"); } catch { value = {}; }
+  function normalize(value) {
     const recent = Array.isArray(value?.recent) ? [...new Set(value.recent.filter(validId))].slice(0, 8) : [];
     const favorites = [];
     if (Array.isArray(value?.favorites)) for (const item of value.favorites) {
@@ -36,10 +33,15 @@
     }
     return { recent, favorites };
   }
+  function read(storage, owner) {
+    const key = storageKey(owner);
+    if (!key) return normalize(null);
+    try { return normalize(JSON.parse(storage.getItem(key) || "{}")); } catch { return normalize(null); }
+  }
   function write(storage, owner, value) {
     const key = storageKey(owner);
     if (!key) return false;
-    try { storage.setItem(key, JSON.stringify(value)); return true; } catch { return false; }
+    try { storage.setItem(key, JSON.stringify(normalize(value))); return true; } catch { return false; }
   }
   function record(storage, owner, id) {
     if (!validId(id)) return false;
@@ -70,11 +72,64 @@
     return write(storage, owner, value);
   }
 
-  function mount({ root, storage, context, apply, open, notify }) {
+  function mount({ root, storage, context, apply, open, notify, syncStore }) {
     const find = selector => root.querySelector("[data-quick-" + selector + "]");
     const recent = find("recent"), recentNote = find("recent-note"), clear = find("clear-recent");
     const favorite = find("favorite"), use = find("apply"), remove = find("delete");
     const form = find("form"), name = find("name"), include = find("include-search");
+    let syncNote = null;
+    if (syncStore) {
+      syncNote = root.ownerDocument.createElement("p");
+      syncNote.className = "company-quick-sync";
+      syncNote.setAttribute("role", "status");
+      root.querySelector(".company-quick-body")?.prepend(syncNote);
+    }
+    function syncStatus(ctx) {
+      return ctx.owner?.startsWith("cloud:") ? syncStore?.status("quick") || "local" : "local";
+    }
+    function changed(ctx, before) {
+      if (ctx.owner.startsWith("cloud:")) syncStore?.quickChanged(before, read(storage, ctx.owner));
+    }
+    function updateSyncNote(ctx) {
+      if (!syncNote) return;
+      const status = syncStatus(ctx);
+      const messages = {
+        local: "履歴とお気に入りはこのブラウザーに保存されます。",
+        pending: "履歴とお気に入りを同期しています。",
+        synced: "履歴とお気に入りは同じアカウントの端末間で同期されます。",
+        offline: "同期できていません。このブラウザーに保存し、接続後に再試行します。",
+        conflict: "別の端末でも変更されています。同期の競合を解決してください。"
+      };
+      syncNote.textContent = messages[status] || messages.local;
+      syncNote.dataset.status = status;
+      syncNote.hidden = false;
+      const blocked = status === "conflict";
+      for (const control of [name, include, ...form.querySelectorAll("button")]) control.disabled = blocked;
+      if (blocked && typeof syncStore?.resolveQuick === "function") {
+        const local = read(storage, ctx.owner);
+        const remote = syncStore.quickConflict?.();
+        const description = root.ownerDocument.createElement("span");
+        const describe = value => normalize(value).favorites.map(({ name, filters: f }) => {
+          const parts = keys.filter(key => f[key] !== "all").map(key => f[key]);
+          if (f.searchQuery) parts.push("検索語 " + f.searchQuery + (f.searchNamesOnly ? "（企業名のみ）" : ""));
+          return name + (parts.length ? "（" + parts.join("・") + "）" : "（指定なし）");
+        }).join("、") || "なし";
+        description.textContent = "この端末のお気に入り " + describe(local) + " / 別の端末のお気に入り " + describe(remote);
+        syncNote.append(description);
+        for (const [label, choice] of [["この端末を使う", "local"], ["別の端末の内容を使う", "remote"]]) {
+          const button = root.ownerDocument.createElement("button");
+          button.type = "button";
+          button.textContent = label;
+          button.addEventListener("click", () => {
+            if (active() && global.confirm("選んだ内容で履歴とお気に入りを全端末に同期しますか？")) {
+              syncStore.resolveQuick(choice);
+              refresh();
+            }
+          });
+          syncNote.append(" ", button);
+        }
+      }
+    }
     let lastOwner = "", signature = "", lastEntries = null, lastArchive = null, lastLearning = null;
 
     function sync() {
@@ -91,6 +146,7 @@
       }
       if (ctx.blocked) root.open = false;
       if (root.hidden || !root.open) return;
+      updateSyncNote(ctx);
       const learning = ctx.learning;
       if (ctx.entries === lastEntries && ctx.archived === lastArchive && learning === lastLearning && signature) return;
       lastEntries = ctx.entries;
@@ -108,7 +164,7 @@
         seen.add(key);
         rows.push([id, entry.companyName]);
       }
-      const next = JSON.stringify([ctx.owner, learning, rows, data.favorites]);
+      const next = JSON.stringify([ctx.owner, learning, rows, data.favorites, syncStatus(ctx)]);
       if (next === signature) return;
       signature = next;
       recent.replaceChildren();
@@ -119,8 +175,8 @@
         button.dataset.quickOpen = id;
         recent.append(button);
       }
-      recentNote.textContent = !learning ? "利用頻度の学習を停止中です。" : rows.length ? "この端末で開いた企業です。" : "企業を開くとここに表示されます。";
-      clear.disabled = !data.recent.length;
+      recentNote.textContent = !learning ? "利用頻度の学習を停止中です。" : rows.length ? "最近操作した企業です。" : "企業を開くとここに表示されます。";
+      clear.disabled = !data.recent.length || syncStatus(ctx) === "conflict";
       const selected = favorite.value;
       favorite.replaceChildren();
       const placeholder = root.ownerDocument.createElement("option");
@@ -136,7 +192,9 @@
       updateButtons();
     }
     function updateButtons() {
-      use.disabled = remove.disabled = !favorite.value;
+      const ctx = context();
+      use.disabled = !favorite.value;
+      remove.disabled = !favorite.value || syncStatus(ctx) === "conflict";
     }
     function refresh() { signature = ""; sync(); }
     function active() {
@@ -152,8 +210,12 @@
     });
     clear.addEventListener("click", () => {
       const ctx = active();
-      if (!ctx || !global.confirm("この端末の最近触った企業の履歴を消しますか？")) return;
+      if (!ctx || syncStatus(ctx) === "conflict" || !global.confirm(ctx.owner.startsWith("cloud:")
+        ? "同期される最近触った企業の履歴をすべての端末から消しますか？"
+        : "このブラウザーの最近触った企業の履歴を消しますか？")) return;
+      const before = read(storage, ctx.owner);
       if (!clearRecent(storage, ctx.owner)) return notify("履歴を消去できませんでした。");
+      changed(ctx, before);
       refresh();
       notify("履歴を消去しました。");
     });
@@ -165,18 +227,24 @@
     });
     remove.addEventListener("click", () => {
       const ctx = active(), selected = favorite.value;
-      if (!ctx || !selected || !global.confirm("このお気に入り条件を削除しますか？")) return;
+      if (!ctx || !selected || syncStatus(ctx) === "conflict" || !global.confirm(ctx.owner.startsWith("cloud:")
+        ? "このお気に入り条件をすべての端末から削除しますか？"
+        : "このお気に入り条件を削除しますか？")) return;
+      const before = read(storage, ctx.owner);
       if (!removeFavorite(storage, ctx.owner, selected)) return notify("お気に入りを削除できませんでした。");
+      changed(ctx, before);
       refresh();
       notify("お気に入りを削除しました。");
     });
     form.addEventListener("submit", event => {
       event.preventDefault();
       const ctx = active(), title = name.value.trim();
-      if (!ctx || !title) return;
+      if (!ctx || !title || syncStatus(ctx) === "conflict") return;
+      const before = read(storage, ctx.owner);
       const existing = read(storage, ctx.owner).favorites.some(item => item.name === title);
       if (existing && !global.confirm("同じ名前のお気に入りを現在の条件で上書きしますか？")) return;
       if (!saveFavorite(storage, ctx.owner, title, ctx.filters, include.checked, existing)) return notify("保存できませんでした。お気に入りは8件までです。");
+      changed(ctx, before);
       name.value = "";
       include.checked = false;
       refresh();
@@ -189,7 +257,7 @@
     });
     return { sync, refresh };
   }
-  const api = { storageKey, filters, read, record, saveFavorite, removeFavorite, clearRecent, mount };
+  const api = { storageKey, filters, normalize, read, write, record, saveFavorite, removeFavorite, clearRecent, mount };
   global.SHUKATSU_QUICK = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })(typeof window !== "undefined" ? window : globalThis);

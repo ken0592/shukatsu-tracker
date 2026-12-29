@@ -24,6 +24,21 @@
   background: var(--soft);
 }
 .company-quick-body section { min-width: 0; }
+.company-quick-sync {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.company-quick-sync:is([data-status="offline"], [data-status="conflict"]) {
+  color: var(--accent-text);
+  border-left: 3px solid var(--accent-line);
+  padding-left: 8px;
+}
+.company-quick-sync span { display: block; }
+.company-quick-sync button { margin: 4px 4px 0 0; }
 .company-quick-heading, .company-quick-controls, .company-quick-chips {
   display: flex;
   flex-wrap: wrap;

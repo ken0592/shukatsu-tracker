@@ -61,3 +61,75 @@ test("ゴミ箱や不正な値をお気に入りから適用できず、壊れ�
   assert.equal(quick.saveFavorite(store, "local", "9件目", {}, false), false);
   assert.equal(quick.record({ getItem() { throw Error(); }, setItem() { throw Error(); } }, "local", "a"), false);
 });
+
+test("同期用の正規化は許可された履歴と条件だけを残す", () => {
+  const store = storage();
+  const raw = { recent: ["a", "a", "<bad>", ...Array.from({ length: 12 }, (_, i) => "id" + i)],
+    favorites: [{ name: "  条件  ", filters: { filter: "本選考", searchQuery: "検索", password: "secret" }, secret: 1 }],
+    accessToken: "secret" };
+  const value = quick.normalize(raw);
+  assert.equal(value.recent.length, 8);
+  assert.equal(value.favorites[0].name, "条件");
+  assert.doesNotMatch(JSON.stringify(value), /secret|<bad>|password|accessToken/);
+  assert.equal(quick.write(store, "cloud:a", raw), true);
+  assert.deepEqual(quick.read(store, "cloud:a"), value);
+  assert.deepEqual(quick.normalize(null), { recent: [], favorites: [] });
+});
+
+test("同期状態と競合を表示し、変更前後を通知する", () => {
+  const vm = require("node:vm");
+  const fs = require("node:fs");
+  const confirms = [];
+  const browser = { confirm: message => (confirms.push(message), true), addEventListener() {} };
+  vm.runInNewContext(fs.readFileSync(require.resolve("../company-quick.js"), "utf8"), { window: browser });
+  const api = browser.SHUKATSU_QUICK;
+  class Element {
+    constructor() { this.children = []; this.dataset = {}; this.events = {}; this.value = ""; }
+    setAttribute() {}
+    addEventListener(type, fn) { this.events[type] = fn; }
+    emit(type) { this.events[type]?.({ preventDefault() {} }); }
+    append(...items) { this.children.push(...items); }
+    prepend(item) { this.children.unshift(item); }
+    replaceChildren(...items) { this.children = items; }
+    querySelectorAll() { return []; }
+  }
+  const elements = Object.fromEntries(["recent", "recent-note", "clear-recent", "favorite", "apply", "delete",
+    "form", "name", "include-search"].map(key => [key, new Element()]));
+  const body = new Element(), root = new Element();
+  root.open = true;
+  root.ownerDocument = { createElement: () => new Element() };
+  root.querySelector = selector => selector === ".company-quick-body" ? body : elements[selector.slice(12, -1)];
+  const store = storage(), changes = [], resolutions = [];
+  let status = "synced";
+  const ctx = { owner: "cloud:a", learning: true, entries: [], archived: new Set(), filters: { filter: "本選考" } };
+  const syncStore = {
+    status: () => status,
+    quickChanged: (before, after) => changes.push([before, after]),
+    quickConflict: () => ({ recent: [], favorites: [{ name: "別端末", filters: {} }] }),
+    resolveQuick: choice => resolutions.push(choice)
+  };
+  const mounted = api.mount({ root, storage: store, context: () => ctx, syncStore, notify() {}, apply() {}, open() {} });
+  mounted.sync();
+  root.open = true;
+  mounted.sync();
+  const note = body.children[0];
+  assert.equal(note.dataset.status, "synced");
+  elements.name.value = "条件";
+  elements.form.emit("submit");
+  assert.equal(changes.length, 1);
+  assert.equal(changes[0][0].favorites.length, 0);
+  assert.equal(changes[0][1].favorites[0].name, "条件");
+  status = "offline";
+  mounted.refresh();
+  assert.equal(note.dataset.status, "offline");
+  status = "conflict";
+  mounted.refresh();
+  assert.equal(note.dataset.status, "conflict");
+  assert.match(note.children[0].textContent, /別端末/);
+  elements.name.value = "変更";
+  elements.form.emit("submit");
+  assert.equal(changes.length, 1);
+  note.children.find(item => item?.type === "button").emit("click");
+  assert.deepEqual(resolutions, ["local"]);
+  assert.equal(confirms.length, 1);
+});

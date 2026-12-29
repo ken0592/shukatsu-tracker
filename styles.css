@@ -3683,3 +3683,6 @@ textarea {
 .es-draft-status { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
 .es-draft-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .es-draft-actions button { min-height: 34px; }
+.es-draft-preview { flex: 1 0 100%; min-width: 0; font-size: 13px; }
+.es-draft-preview summary { cursor: pointer; padding: 6px 0; }
+.es-draft-preview > div { max-height: 28vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
