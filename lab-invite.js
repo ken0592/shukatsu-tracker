@@ -1,6 +1,6 @@
 (function (root) {
   "use strict";
-  const seasons = { spring: "桜の咲く夜", summer: "夏の星空", autumn: "紅葉の夜", winter: "雪の降る夜" };
+  const seasons = { spring: "桜と時計塔", summer: "星降る時計塔", autumn: "紅葉と時計塔", winter: "雪の時計塔" };
   const lifetime = 600000;
   const valid = data => data && /^[0-9a-f-]{36}$/i.test(data.id) && /^[0-9a-f]{32}$/.test(data.token)
     && Number.isFinite(Date.parse(data.expires_at));
@@ -13,7 +13,7 @@
     return url.href;
   }
 
-  // The end frame is always a crisp monochrome QR with a four-module quiet zone.
+  // Optional high-contrast version of the same invitation, with a four-module quiet zone.
   function paintQr(canvas, matrix) {
     const step = 16, size = (matrix.length + 8) * step;
     canvas.width = canvas.height = size;
@@ -33,10 +33,10 @@
     const get = key => doc.getElementById("invite" + key);
     const action = get("Action"), revoke = get("Revoke"), stage = get("Stage");
     const status = get("Status"), hint = get("Hint"), time = get("Time"), label = get("Label");
-    const room = get("Room"), qr = get("Qr");
+    const room = get("Room"), qr = get("Qr"), plainButton = get("Plain");
     const tabs = [...dialog.querySelectorAll("[data-invite-season]")];
-    let scope, active, busy, season, drag, scene, timer, checking, plain = false;
-    let serial = 0, lastCheck = 0, mode = "ready", top = false, moved = false;
+    let scope, active, busy, season, drag, scene, timer, checking, plain = false, unavailable = false;
+    let serial = 0, viewSerial = 0, lastCheck = 0, mode = "ready", top = false, moved = false;
     const stillOpen = n => scope && dialog.open && n === serial;
     function seasonTo(value) {
       season = Object.hasOwn(seasons, value) ? value : "winter";
@@ -56,35 +56,53 @@
     }
     function render() {
       const done = mode === "used";
-      label.textContent = done ? "新しい仲間が参加しました" : active ? "1人だけ参加できます" : "1人用の招待QR";
+      label.textContent = done ? "新しい仲間が参加しました" : active ? "1人だけ参加できます" : "プレビュー（招待未発行）";
       if (active) count();
-      else time.textContent = done ? "参加完了" : "10分間有効";
+      else time.textContent = done ? "参加完了" : "発行後10分間有効";
       revoke.hidden = !active;
       action.disabled = revoke.disabled = Boolean(busy);
-      action.textContent = busy ? "処理中…" : active ? top ? (plain ? "QRを隠す" : "箱庭に戻る") : "QRを表示"
+      action.textContent = busy ? "処理中…" : active ? top ? unavailable ? "QRを隠す" : "街に戻る" : "QRを表示"
         : mode === "ready" ? "招待QRを発行" : "新しいQRを発行";
-      stage.disabled = Boolean(busy || (done && !active));
+      stage.disabled = Boolean(busy);
       stage.dataset.qr = String(top);
-      stage.hidden = plain && !top;
-      stage.setAttribute("aria-label", top ? (plain ? "QRを隠す" : "招待QRを閉じて箱庭に戻る") : active ? "真上から招待QRを見る"
-        : done ? "新しい仲間の席に明かりがつきました" : "箱庭をタップして招待QRを発行");
-      hint.textContent = top ? "スマホのカメラで読み取ってください" : plain ? "標準のQR表示を使用しています" : done ? "空いていた席に明かりがともりました"
-        : "ドラッグで見回す · タップで" + (active ? "QRを表示" : "招待QRを発行");
-      for (const tab of tabs) tab.disabled = top || plain || Boolean(busy);
+      stage.hidden = unavailable && !top;
+      stage.setAttribute("aria-label", top ? unavailable ? "白黒QRを隠す" : "時計塔の街を斜めから見る" : active ? "真上から招待QRを見る"
+        : done ? "時計塔に明かりがともりました" : "真上から街をプレビュー");
+      hint.textContent = top ? active ? unavailable ? "白黒QRをスマホのカメラで読み取ってください" : "スマホのカメラで読み取ってください" : "招待未発行のプレビューです"
+        : unavailable ? "白黒QRを表示しています" : done ? "時計塔に明かりがともりました"
+        : "ドラッグで見回す · タップで真上へ";
+      if (plainButton) {
+        plainButton.hidden = !(top && active && scene);
+        plainButton.disabled = Boolean(busy);
+        plainButton.textContent = plain ? "街のQRに切替" : "白黒QRに切替";
+      }
+      for (const tab of tabs) tab.disabled = unavailable || Boolean(busy);
     }
     function display(showQr, welcome = false) {
-      top = showQr && Boolean(active);
-      const n = serial;
+      top = Boolean(showQr && (active || scene));
+      plain = false;
+      const n = serial, view = ++viewSerial;
       qr.hidden = true;
       room.hidden = false;
       const goal = top;
       const finish = () => {
-        if (!stillOpen(n) || goal !== top) return;
-        qr.hidden = !goal;
-        room.hidden = goal;
+        if (!stillOpen(n) || view !== viewSerial) return;
+        // The scene stays visible at the overhead angle. A plain QR remains
+        // available for cameras that have difficulty reading the miniature.
+        qr.hidden = !(goal && unavailable && active);
+        room.hidden = Boolean(goal && unavailable && active);
       };
-      if (scene) scene.view(top, active?.matrix, welcome, finish);
+      if (scene) scene.view(top, active?.matrix || null, welcome, finish);
       else finish();
+      render();
+    }
+    function togglePlain() {
+      if (!top || !active || !scene || busy) return;
+      // Invalidate any unfinished camera animation before changing surfaces.
+      viewSerial++;
+      plain = !plain;
+      qr.hidden = !plain;
+      room.hidden = plain;
       render();
     }
     function stopTimer() {
@@ -131,8 +149,8 @@
       })();
     }
     function instructions() {
-      return active ? "読み取り後、相手の端末で共通キーを入力すると承認なしで参加できます。画面を閉じても期限内は有効です。"
-        : "招待QRと共通キーの両方で、管理者の承認なしに参加できます。新しく発行すると、前に発行したQRは無効になります。";
+      return active ? "相手がQRを読み取り、ログイン後に共通キーを入力すると参加できます。画面を閉じても期限内は有効です。"
+        : "招待QRと共通キーがそろえば、承認なしで1人が参加できます。新しく発行すると前のQRは無効になります。";
     }
     function startTimer() {
       stopTimer();
@@ -181,19 +199,15 @@
         if (stillOpen(n)) { busy = false; render(); }
       }
     }
-    function toggle() {
-      if (busy) return;
-      if (!active) return issue();
-      if (Date.now() >= active.deadline) return watch(true);
-      display(!top);
-    }
     function dispose() {
       serial++; stopTimer(); drag = checking = null;
       scene?.destroy(); scene = null;
       qr.width = qr.height = room.width = room.height = 1;
       qr.hidden = true;
       room.hidden = false;
-      busy = top = moved = plain = false;
+      busy = top = moved = plain = unavailable = false;
+      viewSerial++;
+      if (plainButton) plainButton.hidden = true;
     }
     function setScope(id) {
       if (scope === id) return;
@@ -210,17 +224,22 @@
       dialog.scrollTop = 0;
       if (!active) mode = "ready";
       seasonTo(doc.documentElement.dataset.season);
-      if (active) { paintQr(qr, active.matrix); startTimer(); watch(true); }
+      if (active) {
+        paintQr(qr, active.matrix);
+        top = Date.now() < active.deadline;
+        startTimer(); watch(true);
+      }
       say(instructions());
       render();
-      void loadScene().then(module => {
+      void Promise.resolve().then(loadScene).then(module => {
         if (!stillOpen(n)) return;
         scene = module.createRoom(room, season);
-        if (top || mode === "used") display(top, mode === "used");
+        if (active || mode === "used") display(top, mode === "used");
       }).catch(() => {
         if (stillOpen(n)) {
           scene = null;
-          plain = true;
+          unavailable = true;
+          if (active && top) display(true);
           render();
         }
       });
@@ -228,7 +247,13 @@
     get("Close").addEventListener("click", () => dialog.close());
     dialog.addEventListener("close", () => { if (!dialog.open) { dispose(); stage.hidden = false; } });
     for (const tab of tabs) tab.addEventListener("click", () => seasonTo(tab.dataset.inviteSeason));
-    action.addEventListener("click", toggle);
+    action.addEventListener("click", () => {
+      if (busy) return;
+      if (!active) return issue();
+      if (Date.now() >= active.deadline) return watch(true);
+      display(!top);
+    });
+    plainButton?.addEventListener("click", togglePlain);
     revoke.addEventListener("click", cancel);
     stage.addEventListener("pointerdown", e => {
       moved = false;
@@ -243,7 +268,13 @@
       drag.x = e.clientX;
     });
     stage.addEventListener("lostpointercapture", () => { drag = null; });
-    stage.addEventListener("click", e => { if (!moved || !e.detail) toggle(); moved = false; });
+    stage.addEventListener("click", e => {
+      if ((!moved || !e.detail) && !busy) {
+        if (active && Date.now() >= active.deadline) watch(true);
+        else if (scene || active) display(!top, mode === "used");
+      }
+      moved = false;
+    });
     doc.addEventListener("visibilitychange", () => { if (!doc.hidden && dialog.open) watch(true); });
     return { open, setScope };
   }

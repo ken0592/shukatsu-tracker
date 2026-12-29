@@ -203,33 +203,34 @@
     <dialog id="labInvite" aria-labelledby="inviteTitle">
       <header>
         <div>
-          <p id="inviteSeasonName">夜の研究室</p>
+          <p id="inviteSeasonName">星降る時計塔</p>
           <h2 id="inviteTitle">研究室に招待</h2>
         </div>
         <button class="invite-close" id="inviteClose" type="button" aria-label="招待画面を閉じる">×</button>
       </header>
       <div class="invite-studio">
-        <div class="invite-seasons" role="group" aria-label="箱庭の季節">
-          <button type="button" data-invite-season="spring">春</button>
-          <button type="button" data-invite-season="summer">夏</button>
-          <button type="button" data-invite-season="autumn">秋</button>
-          <button type="button" data-invite-season="winter">冬</button>
-        </div>
-        <button class="invite-stage" id="inviteStage" type="button" aria-label="箱庭をタップして招待QRを発行">
+        <button class="invite-stage" id="inviteStage" type="button" aria-label="時計塔の街を真上から見る">
           <canvas id="inviteRoom" aria-hidden="true"></canvas>
           <canvas id="inviteQr" hidden aria-hidden="true"></canvas>
         </button>
-        <p id="inviteHint">ドラッグで見回す · タップで招待QRを発行</p>
+        <p id="inviteHint">ドラッグで回転 · タップで真上へ</p>
       </div>
       <div class="invite-controls">
+        <div class="invite-seasons" role="group" aria-label="街の季節">
+          <button type="button" data-invite-season="spring"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8C8-2 1 6 7 10C-3 10 3 20 9 15C3 24 15 24 13 16C19 24 26 14 17 13C27 10 19 1 15 9C17 1 10 1 12 8Z"/><circle cx="12" cy="12" r="1.8"/></svg>春</button>
+          <button type="button" data-invite-season="summer"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="5"/><path d="M12 1v3m0 16v3M1 12h3m16 0h3M4 4l2 2m12 12 2 2M4 20l2-2M18 6l2-2"/></svg>夏</button>
+          <button type="button" data-invite-season="autumn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 18C1 6 12 6 20 3C21 14 16 23 5 18ZM3 21l12-11M9 15h5"/></svg>秋</button>
+          <button type="button" data-invite-season="winter"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1v22M2.5 6.5l19 11m0-11-19 11M9 3l3 3 3-3M9 21l3-3 3 3M3 10l4-1-1-4m12 14-1-4 4-1M3 14l4 1-1 4m12-14-1 4 4 1"/></svg>冬</button>
+        </div>
         <div class="invite-terms">
           <strong id="inviteLabel">1人用の招待QR</strong>
           <span id="inviteTime">10分間有効</span>
         </div>
         <p id="inviteStatus" role="status"></p>
         <div class="invite-buttons">
-          <button id="inviteRevoke" type="button" hidden>招待を取り消す</button>
           <button id="inviteAction" type="button">招待QRを発行</button>
+          <button id="invitePlain" type="button" hidden>白黒QRに切替</button>
+          <button id="inviteRevoke" type="button" hidden>招待を取り消す</button>
         </div>
       </div>
     </dialog>

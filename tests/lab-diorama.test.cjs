@@ -15,6 +15,7 @@ function setup(reduced = false) {
     strokes++;
   }
   const ctx = new Proxy({
+    arc(x,y,r,start,end) { draw(x,y,r,start,end); },
     createRadialGradient(...coords) { draw(...coords); return { addColorStop() {} }; },
     drawImage(_img, ...coords) { draw(...coords); }
   }, { get(target, key) { return target[key] ?? draw; } });
@@ -23,11 +24,19 @@ function setup(reduced = false) {
     createElement() { return { ...canvas }; },
     addEventListener(event, fn) { this[event] = fn; },
     removeEventListener(event, fn) { assert.equal(fn, this[event]); delete this[event]; } };
-  const env = { document, window: { matchMedia: () => ({ matches: false }), devicePixelRatio: 3 },
+  const meshes = [], cameras = [];
+  const env = { document, window: { matchMedia: () => ({ matches: false }), devicePixelRatio: 3,
+      SHUKATSU_INVITE_QR: { matrix } },
+    buildTown: (code, season, lit) => ({ vertices: {code,season,lit}, lamps: [] }),
+    createRenderer: () => ({
+      setMesh(v) { meshes.push(v); },
+      draw(_, w, h, camera) { draw(w,h,...camera); cameras.push(camera); },
+      destroy() {}
+    }),
     ResizeObserver: class { observe() {} disconnect() {} }, performance: { now: () => now },
     setTimeout: fn => queue(timers, fn), clearTimeout: id => timers.delete(id),
     requestAnimationFrame: fn => queue(frames, fn), cancelAnimationFrame: id => frames.delete(id) };
-  vm.runInNewContext(source.replace("export function createRoom", "function createRoom"), env);
+  vm.runInNewContext(source.replace(/^import .*;$/gm, "").replace("export function createRoom", "function createRoom"), env);
   const room = env.createRoom(canvas, "winter");
   function tick(delta) {
     now += delta;
@@ -35,10 +44,10 @@ function setup(reduced = false) {
     frames.clear();
     for (const fn of batch) fn(now);
   }
-  return { room, tick, document, canvas, active: () => timers.size + frames.size, strokes: () => strokes };
+  return { room, tick, document, canvas, cameras, meshes, active: () => timers.size + frames.size, strokes: () => strokes };
 }
 
-test("all four miniature rooms move to a stationary QR, then light the empty desk and release rendering", () => {
+test("all four seasons render, moving the camera to a stationary QR, then lighting the clock tower", () => {
   const h = setup();
   for (const season of ["spring", "summer", "autumn", "winter"]) {
     const before = h.strokes();
@@ -52,13 +61,14 @@ test("all four miniature rooms move to a stationary QR, then light the empty des
   h.room.view(true, qr, false, () => finished++);
   h.tick(450);
   assert.equal(finished, 0);
-  h.tick(700);
+  h.tick(950);
   assert.equal(finished, 1);
   assert.equal(h.active(), 0);
   h.room.view(false, null, true, () => finished++);
   h.tick(390);
-  h.tick(720);
+  h.tick(1000);
   assert.equal(finished, 2);
+  assert.equal(h.meshes.at(-1).lit, true);
   assert.ok(h.active() > 0);
   h.document.hidden = true;
   h.document.visibilitychange();
@@ -69,6 +79,29 @@ test("all four miniature rooms move to a stationary QR, then light the empty des
   h.room.destroy();
   assert.equal(h.active(), 0);
   assert.equal(h.document.visibilitychange, undefined);
+});
+
+test("overhead preview and invitation share the exact projection, with no object movement in flight", () => {
+  const h = setup();
+  h.tick(16);
+  h.room.turn(-.6); h.tick(16);
+  const start = h.cameras.at(-1);
+  h.room.view(true, null, false);
+  h.tick(540);
+  assert.notDeepEqual(h.cameras.at(-1), start);
+  h.tick(900);
+  assert.equal(h.meshes.length, 1);
+  const overhead = h.cameras.at(-1);
+  assert.equal(overhead[0], overhead[6]);
+  for (const k of [1,2,4,5]) assert.ok(Math.abs(overhead[k]) < 1e-8);
+  assert.notDeepEqual(h.meshes[0].code, qr);
+  h.room.view(true, qr, false); h.tick(10);
+  assert.equal(h.meshes.at(-1).code, qr);
+  assert.deepEqual(h.cameras.at(-1), overhead);
+  h.room.view(false, qr, false); h.tick(1500);
+  assert.equal(h.meshes.length, 2);
+  assert.deepEqual(h.cameras.at(-1), start);
+  h.room.destroy();
 });
 
 test("motion off skips the flight and keeps no background drawing timer", () => {
