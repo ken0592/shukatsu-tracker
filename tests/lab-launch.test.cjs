@@ -3,35 +3,78 @@ const assert = require("node:assert/strict");
 const { buildPad, camera, renderPad } = require("../lab-launch.js");
 const { matrix } = require("../lab-invite-qr.js");
 
-const pad = buildPad(), mesh = pad.mesh;
+const sites = ["harbor","polar","mesa","lunar"];
+const pads = Object.fromEntries(sites.map(site=>[site,buildPad(site)]));
+const pad = pads.harbor, mesh = pad.mesh;
 const sample = matrix("https://example.test/#lab=ABCDEFGHIJKLMNOPQRSTUV");
 const inverse = sample.map(row=>row.map(v=>!v));
 const unit = .3;
 
-function frame(w,h) {
-  return pad.frame(w,h,{data:new Uint8ClampedArray(w*h*4)});
+function frame(w,h,source=pad) {
+  return source.frame(w,h,{data:new Uint8ClampedArray(w*h*4)});
 }
 
 // Screen module coordinates are rotated back into the fixed rocket's X/Z plane.
-function expected(x,z,turn) {
+function expected(qr,x,z,turn,code=sample) {
   let i=x,j=z;
   for(let k=0;k<turn;k++) [i,j]=[j,-i];
-  if(Math.max(Math.abs(i),Math.abs(j))>20 || !sample[j+20][i+20]) return mesh.qr.paper>>>0;
-  return mesh.qr.ink[(j+20)*41+i+20];
+  if(Math.max(Math.abs(i),Math.abs(j))>20 || !code[j+20][i+20]) return qr.paper>>>0;
+  return qr.ink[(j+20)*41+i+20];
 }
 
-test("the fixed vehicle carries all QR modules and five modules of quiet border at each quarter turn", () => {
-  for(const [w,h] of [[561,432],[320,441]]) {
-    const f=frame(w,h);
+test("every vehicle carries the exact QR and five modules of quiet border at each quarter turn", () => {
+  for(const site of sites) for(const [w,h] of [[561,432],[320,441]]) {
+    const source=pads[site], model=source.mesh, f=frame(w,h,source);
     for(let turn=0;turn<4;turn++) {
       const view=camera(w,h,turn*Math.PI/2,1);
-      renderPad(mesh,f,view,sample);
+      renderPad(model,f,view,sample);
       const {scale,cx,cy}=view;
       for(let z=-25;z<=25;z++) for(let x=-25;x<=25;x++) {
         const u=Math.floor(cx+x*unit*scale), v=Math.floor(cy+z*unit*scale);
-        assert.equal(f.colors[v*w+u],expected(x,z,turn),
-          "turn "+turn+", module "+x+","+z+" at "+w+"x"+h);
+        assert.equal(f.colors[v*w+u],expected(model.qr,x,z,turn),
+          site+", turn "+turn+", module "+x+","+z+" at "+w+"x"+h);
       }
+    }
+  }
+});
+
+test("every pixel of the QR and quiet border uses the correct paint on every vehicle", () => {
+  // At this non-integral scale no pixel centre lands on a module boundary.
+  const w=316, h=346;
+  const light=sample.map(row=>row.map(()=>false));
+  const dark=sample.map(row=>row.map(()=>true));
+  for(const site of sites) {
+    const source=pads[site], {mesh}=source, f=frame(w,h,source);
+    for(let turn=0;turn<4;turn++) {
+      const view=camera(w,h,turn*Math.PI/2,1);
+      const pitch=view.scale*unit;
+      const half=Math.round(25.5*pitch);
+      for(const code of [light,dark,sample]) {
+        renderPad(mesh,f,view,code);
+        for(let v=h/2-half;v<h/2+half;v++) for(let u=w/2-half;u<w/2+half;u++) {
+          const x=Math.round((u+.5-view.cx)/pitch), z=Math.round((v+.5-view.cy)/pitch);
+          assert.equal(f.colors[v*w+u],expected(mesh.qr,x,z,turn,code),
+            site+" turn "+turn+" pixel "+u+","+v);
+        }
+      }
+    }
+  }
+});
+
+test("each exhaust plume originates at an engine bell on its own airframe", () => {
+  for(const site of sites) {
+    const {xyz,vehicle,engines}=pads[site].mesh;
+    assert.equal(engines.length,{harbor:5,polar:3,mesa:1,lunar:5}[site]);
+    for(const [x,z,r] of engines) {
+      // The circular nozzle has a rim at y=3 whose radius bounds the jet.
+      const rim=[];
+      for(let p=vehicle;p<xyz.length;p+=3) {
+        if(xyz[p+1]!==3) continue;
+        const dx=xyz[p]-x, dz=xyz[p+2]-z, dist=Math.hypot(dx,dz);
+        if(dist>=r && dist<=r+.6) rim.push([dx,dz]);
+      }
+      for(const axis of [0,1]) for(const sign of [-1,1])
+        assert.ok(rim.some(point=>point[axis]*sign>=r),site+" nozzle at "+x+","+z);
     }
   }
 });
@@ -46,8 +89,8 @@ function luminance(color) {
 
 test("each site has its own high-contrast inks and a uniform quiet zone", () => {
   const papers=new Set(), inks=new Set();
-  for(const site of ["harbor","polar","mesa","lunar"]) {
-    const {qr}=buildPad(site).mesh;
+  for(const site of sites) {
+    const {qr}=pads[site].mesh;
     papers.add(qr.paper);
     inks.add(qr.ink[0]);
     const light=luminance(qr.paper);
@@ -61,43 +104,37 @@ test("each site has its own high-contrast inks and a uniform quiet zone", () => 
   assert.equal(inks.size,4);
 });
 
-test("all sites have the same flight geometry and identical code pixels after thresholding", () => {
-  const w=316, h=346, expected=frame(w,h);
-  const flight=mesh.xyz.subarray(mesh.vehicle);
-  for (const site of ["polar","mesa","lunar"]) {
-    const other=buildPad(site), model=other.mesh;
-    const inks=new Set(model.qr.ink);
-    assert.deepEqual(model.xyz.subarray(model.vehicle),flight);
-    const picture=other.frame(w,h,{data:new Uint8ClampedArray(w*h*4)});
-    for(let turn=0;turn<4;turn++) {
-      const view=camera(w,h,turn*Math.PI/2,1);
-      renderPad(model,picture,view,sample);
-      renderPad(mesh,expected,view,sample);
-      const half=Math.floor(25.5*unit*view.scale);
-      for(let y=h/2-half;y<h/2+half;y++) {
-        const a=y*w+w/2-half, b=a+2*half;
-        for(let p=a;p<b;p++) {
-          const dark=expected.colors[p] !== (mesh.qr.paper>>>0);
-          const pixel=picture.colors[p];
-          if(dark) assert.ok(inks.has(pixel));
-          else assert.equal(pixel,model.qr.paper>>>0);
-        }
-      }
+test("all four vehicles have distinct front silhouettes", () => {
+  const masks=[];
+  for(const site of sites) {
+    const source=pads[site], model=source.mesh;
+    const vehicle={...model,faces:model.faces.subarray(model.firstFace)};
+    const f=frame(300,360,source);
+    renderPad(vehicle,f,camera(f.w,f.h,0,0),sample);
+    const mask=Uint8Array.from(f.z,z=>Number(Number.isFinite(z)));
+    assert.ok(mask.reduce((sum,v)=>sum+v,0)>100,site+" has no visible vehicle");
+    for(const [other,previous] of masks) {
+      const difference=mask.reduce((sum,v,i)=>sum+Number(v!==previous[i]),0);
+      assert.ok(difference>100,site+" and "+other+" have near-identical silhouettes");
     }
+    masks.push([site,mask]);
   }
 });
 
-test("every code face belongs to the rocket and every module has a physical face", () => {
-  const seen=new Set();
-  assert.ok(mesh.firstFace>0 && mesh.firstFace%5===0 && mesh.vehicle>0);
-  for(let i=0;i<mesh.faces.length;i+=5) {
-    const paint=mesh.faces[i+4];
-    if(paint<0) continue;
-    assert.ok(i>=mesh.firstFace && paint<1681);
-    for(let j=0;j<4;j++) assert.ok(mesh.faces[i+j]>=mesh.vehicle);
-    seen.add(paint);
+test("every site has a physical rocket face for every QR module", () => {
+  for(const site of sites) {
+    const {mesh}=pads[site];
+    const seen=new Set();
+    assert.ok(mesh.firstFace>0 && mesh.firstFace%5===0 && mesh.vehicle>0);
+    for(let i=0;i<mesh.faces.length;i+=5) {
+      const paint=mesh.faces[i+4];
+      if(paint<0) continue;
+      assert.ok(i>=mesh.firstFace && paint<1681);
+      for(let j=0;j<4;j++) assert.ok(mesh.faces[i+j]>=mesh.vehicle);
+      seen.add(paint);
+    }
+    assert.equal(seen.size,1681,site);
   }
-  assert.equal(seen.size,1681);
 });
 
 test("the stand is independent of the invitation and the overhead QR survives without it", () => {
@@ -139,18 +176,27 @@ test("orbiting leaves geometry and paint fixed while the projected positions cha
   }
 });
 
-test("the whole fixed rocket stays in frame throughout orbit, pitch and liftoff", () => {
-  for(const [w,h] of [[194,295],[285,185]]) {
-    const f=frame(w,h);
-    for(let i=0;i<8;i++) for(let j=0;j<=10;j++) for(const lift of [0,9.5]) {
-      const view=camera(w,h,i*Math.PI/4,j/10,lift);
-      renderPad(mesh,f,view,sample);
-      let margin=Infinity;
-      for(let k=mesh.vehicle;k<f.vertices.length;k+=3) {
-        const x=f.vertices[k], y=f.vertices[k+1];
-        margin=Math.min(margin,x,y,w-x,h-y);
+test("every rocket stays in frame throughout orbit, pitch and liftoff", () => {
+  for(const site of sites) {
+    const {mesh}=pads[site], {xyz,vehicle}=mesh;
+    for(let i=0;i<8;i++) for(let j=0;j<=10;j++) {
+      const yaw=i*Math.PI/4, t=j/10;
+      const {c,s,up,side}=camera(1,1,yaw,t);
+      // Project the actual vehicle vertices once. Scale and lift are applied
+      // below for each viewport without rasterizing the scene.
+      let left=Infinity,right=-Infinity,top=Infinity,bottom=-Infinity;
+      for(let k=vehicle;k<xyz.length;k+=3) {
+        const x=xyz[k], y=xyz[k+1], z=xyz[k+2];
+        const u=c*x-s*z, v=up*(s*x+c*z)-side*y;
+        left=Math.min(left,u); right=Math.max(right,u);
+        top=Math.min(top,v); bottom=Math.max(bottom,v);
       }
-      assert.ok(margin>=0,"out of frame at yaw "+i+", pitch "+j+", lift "+lift);
+      for(const [w,h] of [[194,295],[285,185]]) for(const lift of [0,9.5]) {
+        const {scale,cx,cy}=camera(w,h,yaw,t,lift);
+        const margin=Math.min(cx+scale*left,w-cx-scale*right,
+          cy+scale*(top-side*lift),h-cy-scale*(bottom-side*lift));
+        assert.ok(margin>=0,site+" out of frame at yaw "+i+", pitch "+j+", lift "+lift);
+      }
     }
   }
 });

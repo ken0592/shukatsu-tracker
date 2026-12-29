@@ -232,7 +232,8 @@ export function drawSky(ctx,w,h,request,id="harbor") {
       target.fillStyle=water; target.fillRect(0,0,w,h);
       if(top+height>0) {
         // Keep the moon, Earth or sun clear of the rocket on a narrow display.
-        const offset=(atan2(s,c)-.116)/tau*period+(id==="lunar" ? .236 : .21)*w-height*site.anchor;
+        const anchor=id==="mesa" ? .155 : id==="lunar" ? .195 : .21;
+        const offset=(atan2(s,c)-.116)/tau*period+anchor*w-height*site.anchor;
         const start=offset-Math.ceil(offset/period)*period;
         for(let x=start;x<w;x+=period) {
           const a=Math.round(x), b=Math.round(x+period);
