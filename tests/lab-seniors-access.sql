@@ -1,9 +1,10 @@
--- supabase-lab-room.sql、supabase-lab-seniors.sql の順に適用した後に実行します。
+-- room、seniors、bulk、admin の順に適用した後に実行します。
 -- 成功時も失敗時も生成したテストデータを残しません。
 do $test$
 declare
   a uuid := gen_random_uuid();
   b uuid := gen_random_uuid();
+  admin_id uuid := gen_random_uuid();
   code text := gen_random_uuid()::text;
   old_post uuid;
   a_post uuid;
@@ -39,11 +40,18 @@ begin
        set code_hash = extensions.crypt(code, extensions.gen_salt('bf', 6))
      where singleton = true;
     if not found then raise exception 'Missing lab settings row'; end if;
+    insert into lab_private.members(user_id, is_admin) values (admin_id, true);
 
     perform set_config('request.jwt.claim.sub', a::text, true);
     perform set_config('request.jwt.claims', jsonb_build_object('sub', a, 'role', 'authenticated')::text, true);
     if public.lab_is_member() is distinct from false then raise exception 'Nonmember status incorrect'; end if;
-    if public.lab_join(code) is distinct from 'joined' then raise exception 'Join A failed'; end if;
+    if public.lab_join(code) is distinct from 'pending' then raise exception 'Request A failed'; end if;
+    if public.lab_is_member() is distinct from false then raise exception 'Pending A is member'; end if;
+    perform set_config('request.jwt.claim.sub', admin_id::text, true);
+    perform set_config('request.jwt.claims', jsonb_build_object('sub', admin_id, 'role', 'authenticated')::text, true);
+    if public.lab_admin_decide(a, 'approve') is distinct from true then raise exception 'Approval A failed'; end if;
+    perform set_config('request.jwt.claim.sub', a::text, true);
+    perform set_config('request.jwt.claims', jsonb_build_object('sub', a, 'role', 'authenticated')::text, true);
     if public.lab_is_member() is distinct from true then raise exception 'Member status incorrect'; end if;
     old_post := public.lab_post('架空先輩テスト企業', 2027, '本選考', '面接', '従来の投稿');
     a_post := public.lab_post_listed('架空先輩テスト企業', 2027, '本選考', '面接', '同意済み');
@@ -65,7 +73,12 @@ begin
     perform set_config('request.jwt.claim.sub', b::text, true);
     perform set_config('request.jwt.claims', jsonb_build_object('sub', b, 'role', 'authenticated')::text, true);
     if public.lab_set_listing(a_post, false) is distinct from false then raise exception 'Nonmember changed consent'; end if;
-    if public.lab_join(code) is distinct from 'joined' then raise exception 'Join B failed'; end if;
+    if public.lab_join(code) is distinct from 'pending' then raise exception 'Request B failed'; end if;
+    perform set_config('request.jwt.claim.sub', admin_id::text, true);
+    perform set_config('request.jwt.claims', jsonb_build_object('sub', admin_id, 'role', 'authenticated')::text, true);
+    if public.lab_admin_decide(b, 'approve') is distinct from true then raise exception 'Approval B failed'; end if;
+    perform set_config('request.jwt.claim.sub', b::text, true);
+    perform set_config('request.jwt.claims', jsonb_build_object('sub', b, 'role', 'authenticated')::text, true);
     if public.lab_set_listing(a_post, false) is distinct from false then raise exception 'Other author changed consent'; end if;
     b_post := public.lab_post_listed('架空先輩テスト企業', 2027, '本選考', '面接', '別の投稿');
     room := public.lab_room();
@@ -100,7 +113,12 @@ begin
     if item->>'senior_code' is distinct from a_code then raise exception 'Code lost after leave'; end if;
     perform set_config('request.jwt.claim.sub', a::text, true);
     perform set_config('request.jwt.claims', jsonb_build_object('sub', a, 'role', 'authenticated')::text, true);
-    if public.lab_join(code) is distinct from 'joined' then raise exception 'Rejoin failed'; end if;
+    if public.lab_join(code) is distinct from 'pending' then raise exception 'Rejoin request failed'; end if;
+    perform set_config('request.jwt.claim.sub', admin_id::text, true);
+    perform set_config('request.jwt.claims', jsonb_build_object('sub', admin_id, 'role', 'authenticated')::text, true);
+    if public.lab_admin_decide(a, 'approve') is distinct from true then raise exception 'Reapproval failed'; end if;
+    perform set_config('request.jwt.claim.sub', a::text, true);
+    perform set_config('request.jwt.claims', jsonb_build_object('sub', a, 'role', 'authenticated')::text, true);
     room := public.lab_room();
     select value into item from jsonb_array_elements(room->'posts') where value->>'id' = a_post::text;
     if item->>'senior_code' is distinct from a_code then raise exception 'Code changed after rejoin'; end if;

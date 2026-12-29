@@ -6,6 +6,7 @@ declare
   b uuid := gen_random_uuid();
   c uuid := gen_random_uuid();
   d uuid := gen_random_uuid();
+  admin_id uuid := gen_random_uuid();
   code text := gen_random_uuid()::text;
   v_company text := '架空検証A社';
   v_second_company text := '架空検証B社';
@@ -35,6 +36,7 @@ begin
     end loop;
     update lab_private.settings set code_hash = extensions.crypt(code, extensions.gen_salt('bf', 6)) where singleton;
     if not found then raise exception 'Missing lab settings row'; end if;
+    insert into lab_private.members(user_id, is_admin) values (admin_id, true);
 
     first_item := jsonb_build_object('company', v_company, 'track', '本選考', 'year', 2027, 'status', '応募済み');
     second_item := jsonb_build_object('company', v_second_company, 'track', '本選考', 'year', null, 'status', '気になる');
@@ -46,7 +48,12 @@ begin
     exception when insufficient_privilege then rejected := true;
     end;
     if not rejected then raise exception 'Nonmember can share'; end if;
-    if public.lab_join(code) is distinct from 'joined' then raise exception 'Join A failed'; end if;
+    if public.lab_join(code) is distinct from 'pending' then raise exception 'Request A failed'; end if;
+    perform set_config('request.jwt.claim.sub', admin_id::text, true);
+    perform set_config('request.jwt.claims', jsonb_build_object('sub', admin_id, 'role', 'authenticated')::text, true);
+    if public.lab_admin_decide(a, 'approve') is distinct from true then raise exception 'Approval A failed'; end if;
+    perform set_config('request.jwt.claim.sub', a::text, true);
+    perform set_config('request.jwt.claims', jsonb_build_object('sub', a, 'role', 'authenticated')::text, true);
     manual_id := public.lab_post(v_company, 2027, '本選考', '面接', '従来の手動投稿');
 
     result := public.lab_share_applications(jsonb_build_array(first_item, second_item), true);
@@ -131,7 +138,12 @@ begin
 
     perform set_config('request.jwt.claim.sub', b::text, true);
     perform set_config('request.jwt.claims', jsonb_build_object('sub', b, 'role', 'authenticated')::text, true);
-    if public.lab_join(code) is distinct from 'joined' then raise exception 'Join B failed'; end if;
+    if public.lab_join(code) is distinct from 'pending' then raise exception 'Request B failed'; end if;
+    perform set_config('request.jwt.claim.sub', admin_id::text, true);
+    perform set_config('request.jwt.claims', jsonb_build_object('sub', admin_id, 'role', 'authenticated')::text, true);
+    if public.lab_admin_decide(b, 'approve') is distinct from true then raise exception 'Approval B failed'; end if;
+    perform set_config('request.jwt.claim.sub', b::text, true);
+    perform set_config('request.jwt.claims', jsonb_build_object('sub', b, 'role', 'authenticated')::text, true);
     room := public.lab_room();
     select value into item from jsonb_array_elements(room->'posts') where value->>'id' = first_id::text;
     if item->>'status' is distinct from '選考中' or item->>'mine' is distinct from 'false' then
@@ -143,7 +155,12 @@ begin
     -- 手動投稿30件と一括投稿500件の制限を独立して確認します。
     perform set_config('request.jwt.claim.sub', c::text, true);
     perform set_config('request.jwt.claims', jsonb_build_object('sub', c, 'role', 'authenticated')::text, true);
-    if public.lab_join(code) is distinct from 'joined' then raise exception 'Join C failed'; end if;
+    if public.lab_join(code) is distinct from 'pending' then raise exception 'Request C failed'; end if;
+    perform set_config('request.jwt.claim.sub', admin_id::text, true);
+    perform set_config('request.jwt.claims', jsonb_build_object('sub', admin_id, 'role', 'authenticated')::text, true);
+    if public.lab_admin_decide(c, 'approve') is distinct from true then raise exception 'Approval C failed'; end if;
+    perform set_config('request.jwt.claim.sub', c::text, true);
+    perform set_config('request.jwt.claims', jsonb_build_object('sub', c, 'role', 'authenticated')::text, true);
     select jsonb_agg(jsonb_build_object('company', '架空一括' || n,
       'track','本選考','year',2027,'status','気になる')) into payload from generate_series(1,500) n;
     result := public.lab_share_applications(payload, false);
@@ -160,7 +177,12 @@ begin
 
     perform set_config('request.jwt.claim.sub', d::text, true);
     perform set_config('request.jwt.claims', jsonb_build_object('sub', d, 'role', 'authenticated')::text, true);
-    if public.lab_join(code) is distinct from 'joined' then raise exception 'Join D failed'; end if;
+    if public.lab_join(code) is distinct from 'pending' then raise exception 'Request D failed'; end if;
+    perform set_config('request.jwt.claim.sub', admin_id::text, true);
+    perform set_config('request.jwt.claims', jsonb_build_object('sub', admin_id, 'role', 'authenticated')::text, true);
+    if public.lab_admin_decide(d, 'approve') is distinct from true then raise exception 'Approval D failed'; end if;
+    perform set_config('request.jwt.claim.sub', d::text, true);
+    perform set_config('request.jwt.claims', jsonb_build_object('sub', d, 'role', 'authenticated')::text, true);
     for i in 1..30 loop
       perform public.lab_post('架空手動D社', 2027, '本選考', '面接', '');
     end loop;

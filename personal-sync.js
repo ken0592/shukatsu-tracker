@@ -328,6 +328,34 @@
       })().finally(() => { s.flight = null; });
       return s.flight;
     }
+    // A clean journal alone cannot prove the last draft write was synced
+    // (e.g. a tab closed between writing a draft and marking it dirty).
+    async function canClear(owner, records) {
+      const s = scope;
+      const clean = () => s && s === scope && s.owner === owner && s.ready && !s.failed
+        && !s.unsaved.size && !s.conflicts.size && ![...s.meta.values()].some(meta => meta.dirty);
+      if (!clean()) return false;
+      const prefix = drafts.ownerPrefix(owner);
+      const local = new Map();
+      for (const [name, raw] of records) {
+        if (name.startsWith(s.prefix) && JSON.parse(raw)?.dirty) return false;
+        if (!name.startsWith(prefix)) continue;
+        const target = decodeURIComponent(name.slice(prefix.length));
+        if (!validTarget(target) || target === "quick" || localKey(s, target) !== name) return false;
+        const draft = draftRecord(target, JSON.parse(raw));
+        if (!draft) return false;
+        local.set(target, draft);
+      }
+      if (local.size) {
+        const rows = await db.get(s.user, [...local.keys()]);
+        for (const row of rows) {
+          if (local.has(row.item_key) && same(local.get(row.item_key), draftRecord(row.item_key, row.payload))) {
+            local.delete(row.item_key);
+          }
+        }
+      }
+      return !local.size && clean();
+    }
     function storageChanged(name) {
       const s = scope;
       if (!s || !name?.startsWith(s.prefix)) return;
@@ -343,7 +371,7 @@
       } catch { s.failed = true; notify(s, key); }
     }
     return {
-      setScope, refresh, storageChanged, status, quickChanged, usageChanged, forDraft,
+      setScope, refresh, storageChanged, status, quickChanged, usageChanged, forDraft, canClear,
       quickConflict: () => scope?.conflicts.get("quick")?.remote || null,
       resolveQuick: choice => resolve("quick", choice)
     };

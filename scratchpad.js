@@ -174,7 +174,7 @@
         event.returnValue = "";
       }
     });
-    return { setScope };
+    return { setScope, canClear: () => Boolean(current?.loaded && !current.busy && !current.dirty && !current.error) };
   }
   const api = { createStore, keyFor, mount };
   if (typeof module !== "undefined" && module.exports) module.exports = api;

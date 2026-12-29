@@ -1,0 +1,42 @@
+.lab-admin {
+  color: var(--text, #202938); background: var(--panel, #fff);
+  width: min(690px, calc(100% - 24px)); max-height: min(90dvh, 850px);
+  padding: 0; border: 1px solid var(--accent-line, #cbd5e1); border-radius: 16px;
+  overscroll-behavior: contain; box-shadow: 0 16px 60px #10182833;
+}
+.lab-admin::backdrop { background: rgb(16 24 40 / 48%); }
+.lab-admin-heading {
+  position: sticky; top: 0; z-index: 1; display: flex; align-items: center;
+  justify-content: space-between; gap: 12px; padding: 14px 20px;
+  background: var(--soft, #f1f5f9); border-bottom: 1px solid var(--line, #cbd5e1);
+}
+.lab-admin-heading h2, .lab-admin-body h3 { margin: 0; }
+.lab-admin-heading h2 { font-size: 19px; }
+.lab-admin-body, .lab-admin-members, .lab-admin-key { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
+.lab-admin-body { padding: 20px; }
+.lab-admin-body p { margin: 0; font-size: 14px; line-height: 1.55; }
+.lab-admin-message:empty { display: none; }
+.lab-admin-message[data-error="true"], .lab-admin-danger { color: var(--danger, #b42318); }
+.lab-admin-group, .lab-admin-key, .lab-admin-confirm {
+  min-width: 0; border: 1px solid var(--line, #cbd5e1); border-radius: 10px; padding: 12px;
+}
+.lab-admin-group h3, .lab-admin-key h3 { font-size: 16px; margin-bottom: 7px; }
+.lab-admin-row, .lab-admin-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.lab-admin-row { justify-content: space-between; padding: 9px 0; }
+.lab-admin-row + .lab-admin-row { border-top: 1px solid var(--line, #cbd5e1); }
+.lab-admin-row span { min-width: 0; overflow-wrap: anywhere; }
+.lab-admin-key label { display: grid; gap: 6px; font-size: 14px; }
+.lab-admin-key input { width: 100%; min-width: 0; box-sizing: border-box; font-size: 16px; }
+.lab-admin-confirm { border-color: var(--accent-line); overflow-wrap: anywhere; background: var(--soft); }
+.lab-admin .lab-admin-refresh { justify-self: end; }
+.lab-admin .lab-admin-allow { color: var(--accent-text); border-color: var(--accent-line); }
+.lab-admin .lab-admin-danger { color: var(--danger, #b42318); border-color: currentColor; }
+.lab-admin .lab-admin-heading button { border-color: var(--accent-line); }
+.lab-admin-message:not(:empty) { padding: 10px; background: var(--soft); border-radius: 8px; }
+.lab-admin-confirm button { margin: 8px 8px 0 0; }
+.lab-admin-confirm[hidden] { display: none; }
+.lab-admin button:disabled { opacity: .55; cursor: default; }
+@media (max-width: 480px) {
+  .lab-admin-heading, .lab-admin-body { padding: 12px; }
+  .lab-admin button { min-height: 40px; }
+}

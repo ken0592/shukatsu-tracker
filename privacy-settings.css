@@ -1,0 +1,25 @@
+#privacySettings {
+  width: min(500px, calc(100% - 24px));
+  max-height: 90dvh;
+  color: var(--text);
+  background: var(--panel);
+  padding: 0;
+  border: 1px solid var(--accent-line);
+  border-radius: 18px;
+  box-shadow: 0 16px 72px #10182840;
+  overscroll-behavior: contain;
+}
+#privacySettings::backdrop { background: rgb(16 24 40 / 50%); }
+#privacySettings h2 { font-size: 20px; }
+.privacy-body { padding: 0 22px 18px; }
+.privacy-body section { display: grid; gap: 10px; padding-block: 18px; }
+.privacy-body section + section { border-top: 1px solid var(--line); }
+.privacy-body h3, .privacy-body p { margin: 0; }
+.privacy-body h3, .privacy-body label { font-size: 15px; font-weight: 700; color: var(--text); }
+.privacy-body label { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.privacy-body input[type="checkbox"] { accent-color: var(--accent); width: 18px; height: 18px; margin: 0; }
+.privacy-body p { line-height: 1.65; font-size: 13px; color: var(--muted); }
+#privacyNotice { padding: 10px; border-radius: 10px; background: var(--soft); color: var(--accent-text); }
+#privacyErase, #privacyNotice[data-error="true"] { color: var(--danger, #b42318); }
+#labAdminOpen { margin-bottom: 14px; }
+#labMyPostsOpen { margin-bottom: 10px; }

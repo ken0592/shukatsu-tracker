@@ -16,6 +16,9 @@
     <link rel="stylesheet" href="./company-cards.css" />
     <link rel="stylesheet" href="./company-quick.css" />
     <link rel="stylesheet" href="./lab-room.css" />
+    <link rel="stylesheet" href="./lab-my-posts.css" />
+    <link rel="stylesheet" href="./lab-admin.css" />
+    <link rel="stylesheet" href="./privacy-settings.css" />
     <link rel="stylesheet" href="./career-ai.css" />
     <link rel="stylesheet" href="./ai-es.css" />
     <link rel="stylesheet" href="./organizer.css" />
@@ -65,7 +68,7 @@
         </button>
       </div>
       <div class="header-actions">
-        <button class="secondary-button" id="openLabRoom" type="button" aria-label="研究室の部屋" aria-haspopup="dialog" hidden><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6M10 3v6L4 19a1.4 1.4 0 0 0 1.2 2h13.6a1.4 1.4 0 0 0 1.2-2L14 9V3M7.5 14h9"/></svg>研究室</button>
+        <button class="secondary-button" id="openLabRoom" type="button" aria-label="研究室の部屋" aria-haspopup="dialog" hidden><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6M10 3v6L4 19a1.4 1.4 0 0 0 1.2 2h13.6a1.4 1.4 0 0 0 1.2-2L14 9V3M7.5 14h9"/></svg><span id="labEntranceLabel">研究室</span></button>
         <button class="secondary-button" id="openScratchpadButton" type="button" aria-controls="scratchpadPanel" aria-expanded="false" disabled><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7M17 3a2.8 2.8 0 0 1 4 4l-9 9-5 1 1-5Z"/></svg>メモ</button>
         <button class="ai-button" id="openAiImportButton" type="button"><span aria-hidden="true">✦</span> AIで整理</button>
         <button class="primary-button" id="openFormButton" type="button" aria-label="企業を追加"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg><span>企業を</span>追加</button>
@@ -79,6 +82,7 @@
               <button class="secondary-button" id="signOutButton" type="button" hidden>ログアウト</button>
             </div>
             <p id="localPanel" hidden>このブラウザに保存しています。端末を替える前にバックアップを保存してください。</p>
+            <button class="secondary-button" id="openPrivacy" type="button" aria-haspopup="dialog" aria-controls="privacySettings">プライバシー設定</button>
             <button class="secondary-button" id="exportBackupButton" type="button">バックアップ</button>
             <button class="secondary-button" id="importBackupButton" type="button">復元</button>
             <button class="secondary-button" id="resetMascotButton" type="button" hidden>マスコットを元の位置に戻す</button>
@@ -172,6 +176,27 @@
       </form>
     </dialog>
 
+    <dialog id="privacySettings" aria-labelledby="privacyTitle">
+      <header class="lab-heading">
+        <div><p class="eyebrow">このブラウザの設定</p><h2 id="privacyTitle">プライバシー設定</h2></div>
+        <button class="icon-button" type="button" id="closePrivacy" aria-label="設定を閉じる">×</button>
+      </header>
+      <div class="privacy-body">
+        <section>
+          <label for="privacyAi"><input id="privacyAi" type="checkbox" autocomplete="off" /> AIへの送信を許可する</label>
+          <p>オフにすると、文章・画像のAI整理と、企業名を使ったQwenでの再検索を停止します。この設定はログアウト後もこのブラウザの全アカウントに適用されます。</p>
+          <p>通常のアイコン検索では引き続き外部サービスに問い合わせます。クラウド同期も継続します。</p>
+        </section>
+        <section data-cloud-privacy hidden>
+          <h3>この端末のデータを消す</h3>
+          <p>ログイン中のアカウントの同期済み下書き、最近の企業、お気に入り、利用頻度、並び順などのブラウザ内のコピーを消します。クラウドや他のアカウント、端末保存モードのデータは残ります。</p>
+          <label><input type="checkbox" id="privacyEraseNote" autocomplete="off" /> 自由メモも削除する（復元不可）</label>
+          <button type="button" class="secondary-button" id="privacyErase">端末データを消してログアウト</button>
+        </section>
+        <p id="privacyNotice" role="status" hidden></p>
+      </div>
+    </dialog>
+
     <dialog id="labRoom" aria-labelledby="labTitle">
       <header class="lab-heading">
         <div>
@@ -185,13 +210,23 @@
         <button type="button" class="secondary-button" data-lab="retry" hidden>もう一度読み込む</button>
         <form class="lab-join" data-lab="join" autocomplete="off" hidden>
           <h3>先輩や仲間の選考体験を探す</h3>
-          <p>研究室で共有されたキーコードで参加できます。参加しても個人の企業一覧やESは公開されません。</p>
+          <p>キーコードを入力し、管理者が承認すると入室できます。申請すると、研究室の管理者に登録メールアドレスが表示されます。個人の企業一覧やESは自動で共有されません。</p>
           <label>研究室のキーコード
             <input type="password" data-lab="code" required maxlength="72" autocomplete="off" autocapitalize="off" spellcheck="false" />
           </label>
-          <button type="submit" class="primary-button">研究室に参加する</button>
-          <small>初回のみ入力が必要です。次回からは同じアカウントで入室できます。</small>
+          <button type="submit" class="primary-button">研究室への参加を申請</button>
+          <small>承認後は、同じアカウントで入室できます。</small>
         </form>
+        <section id="labAccessPanel" class="lab-join" hidden>
+          <p id="labAccessMessage" role="status"></p>
+          <div class="lab-actions">
+            <button type="button" class="lab-link" id="labCancelRequest" hidden>申請を取り消す</button>
+            <button type="button" class="secondary-button" id="labRefreshAccess">参加状況を確認</button>
+          </div>
+        </section>
+        <div class="lab-actions">
+          <button class="lab-link" type="button" id="labMyPostsOpen" aria-haspopup="dialog">自分の共有を管理</button>
+        </div>
         <section data-lab="inside" hidden>
           <div class="lab-bar" data-lab="bar">
             <div><h3>みんなの選考体験</h3><small data-lab="counts"></small></div>
@@ -263,6 +298,7 @@
             </div>
           </section>
           <div data-lab="browse">
+            <button class="secondary-button small-button" type="button" id="labAdminOpen" aria-haspopup="dialog" hidden>メンバー・キーコード管理</button>
             <div class="lab-switch" role="group" aria-label="体験の探し方">
               <button type="button" data-lab="companies" aria-pressed="true">企業から探す</button>
               <button type="button" data-lab="seniors" aria-pressed="false">先輩から探す</button>
@@ -667,7 +703,8 @@
         <label>
           企業名
           <input id="companyNameInput" name="companyName" aria-label="企業名" required placeholder="例: 株式会社サンプル" />
-          <span class="field-hint">ログイン中にアイコンが見つからない場合、企業名だけをCloudflareに送り、Qwenで自動再検索します。提案が返るとAI利用枠を1回使います。</span>
+          <span class="field-hint" id="iconAiHint">ログイン中にアイコンが見つからない場合、企業名だけをCloudflareに送り、Qwenで自動再検索します。提案が返るとAI利用枠を1回使います。</span>
+          <span class="field-hint" id="iconAiOff" hidden>プライバシー設定でQwenの自動再検索を停止しています。</span>
         </label>
 
         <div class="field-grid">
@@ -1018,6 +1055,7 @@
     </div>
 
     <script src="./quotes.js"></script>
+    <script src="./privacy-ai.js"></script>
     <script src="./ai.js"></script>
     <script src="./career-ai.js"></script>
     <script src="./ai-image.js"></script>
@@ -1041,7 +1079,10 @@
     <script src="./lab-room-model.js"></script>
     <script src="./lab-bulk-model.js"></script>
     <script src="./lab-bulk.js"></script>
+    <script src="./lab-my-posts.js"></script>
+    <script src="./lab-admin.js"></script>
     <script src="./lab-room.js"></script>
+    <script src="./privacy-settings.js"></script>
     <script src="./app.js"></script>
     <script type="module" src="./mascot-motion.js"></script>
   </body>

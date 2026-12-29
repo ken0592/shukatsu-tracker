@@ -5,6 +5,7 @@ declare
   a uuid := gen_random_uuid();
   b uuid := gen_random_uuid();
   c uuid := gen_random_uuid();
+  admin_id uuid := gen_random_uuid();
   code text := gen_random_uuid()::text;
   post_id uuid;
   own_id uuid;
@@ -17,7 +18,7 @@ declare
 begin
   -- 例外を利用したサブトランザクションで、SQL Editor が自動コミットしても残さない。
   begin
-    foreach tbl in array array['settings', 'members', 'posts', 'attempts'] loop
+    foreach tbl in array array['settings', 'members', 'posts', 'attempts', 'join_requests'] loop
       if not (select relrowsecurity from pg_class where oid = ('lab_private.' || tbl)::regclass) then
         raise exception 'RLS missing on %', tbl;
       end if;
@@ -32,6 +33,8 @@ begin
        set code_hash = extensions.crypt(code, extensions.gen_salt('bf', 6))
      where singleton = true;
     if not found then raise exception 'Missing lab settings row'; end if;
+    -- 外部ユーザーを作らず、遅延外部キーを使う架空の管理者を作ります。
+    insert into lab_private.members(user_id, is_admin) values (admin_id, true);
 
     perform set_config('request.jwt.claim.sub', a::text, true);
     perform set_config('request.jwt.claims', jsonb_build_object('sub', a, 'role', 'authenticated')::text, true);
@@ -43,7 +46,23 @@ begin
     exception when insufficient_privilege then rejected := true;
     end;
     if not rejected then raise exception 'Nonmember can post'; end if;
-    if public.lab_join(code) is distinct from 'joined' then raise exception 'Valid join failed'; end if;
+    if public.lab_join(code) is distinct from 'pending' then raise exception 'Valid request failed'; end if;
+    if public.lab_access() is distinct from 'pending' or public.lab_room()->>'member' is distinct from 'false' then
+      raise exception 'Pending user can enter';
+    end if;
+    rejected := false;
+    begin
+      perform public.lab_admin_decide(a, 'approve');
+    exception when insufficient_privilege then rejected := true;
+    end;
+    if not rejected then raise exception 'Nonadmin can approve'; end if;
+    perform set_config('request.jwt.claim.sub', admin_id::text, true);
+    perform set_config('request.jwt.claims', jsonb_build_object('sub', admin_id, 'role', 'authenticated')::text, true);
+    if public.lab_admin_decide(a, 'approve') is distinct from true then raise exception 'Approval failed'; end if;
+    if public.lab_leave() is distinct from false then raise exception 'Admin can leave'; end if;
+    perform set_config('request.jwt.claim.sub', a::text, true);
+    perform set_config('request.jwt.claims', jsonb_build_object('sub', a, 'role', 'authenticated')::text, true);
+    if public.lab_access() is distinct from 'member' then raise exception 'Approval did not grant access'; end if;
     post_id := public.lab_post('架空テスト企業', 2027, '本選考', '面接', '架空の共有メモ');
     if post_id is null then raise exception 'Post failed'; end if;
     room := public.lab_room();
@@ -68,7 +87,12 @@ begin
 
     perform set_config('request.jwt.claim.sub', b::text, true);
     perform set_config('request.jwt.claims', jsonb_build_object('sub', b, 'role', 'authenticated')::text, true);
-    if public.lab_join(code) is distinct from 'joined' then raise exception 'Second join failed'; end if;
+    if public.lab_join(code) is distinct from 'pending' then raise exception 'Second request failed'; end if;
+    perform set_config('request.jwt.claim.sub', admin_id::text, true);
+    perform set_config('request.jwt.claims', jsonb_build_object('sub', admin_id, 'role', 'authenticated')::text, true);
+    if public.lab_admin_decide(b, 'approve') is distinct from true then raise exception 'Second approval failed'; end if;
+    perform set_config('request.jwt.claim.sub', b::text, true);
+    perform set_config('request.jwt.claims', jsonb_build_object('sub', b, 'role', 'authenticated')::text, true);
     room := public.lab_room();
     select value into item from jsonb_array_elements(room->'posts') where value->>'id' = post_id::text;
     if item is null or item->>'mine' is distinct from 'false' then raise exception 'Anonymous post visibility failed'; end if;

@@ -16,6 +16,7 @@ function harness() {
   els.bulkIconAi.checked = true;
   const calls = [], jobs = [];
   const window = {
+    SHUKATSU_AI_PRIVACY: { enabled: () => true },
     CareerAI: { send: async (body, options) => { calls.push({ body, options }); return { suggestions: [] }; } },
     SHUKATSU_ICONS: {
       needsIcon: (entry) => !entry.logoUrl,
@@ -44,6 +45,15 @@ test("ログイン中は自動再検索が初期状態で有効で、利用枠�
   assert.equal(h.els.bulkIconAiOption.hidden, false);
   assert.equal(h.els.bulkIconAi.checked, true);
   assert.equal(h.context.iconAliasSearch(), h.context.iconAliasSearch());
+});
+
+test("ブラウザでAI送信が禁止されていれば一括検索にもQwenを渡さない", async () => {
+  const h = harness();
+  h.window.SHUKATSU_AI_PRIVACY.enabled = () => false;
+  h.context.renderBulkIcons();
+  assert.equal(h.els.bulkIconAiOption.hidden, true);
+  await h.context.handleBulkIcons();
+  assert.equal(h.jobs[0].suggestAliases, null);
 });
 
 test("一括設定はQwenを利用し、停止を選んだ場合は次回に既定へ戻す", async () => {

@@ -1025,18 +1025,24 @@
   }
 
   async function fetchWithTimeout(url, init, timeoutMs) {
+    const allowed = () => global.SHUKATSU_AI_PRIVACY ? global.SHUKATSU_AI_PRIVACY.enabled() : typeof window === "undefined";
+    if (!allowed()) throw new Error("AIへの送信は設定で無効になっています。");
     const controller = new AbortController();
     const cancel = () => controller.abort();
+    const privacyChanged = () => { if (!allowed()) cancel(); };
+    global.addEventListener?.("shukatsu-ai-privacy", privacyChanged);
     init.signal?.addEventListener("abort", cancel, { once: true });
     if (init.signal?.aborted) controller.abort();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
       return await fetch(url, { ...init, signal: controller.signal });
     } catch (error) {
+      if (!allowed()) throw new Error("AIへの送信は設定で無効になっています。");
       if (error?.name === "AbortError") throw new Error("AIの応答に時間がかかりすぎました。内容を短くしてもう一度お試しください。");
       throw new Error("公開AIに接続できません。通信状態を確認して、もう一度お試しください。");
     } finally {
       clearTimeout(timer);
+      global.removeEventListener?.("shukatsu-ai-privacy", privacyChanged);
       init.signal?.removeEventListener("abort", cancel);
     }
   }

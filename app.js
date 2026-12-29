@@ -448,6 +448,22 @@ const companyPins = window.SHUKATSU_PINS.createStore({
 });
 
 window.CareerAI?.configure(() => state.session);
+const privacySettings = window.SHUKATSU_PRIVACY?.mount({
+  client: supabaseClient, personal: state.personalSync, notify: showToast,
+  async syncForLogout() {
+    window.SHUKATSU_ES_DRAFTS?.entry.flush();
+    window.SHUKATSU_ES_DRAFTS?.detail.flush();
+    await Promise.all([state.personalSync?.refresh(), companyArchive.refresh(), refreshCompanyLayout(), refreshCompanyPins()]);
+  },
+  canClear(owner) {
+    return owner === companyOrderOwner() && !state.loading && !state.cloudLoadError
+      && !state.entrySavePending && !state.detailSavePending && !state.pendingEntryConflict
+      && !state.pendingStatusChanges.size && !state.pendingSelectionChanges.size && !state.archiveSaving
+      && !state.bulkIcons?.running && !arrangeCompanies.busy && companyLayoutSync.canClear(owner)
+      && layoutNotice.hidden && companyArchive.mode === "cloud" && !companyArchive.busy && scratchpad?.canClear();
+  }
+});
+window.addEventListener("shukatsu-ai-privacy", renderBulkIcons);
 window.receiveImageCards = cards => {
   if (state.aiGeneratePending || state.aiFileReadPending) throw Error("ほかの読み込みが終わるまでお待ちください。");
   const incoming = localAi.sanitizeCards(cards);
@@ -4998,6 +5014,7 @@ function renderDailyQuote() {
 }
 
 function renderMode() {
+  privacySettings?.setScope(state.mode === "cloud" ? state.session?.user?.id : null);
   labRoom?.setScope(state.mode === "cloud" ? state.session?.user?.id : null);
   scratchpad?.setScope(state.mode === "local" ? "local" : state.session?.user?.id ? `user:${state.session.user.id}` : null);
   const waitingForLogin = state.mode === "cloud" && !state.session;
@@ -5032,6 +5049,7 @@ function renderMode() {
   } else {
     els.syncStatus.textContent = "ログイン待ち";
     els.syncStatus.className = "sync-pill";
+    els.userEmailLabel.textContent = "";
   }
 }
 
@@ -5403,7 +5421,8 @@ function sendIconAliases(names, signal) {
 }
 
 function iconAliasSearch() {
-  if (state.mode !== "cloud" || !state.session?.access_token || !window.CareerAI?.send) return null;
+  if (state.mode !== "cloud" || !state.session?.access_token || !window.CareerAI?.send
+    || !window.SHUKATSU_AI_PRIVACY?.enabled()) return null;
   return sendIconAliases;
 }
 

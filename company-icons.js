@@ -333,8 +333,11 @@
   // reuse a choice of company or image, since the site's hints can change.
   let suggestionCaches = new WeakMap();
   function resetAiCache() { suggestionCaches = new WeakMap(); }
+  const aiAllowed = () => global.SHUKATSU_AI_PRIVACY?.enabled() !== false;
+  global.addEventListener?.("shukatsu-ai-privacy", resetAiCache);
 
   async function requestAliases(suggest, names, signal) {
+    if (!aiAllowed()) throw Error("AIへの送信は設定で無効になっています。");
     signal.throwIfAborted();
     if (!suggestionCaches.has(suggest)) suggestionCaches.set(suggest, new Map());
     const cache = suggestionCaches.get(suggest);
@@ -571,7 +574,7 @@
         onProgress({ ...progress });
       }
     }
-    if (retry.length && !progress.stopped && !signal.aborted) {
+    if (retry.length && !progress.stopped && !signal.aborted && aiAllowed()) {
       // Run the ordinary pass first. Only unresolved, still-current company names
       // leave the device for AI, once per name even across multiple tracks.
       const groups = new Map();
@@ -695,6 +698,10 @@
       const note = document.createElement("p");
       note.className = "field-hint";
       aiPanel.append(note);
+      if (!aiAllowed()) {
+        note.textContent = "AIへの送信は設定で無効になっています。";
+        return;
+      }
       if (!getSuggestAliases?.()) {
         note.textContent = "公開版にログインすると、Qwenで別名を調べて再検索できます。";
         return;

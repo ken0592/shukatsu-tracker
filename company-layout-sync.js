@@ -147,7 +147,8 @@
       status(current.pending ? "saving" : "idle");
     }
 
-    return { setScope, refresh, change, choose, storageChanged };
+    const canClear = owner => active?.owner === owner && !active.local.pending && !active.conflict && !active.writing;
+    return { setScope, refresh, change, choose, storageChanged, canClear };
   }
 
   const api = { createStore };

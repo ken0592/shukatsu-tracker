@@ -18,51 +18,60 @@
   }
 
   // The calendar only reveals a button. Supabase checks access on every room request.
-  function createEntrance(client, header, calendar, share) {
+  function createEntrance(client, header, calendar, share, onChange = () => {}) {
     let owner = null;
-    let member = false;
+    let access = null;
     let selectedDay = "";
     let revealed = false;
     let version = 0;
     let checkedAt = 0;
 
+    const member = () => access === "member" || access === "admin";
+    const visible = () => member() || access === "pending";
     function draw() {
-      header.hidden = !owner || !(member || revealed);
-      calendar.hidden = !owner || member || !revealed;
-      if (share) share.hidden = !owner || !member;
+      header.hidden = !owner || !visible();
+      calendar.hidden = !owner || !access || visible() || !revealed;
+      if (share) share.hidden = !owner || !member();
+      const label = access === "pending" ? "研究室・承認待ち" : "研究室";
+      header.setAttribute?.("aria-label", label);
+      header.title = label;
+      const labelNode = global.document?.getElementById("labEntranceLabel");
+      if (labelNode) labelNode.textContent = label;
     }
     function setDay(day) {
       if (day === selectedDay) return;
       selectedDay = day;
-      revealed = Boolean(owner && !member && day === "2003-01-10");
+      revealed = Boolean(owner && !visible() && day === "2003-01-10");
       draw();
     }
-    function setMember(value, hide = false) {
+    function setAccess(value, hide = false) {
       version++;
-      member = value;
+      const previous = access;
+      access = ["admin", "member", "pending", "blocked", "none"].includes(value) ? value : null;
       checkedAt = Date.now();
-      if (value || hide) revealed = false;
+      if (visible() || hide) revealed = false;
       draw();
+      if (previous !== access) onChange(access, previous);
     }
     async function refresh(force = false) {
       if (!owner || (!force && Date.now() - checkedAt < 15000)) return;
       const current = ++version;
       checkedAt = Date.now();
       try {
-        const { data, error } = await client.rpc("lab_is_member");
-        if (current === version && !error && typeof data === "boolean") setMember(data);
+        const { data, error } = await client.rpc("lab_access");
+        if (current === version) setAccess(error ? null : data, Boolean(error));
       } catch {
-        // A temporary network failure must not affect personal data or grant membership.
+        if (current === version) setAccess(null, true);
       }
     }
     function setScope(userId) {
       if (owner === userId) return;
       owner = userId;
       selectedDay = "";
-      setMember(false, true);
-      return refresh(true);
+      setAccess(null, true);
+      if (owner) return refresh(true);
     }
-    return { setDay, setMember, setScope, refresh };
+    return { setDay, setAccess, setScope, refresh, getAccess: () => access };
   }
 
   function mount({ client, entries, simpleStatus, shareSource, finishSelection }) {
@@ -72,11 +81,48 @@
     if (!dialog || !open || !calendar || !client || !model) return null;
     const share = document.getElementById("shareSelectedCompanies");
     if (!share || !global.SHUKATSU_LAB_BULK || !global.SHUKATSU_LAB_BULK_MODEL) return null;
-    const entrance = createEntrance(client, open, calendar, share);
-    global.addEventListener("online", () => entrance.refresh(true));
-    document.addEventListener("visibilitychange", () => {
-      if (!document.hidden && !dialog.open) entrance.refresh();
+    const byId = id => document.getElementById(id);
+    const adminOpen = byId("labAdminOpen"), myPostsOpen = byId("labMyPostsOpen");
+    const accessPanel = byId("labAccessPanel"), accessMessage = byId("labAccessMessage");
+    const cancelRequest = byId("labCancelRequest"), refreshAccess = byId("labRefreshAccess");
+    const isMember = access => access === "member" || access === "admin";
+    const entrance = createEntrance(client, open, calendar, share, (access, previous) => {
+      admin?.setScope(access === "admin" ? scope : null);
+      if (adminOpen && access !== "admin") adminOpen.hidden = true;
+      if (adminOpen && access === "admin" && dialog.open && !ui.browse.hidden) adminOpen.hidden = false;
+      if (isMember(previous) && !isMember(access)) {
+        generation++;
+        clearRoom();
+        setBusy(false);
+        if (dialog.open) {
+          if (access === "pending" || access === "blocked") showAccess(access);
+          else if (access === "none") view("join");
+          else view("retry");
+          notice("研究室の参加状態を確認できなくなりました。部屋の内容を消去しました。", true);
+        }
+      } else if (previous === "pending" && isMember(access) && dialog.open && !busy) {
+        void run();
+      } else if ((previous === "pending" || previous === "blocked") && dialog.open && !busy) {
+        clearRoom();
+        if (access === "pending" || access === "blocked") showAccess(access);
+        else if (access === "none") view("join");
+        else view("retry");
+      }
     });
+    const admin = global.SHUKATSU_LAB_ADMIN?.mount({ client });
+    const myPosts = global.SHUKATSU_LAB_POSTS?.mount({ client, onChange: () => {
+      if (dialog.open && isMember(entrance.getAccess()) && !busy) return refreshRoomData();
+    } });
+    adminOpen?.addEventListener("click", () => admin?.open());
+    myPostsOpen?.addEventListener("click", () => myPosts?.open());
+    global.addEventListener("online", () => entrance.refresh(true));
+    global.addEventListener("focus", () => entrance.refresh());
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden) entrance.refresh();
+    });
+    global.setInterval(() => {
+      if (!document.hidden && (dialog.open || entrance.getAccess() === "pending")) entrance.refresh();
+    }, 45000);
 
     const ui = Object.fromEntries([...dialog.querySelectorAll("[data-lab]")].map(el => [el.dataset.lab, el]));
     const names = dialog.querySelector("datalist");
@@ -132,6 +178,10 @@
 
     function view(mode) {
       ui.join.hidden = mode !== "join";
+      if (accessPanel) accessPanel.hidden = mode !== "access";
+      if (myPostsOpen) myPostsOpen.hidden = !scope;
+      if (adminOpen) adminOpen.hidden = entrance.getAccess() !== "admin" || mode !== "browse";
+      ui.leave.hidden = entrance.getAccess() === "admin";
       ui.retry.hidden = mode !== "retry";
       ui.inside.hidden = !["browse", "post", "preview", "bulk"].includes(mode);
       ui.browse.hidden = ui.compose.hidden = ui.reload.hidden = ui.bulk.hidden = mode !== "browse";
@@ -143,6 +193,14 @@
         ? "本人が掲載を選んだ体験だけを匿名名でまとめています。企業名で探すと、その先輩が受けた他の企業も読めます。"
         : privacy;
       dialog.scrollTop = 0;
+    }
+
+    function showAccess(access) {
+      view("access");
+      if (accessMessage) accessMessage.textContent = access === "pending"
+        ? "参加申請は管理者の承認待ちです。承認後に研究室の部屋を利用できます。"
+        : "このアカウントの研究室への参加は停止されています。管理者に確認してください。";
+      if (cancelRequest) cancelRequest.hidden = access !== "pending";
     }
 
     function clearDraft() {
@@ -197,6 +255,9 @@
       if (scope === userId) return;
       scope = userId;
       entrance.setScope(userId);
+      admin?.setScope(null);
+      myPosts?.setScope(userId || null);
+      if (myPostsOpen) myPostsOpen.hidden = !userId;
       if (dialog.open) dialog.close();
       reset();
     }
@@ -308,19 +369,40 @@
 
     function showRoom(data, newPostId) {
       if (data?.member === false) {
-        entrance.setMember(false);
+        if (!["none", "pending", "blocked"].includes(data.access)) throw new Error();
+        entrance.setAccess(data.access, true);
         clearRoom();
-        view("join");
-        ui.code.focus();
+        if (data.access === "pending" || data.access === "blocked") showAccess(data.access);
+        else { view("join"); ui.code.focus(); }
         return;
       }
       if (!data?.member || !Array.isArray(data.posts)) throw new Error();
-      entrance.setMember(true);
+      entrance.setAccess(data.admin ? "admin" : "member");
       posts = data.posts;
       ui.counts.textContent = "参加者 " + data.member_count + "人 · 投稿 " + posts.length + "件";
       options(ui.year, [...new Set(posts.map(post => post.year).filter(Boolean))].sort((a, b) => b - a), "全ての年度", "年度");
       view("browse");
       renderList(newPostId);
+    }
+
+    // A change in the owner's posts can update the room without interrupting a draft.
+    async function refreshRoomData() {
+      const token = generation;
+      try {
+        const { data, error } = await client.rpc("lab_room");
+        if (token !== generation || !dialog.open || busy) return;
+        if (error || !data?.member || !Array.isArray(data.posts)) {
+          entrance.setAccess(data?.access || null, true);
+          return;
+        }
+        entrance.setAccess(data.admin ? "admin" : "member");
+        posts = data.posts;
+        ui.counts.textContent = "参加者 " + data.member_count + "人 · 投稿 " + posts.length + "件";
+        options(ui.year, [...new Set(posts.map(post => post.year).filter(Boolean))].sort((a, b) => b - a), "全ての年度", "年度");
+        if (!ui.browse.hidden) renderList();
+      } catch {
+        if (token === generation && dialog.open) entrance.setAccess(null, true);
+      }
     }
 
     // Closing or switching accounts invalidates every outstanding response, including chained reads.
@@ -343,7 +425,7 @@
           }
           if (error) throw error;
           if (action === "lab_join") {
-            if (data !== "joined") {
+            if (data !== "pending" && data !== "joined") {
               const reasons = {
                 invalid: "キーコードが違います。研究室で共有されたコードを確認してください。",
                 limited: "入力回数の上限に達しました。10分ほど待ってから再度お試しください。",
@@ -353,13 +435,13 @@
               ui.code.focus();
               return;
             }
-            entrance.setMember(true);
-            success = "研究室に参加しました。次回からは画面上部の「研究室」から入れます。";
+            success = data === "pending" ? "参加申請を送りました。管理者の承認をお待ちください。" : "研究室に参加しました。";
           } else if (action === "lab_leave") {
-            entrance.setMember(false, true);
+            if (data !== true) throw new Error();
+            entrance.setAccess("none", true);
             clearRoom();
             view("join");
-            notice("研究室を退出しました。個人の就活管理は引き続き使えます。");
+            notice("退出または申請取消を完了しました。個人の就活管理は引き続き使えます。");
             return;
           } else if (action === "lab_post" || action === "lab_post_listed") {
             if (!data) throw new Error();
@@ -395,7 +477,7 @@
         if (action === "lab_room" && fromSelection && data.member) startBulk(true);
       } catch (error) {
         if (!active()) return;
-        if (error?.code === "42501") entrance.setMember(false, true);
+        if (error?.code === "42501") entrance.setAccess(null, true);
         if (reading || error?.code === "42501" || error?.message === "lab_share_conflict") {
           clearRoom();
           view("retry");
@@ -437,6 +519,10 @@
     dialog.addEventListener("cancel", event => { if (!mayClose()) event.preventDefault(); });
     dialog.addEventListener("close", () => { if (!dialog.open) reset(); });
     for (const button of [ui.retry, ui.reload]) button.addEventListener("click", () => run());
+    refreshAccess?.addEventListener("click", () => run());
+    cancelRequest?.addEventListener("click", () => {
+      if (entrance.getAccess() === "pending" && global.confirm("参加申請を取り消しますか？")) run("lab_leave");
+    });
     ui.join.addEventListener("submit", event => {
       event.preventDefault();
       const code = ui.code.value.trim();
@@ -491,7 +577,8 @@
     ui.query.addEventListener("input", () => renderList());
     for (const input of [ui.mine, ui.year, ui.track, ui.stage]) input.addEventListener("change", () => renderList());
     ui.leave.addEventListener("click", () => {
-      if (global.confirm("研究室を退出しますか？ 再参加にはキーコードが必要です。\n投稿は残ります。消したい投稿は退出前に削除してください。")) run("lab_leave");
+      if (entrance.getAccess() !== "member") return;
+      if (global.confirm("研究室を退出しますか？ 再参加にはキーコードと承認が必要です。\n投稿は残ります。退出後もカレンダーの入口から自分の共有を管理できます。")) run("lab_leave");
     });
     return { setScope, setDay: entrance.setDay };
   }
