@@ -57,13 +57,15 @@
     return result.size <= 8 ? { recent, favorites: [...result.values()] } : null;
   }
 
-  function createStore({ storage, db, quick, drafts, onQuick = () => {} }) {
+  function createStore({ storage, db, quick, drafts, usage, onQuick = () => {}, onUsage = () => {} }) {
     let scope = null;
+    const supported = key => key === "usage" ? Boolean(usage) : validTarget(key);
     function localKey(s, key) {
       return key === "quick" ? quick.storageKey(s.owner) : drafts.keyFor(s.owner, key);
     }
     function read(s, key) {
       if (key === "quick") return quick.read(storage(), s.owner);
+      if (key === "usage") return usage.snapshot(storage(), s.owner);
       return draftRecord(key, JSON.parse(storage().getItem(localKey(s, key)) || "null"));
     }
     function replace(s, key, value) {
@@ -72,13 +74,15 @@
       } else if (value === null) storage().removeItem(localKey(s, key));
       else storage().setItem(localKey(s, key), JSON.stringify(value));
     }
-    function notify(s, key) {
+    function notify(s, key, received = false) {
       if (s !== scope) return;
       if (key === "quick") onQuick();
+      else if (key === "usage") onUsage(received);
       else for (const listener of s.listeners.get(key) || []) listener();
     }
     function notifyAll(s) {
       notify(s, "quick");
+      if (usage) notify(s, "usage");
       for (const key of s.listeners.keys()) notify(s, key);
     }
     // Only versions and pending edits to the small quick panel are journaled.
@@ -110,7 +114,7 @@
           const name = cache.key(index);
           if (name?.startsWith(s.prefix)) {
             const key = name.slice(s.prefix.length);
-            if (!validTarget(key)) continue;
+            if (!supported(key)) continue;
             let meta;
             try { meta = JSON.parse(cache.getItem(name)); } catch { continue; }
             if (Number.isSafeInteger(meta?.version) && meta.version >= 0) s.meta.set(key, meta);
@@ -158,6 +162,9 @@
       if (after.favorites.length < before.favorites.length) meta.favoritesPruned = true;
       changed(s, "quick", meta);
     }
+    function usageChanged() {
+      if (scope && usage) changed(scope, "usage", metadata(scope, "usage"));
+    }
     function forDraft() {
       const s = scope;
       if (!s) return null;
@@ -191,6 +198,12 @@
       const { item_key: key, payload, version } = row;
       const old = metadata(s, key);
       if (version <= old.version || s.conflicts.get(key)?.version === version) return;
+      if (key === "usage") {
+        const dirty = usage.receive(storage(), s.owner, payload, old.dirty);
+        mark(s, key, { version, dirty });
+        notify(s, key, true);
+        return;
+      }
       const remote = key === "quick" ? quick.normalize(payload) : draftRecord(key, payload);
       const local = read(s, key);
       const extra = flags(key, old, payload);
@@ -231,12 +244,12 @@
     async function pull(s) {
       const rows = await db.list(s.user);
       if (s !== scope) return;
-      const changed = rows.filter(({ item_key: key, version }) => validTarget(key)
+      const changed = rows.filter(({ item_key: key, version }) => supported(key)
         && version > metadata(s, key).version && version !== s.conflicts.get(key)?.version);
       if (!changed.length) return;
       const values = await db.get(s.user, changed.map(row => row.item_key));
       if (s !== scope) return;
-      for (const row of values) if (validTarget(row.item_key)) accept(s, row);
+      for (const row of values) if (supported(row.item_key)) accept(s, row);
     }
     async function push(s, key) {
       for (let attempt = 0; attempt < 3; attempt++) {
@@ -273,6 +286,11 @@
     async function run(s, download) {
       const notifyReady = !s.ready || s.failed;
       try {
+        // Existing browser-only scores are a first contribution for this
+        // account. Never migrate a device-only profile into a signed-in one.
+        if (!s.ready && usage && !s.meta.has("usage") && storage().getItem(usage.storageKey(s.owner))) {
+          mark(s, "usage", { version: 0, dirty: true });
+        }
         for (const key of [...s.unsaved]) mark(s, key, metadata(s, key));
         if (download || !s.ready || s.failed) await pull(s);
         if (s !== scope) return;
@@ -314,18 +332,18 @@
       const s = scope;
       if (!s || !name?.startsWith(s.prefix)) return;
       const key = name.slice(s.prefix.length);
-      if (!validTarget(key)) return;
+      if (!supported(key)) return;
       try {
         const meta = JSON.parse(storage().getItem(name));
         if (!Number.isSafeInteger(meta?.version)) return;
         s.meta.set(key, meta);
         s.conflicts.delete(key);
-        notify(s, key);
+        notify(s, key, true);
         if (meta.dirty) queue(s);
       } catch { s.failed = true; notify(s, key); }
     }
     return {
-      setScope, refresh, storageChanged, status, quickChanged, forDraft,
+      setScope, refresh, storageChanged, status, quickChanged, usageChanged, forDraft,
       quickConflict: () => scope?.conflicts.get("quick")?.remote || null,
       resolveQuick: choice => resolve("quick", choice)
     };

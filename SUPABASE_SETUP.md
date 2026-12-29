@@ -19,7 +19,7 @@ SupabaseのSQL Editorで `supabase-schema.sql` の中身を実行します。
 
 すでに `entries` があるプロジェクトで予定の開始時刻と複数日程だけを追加する場合は、[supabase-schedule.sql](supabase-schedule.sql) を実行します。既存の予定日はそのまま残ります。
 
-既存のプロジェクトで「最近触った企業」「お気に入り条件」「ES・メモの下書き」の同期を追加するには、[supabase-personal-sync.sql](supabase-personal-sync.sql) を実行してください。最新版の `supabase-schema.sql` にも含まれています。本人だけが読み書きできる `personal_sync` テーブルで、履歴・条件と選考ごとの下書きを別々に管理します。破棄された下書きは本文を空にして版番号を残し、他の端末が古い下書きを自動的に戻すのを防ぎます。
+既存のプロジェクトで「最近触った企業」「お気に入り条件」「ES・メモの下書き」「よく使う企業の学習」の同期を追加するには、[supabase-personal-sync.sql](supabase-personal-sync.sql) を実行してください。最新版の `supabase-schema.sql` にも含まれています。既存の `personal_sync` にも利用頻度を保存できるよう、キーの制約に `usage` を追加します。本人だけが読み書きできるこのテーブルで、履歴・条件、選考ごとの下書き、利用頻度を別々に管理します。破棄された下書きは本文を空にして版番号を残し、他の端末が古い下書きを自動的に戻すのを防ぎます。
 
 アーカイブを端末間で同期する場合は、続けて [supabase-company-archive.sql](supabase-company-archive.sql) を実行します。すでに `entries` があるプロジェクトでは、アーカイブの追加用SQLだけを実行できます。選考ごとの保管状態を、本人だけが読み書きできる `company_archives` に保存します。
 

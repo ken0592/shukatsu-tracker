@@ -2,13 +2,18 @@ begin;
 -- 個人の履歴・絞り込み条件・ESの下書き。削除も版番号を残して同期する。
 create table if not exists public.personal_sync (
   user_id uuid not null references auth.users(id) on delete cascade,
-  item_key text not null check (
-    item_key = 'quick' or item_key ~ '^(entry|detail):[a-zA-Z0-9_-]{1,120}$'
-  ),
+  item_key text not null,
   version integer not null default 1 check (version > 0),
   payload jsonb check (payload is null or jsonb_typeof(payload) = 'object'),
   primary key (user_id, item_key)
 );
+
+-- 履歴・下書きと同じ本人専用テーブルに、利用頻度の集計も保存できるようにする。
+alter table public.personal_sync
+  drop constraint if exists personal_sync_item_key_check,
+  add constraint personal_sync_item_key_check check (
+    item_key in ('quick', 'usage') or item_key ~ '^(entry|detail):[a-zA-Z0-9_-]{1,120}$'
+  );
 
 alter table public.personal_sync enable row level security;
 revoke all on table public.personal_sync from public, anon, authenticated;

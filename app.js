@@ -394,6 +394,16 @@ state.personalSync = window.SHUKATSU_PERSONAL_SYNC?.createStore({
   db: supabaseClient && window.SHUKATSU_PERSONAL_DB?.create(supabaseClient),
   quick: window.SHUKATSU_QUICK,
   drafts: window.SHUKATSU_ES_DRAFTS,
+  usage: window.SHUKATSU_USAGE,
+  onUsage(received) {
+    if (els.moreActions.open) updateCompanyUsageControls();
+    if (!received || state.loading || state.companyOrderOwner !== companyOrderOwner()) return;
+    companyQuick?.sync();
+    if (state.companyUsageScores) {
+      state.companyUsagePending = true;
+      if (!state.archiveSelection && !els.companyList.matches(":hover")) refreshUsageOrder();
+    }
+  },
   onQuick: () => companyQuick?.refresh()
 });
 const companyArchive = window.SHUKATSU_ARCHIVE.createStore({
@@ -3624,6 +3634,7 @@ function recordCompanyUsage(id, kind) {
   if (!owner || owner !== state.companyOrderOwner || !state.entries.some(entry => entry.id === id && !isTrashed(entry))) return;
   recordCompanyQuick(id);
   if (!window.SHUKATSU_USAGE.record(localStorage, owner, id, kind)) return;
+  state.personalSync?.usageChanged();
   // Keep the next shortcut under the pointer while the user copies an ID and opens the link.
   if (state.companyViewSort === "frequent" || state.companyViewSort === "smart") state.companyUsagePending = true;
 }
@@ -3671,6 +3682,12 @@ function updateCompanyUsageControls() {
   const owner = companyOrderOwner();
   document.querySelector("#companyUsageControls").hidden = !owner;
   document.querySelector("#companyUsageEnabled").checked = window.SHUKATSU_USAGE.enabled(localStorage, owner);
+  const syncState = state.personalSync?.status("usage");
+  document.querySelector("#companyUsageSync").textContent = ({
+    pending: "利用頻度を同期中です。",
+    offline: "この端末に保存しました。接続後に同期を再試行します。",
+    synced: "利用頻度と学習設定は同じアカウントの端末間で同期されます。"
+  })[syncState] || "利用頻度はこのブラウザーだけに保存されます。";
 }
 
 function bindCompanyUsageControls() {
@@ -3684,14 +3701,17 @@ function bindCompanyUsageControls() {
       updateCompanyUsageControls();
       return showToast("学習の設定を保存できませんでした。");
     }
+    state.personalSync?.usageChanged();
     companyQuick?.refresh();
     if (state.companyUsageScores) renderCompanyList();
     showToast(enabled ? "よく使う企業の学習を再開しました。" : "学習と並び順への反映を停止しました。");
   });
   document.querySelector("#resetCompanyUsage").addEventListener("click", () => {
     const owner = companyOrderOwner();
-    if (!owner || !window.confirm("このブラウザーで学習した利用頻度を消しますか？ 企業情報や手動の配置は変わりません。")) return;
+    const target = owner.startsWith("cloud:") ? "同じアカウントの全端末" : "このブラウザー";
+    if (!owner || !window.confirm(target + "で学習した利用頻度を消しますか？ 企業情報や手動の配置は変わりません。")) return;
     if (!usage.reset(localStorage, owner)) return showToast("利用頻度を消去できませんでした。");
+    state.personalSync?.usageChanged();
     if (state.companyUsageScores) renderCompanyList();
     showToast("利用頻度をリセットしました。");
   });
