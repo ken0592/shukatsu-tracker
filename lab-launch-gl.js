@@ -4,6 +4,12 @@ const vertex = `#version 300 es
 precision highp float;
 layout(location=0) in vec3 position;
 layout(location=1) in uint paint;
+#ifdef MACHINE
+layout(location=2) in uint joint;
+layout(location=3) in vec3 normal;
+uniform mat4 transforms[JOINTS];
+uniform vec3 paper;
+#endif
 uniform vec4 orbit;    // heading cos/sin, pitch sin/cos
 uniform vec4 viewport; // world-to-clip scale and origin
 uniform float lift, shade, light, pixelsPerUnit, inkStrength;
@@ -14,9 +20,13 @@ out vec2 address;
 flat out float ink;
 void main() {
   bool rocket = light == 0. && gl_VertexID >= vehicle;
-  float y = position.y + (rocket ? lift : 0.);
-  float d = dot(position.xz,orbit.yx);
-  vec2 xy = vec2(dot(position.xz,vec2(orbit.x,-orbit.y)), orbit.w*y-orbit.z*d);
+  vec3 p = position;
+#ifdef MACHINE
+  p = (transforms[joint]*vec4(position,1.)).xyz;
+#endif
+  float y = p.y + (rocket ? lift : 0.);
+  float d = dot(p.xz,orbit.yx);
+  vec2 xy = vec2(dot(p.xz,vec2(orbit.x,-orbit.y)), orbit.w*y-orbit.z*d);
   gl_Position = vec4(viewport.zw + viewport.xy*xy, -(orbit.w*d+orbit.z*y)/80., 1.);
   address = position.xz/.3+20.5;
   ink = rocket && (paint>>24)==1u ? inkStrength : 0.;
@@ -24,11 +34,32 @@ void main() {
     gl_Position.z -= 1.2/80.;
     gl_PointSize = float(paint>>24) * pixelsPerUnit/16.;
   }
+#ifdef MACHINE
+  if (rocket && (paint>>24)==2u) {
+    uint i=paint&4095u;
+    vec3 dye=i<1681u ? texelFetch(tiles,ivec2(i%41u,i/41u),0).rgb : paper;
+    vec3 enamel=vec3(uvec3(paint>>20,paint>>16,paint>>12)&15u)/15.;
+    color=mix(enamel,dye,inkStrength);
+    return;
+  }
+#endif
   if (paint < 1681u) {
     color = texelFetch(tiles,ivec2(paint%41u,paint/41u),0).rgb;
   } else {
     color = vec3(uvec3(paint,paint>>8,paint>>16)&255u)/255.;
     if (!rocket && light == 0.) color = mix(color,vec3(4.,12.,27.)/255.,shade);
+#ifdef MACHINE
+    if (rocket && dot(normal,normal)>0.) {
+      vec3 n=normalize(mat3(transforms[joint])*normal);
+      vec3 eye=vec3(orbit.y*orbit.w,orbit.z,orbit.x*orbit.w);
+      float facing=clamp(dot(eye,n),0.,1.);
+      float top=2.*facing*n.y-eye.y;
+      float strip=max(0.,1.-9.*abs(top-.68));
+      float gloss=(45.*strip*strip+26.*pow(1.-facing,4.))/255.;
+      float brightness=.77+.24*max(0.,n.y)+.2*max(0.,-n.x+n.z*.26);
+      color=color*brightness+vec3(.6,.93,1.)*gloss;
+    }
+#endif
   }
 }`;
 const fragment = `#version 300 es
@@ -56,26 +87,34 @@ void main() {
 
 // Pack positions and flat face paint together. Each triangle shares one
 // material, including the risers and clipped treads on the leading edges.
-function pack({xyz,faces,firstFace,lamps}) {
-  const floats=new Float32Array((faces.length/5*6+lamps.length)*4);
+function pack({xyz,faces,firstFace,lamps,rig}) {
+  const stride=rig ? 6 : 4;
+  const floats=new Float32Array((faces.length/5*6+lamps.length)*stride);
   const words=new Uint32Array(floats.buffer);
-  let n=0, vehicle=0;
+  const normals=rig && new Uint32Array(rig.normals.buffer);
+  let n=0, vehicle=0, normal=0;
   function put(i,color) {
     floats[n++]=xyz[i]; floats[n++]=xyz[i+1]; floats[n++]=xyz[i+2];
     words[n++]=color;
+    if(rig) {
+      words[n++]=rig.joints[i/3];
+      words[n++]=normal;
+    }
   }
   for(let i=0;i<faces.length;i+=5) {
-    if(i===firstFace) vehicle=n/4;
+    if(i===firstFace) vehicle=n/stride;
     const a=faces[i],b=faces[i+1],c=faces[i+2],d=faces[i+3],paint=faces[i+4];
+    if(rig) normal=normals[i/5];
     put(a,paint); put(b,paint); put(c,paint);
     if(c!==d) { put(a,paint); put(c,paint); put(d,paint); }
   }
-  const count=n/4;
-  for(const {x,y,z,color,r} of lamps) {
+  const count=n/stride;
+  for(const {x,y,z,color,r,joint} of lamps) {
     floats[n++]=x; floats[n++]=y; floats[n++]=z;
     words[n++]=Math.min(255,Math.round(r*32))<<24 | (color&255)<<16 | color&0xff00 | color>>>16;
+    if(rig) { words[n++]=joint || 0; words[n++]=0; }
   }
-  return {data:words.subarray(0,n),vehicle,count};
+  return {data:words.subarray(0,n),vehicle,count,stride:stride*4};
 }
 
 export function createLaunchGL(mesh,onLoss) {
@@ -92,7 +131,9 @@ export function createLaunchGL(mesh,onLoss) {
       failIfMajorPerformanceCaveat:true,preserveDrawingBuffer:true});
     if(!gl) return null;
     const program=gl.createProgram();
-    for(const [type,source] of [[gl.VERTEX_SHADER,vertex],[gl.FRAGMENT_SHADER,fragment]]) {
+    const sourceVertex=mesh.rig ? vertex.replace("precision highp float;",
+      "#define MACHINE\n#define JOINTS "+(mesh.rig.length+1)+"\nprecision highp float;") : vertex;
+    for(const [type,source] of [[gl.VERTEX_SHADER,sourceVertex],[gl.FRAGMENT_SHADER,fragment]]) {
       const shader=gl.createShader(type);
       gl.shaderSource(shader,source);
       gl.compileShader(shader);
@@ -100,7 +141,7 @@ export function createLaunchGL(mesh,onLoss) {
       gl.deleteShader(shader);
     }
     gl.linkProgram(program);
-    const {data,vehicle,count}=pack(mesh);
+    const {data,vehicle,count,stride}=pack(mesh);
     if(!gl.getProgramParameter(program,gl.LINK_STATUS)) {
       release();
       return null;
@@ -110,8 +151,14 @@ export function createLaunchGL(mesh,onLoss) {
     gl.disable(gl.DITHER);
     gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());
     gl.bufferData(gl.ARRAY_BUFFER,data,gl.STATIC_DRAW);
-    gl.vertexAttribPointer(0,3,gl.FLOAT,false,16,0);
-    gl.vertexAttribIPointer(1,1,gl.UNSIGNED_INT,16,12);
+    gl.vertexAttribPointer(0,3,gl.FLOAT,false,stride,0);
+    gl.vertexAttribIPointer(1,1,gl.UNSIGNED_INT,stride,12);
+    if(mesh.rig) {
+      gl.enableVertexAttribArray(2);
+      gl.vertexAttribIPointer(2,1,gl.UNSIGNED_INT,stride,16);
+      gl.enableVertexAttribArray(3);
+      gl.vertexAttribPointer(3,3,gl.BYTE,true,stride,20);
+    }
     gl.enableVertexAttribArray(0);
     gl.enableVertexAttribArray(1);
     gl.bindTexture(gl.TEXTURE_2D,gl.createTexture());
@@ -119,6 +166,7 @@ export function createLaunchGL(mesh,onLoss) {
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
     const uniform=name=>gl.getUniformLocation(program,name);
+    const transforms=mesh.rig && uniform("transforms[0]");
     const orbit=uniform("orbit"),viewport=uniform("viewport"),lift=uniform("lift"),shade=uniform("shade");
     const light=uniform("light"), pixelsPerUnit=uniform("pixelsPerUnit"), strength=uniform("inkStrength");
     gl.uniform1i(uniform("vehicle"),vehicle);
@@ -148,6 +196,7 @@ export function createLaunchGL(mesh,onLoss) {
         gl.uniform4f(orbit,c,s,up,side);
         gl.uniform4f(viewport,2*scale/w,2*scale/h,2*cx/w-1,1-2*cy/h);
         gl.uniform1f(lift,view.lift);
+        if(mesh.rig) gl.uniformMatrix4fv(transforms,false,mesh.rig.update(view.t));
         gl.uniform1f(strength,inkStrength);
         gl.uniform1f(shade,dimming);
         gl.uniform1f(light,0);

@@ -4,7 +4,7 @@ const {sin,cos,PI,sqrt}=Math, tau=PI*2;
 const ice=0xb8ffff, aqua=0x52ebff, pink=0xffa5ef, indigo=0x4748d0;
 
 function medusa({point,quad,beam,light},x,y,z,size,tint,detail) {
-  const n=detail ? 96 : 32, levels=detail ? 19 : 8;
+  const n=detail ? 64 : 28, levels=detail ? 16 : 9;
   const at=(a,h,r)=>[x+size*r*sin(a),y+size*h,z+size*r*cos(a)];
   const vertex=(a,h,r)=>point(...at(a,h,r));
   const colors=[0x3432a7,0x4541d4,0x694ce4,0x7d63ee,0x736ffa,0x609bff,0x78daff,ice];
@@ -23,8 +23,8 @@ function medusa({point,quad,beam,light},x,y,z,size,tint,detail) {
     if(row) for(let i=0;i<n;i++) {
       const j=(i+1)%n, a=(i+.5)*tau/n;
       const base=colors[Math.floor((1-t)*7+.7)];
-      const stripe=detail && i%8===0;
-      const color=lip ? [0,tint,ice,indigo][lip] : stripe ? aqua : base;
+      const stripe=i%(detail ? 8 : 7)===0;
+      const color=lip ? [0,tint,ice,indigo][lip] : stripe ? (detail ? aqua : tint) : base;
       const r=sin(t*1.68);
       quad(row[i],row[j],next[j],next[i],color,r*sin(a),cos(t*1.68),r*cos(a),stripe || !!lip);
     }
@@ -32,8 +32,8 @@ function medusa({point,quad,beam,light},x,y,z,size,tint,detail) {
   }
   if(detail) {
     // Dotted bands of photophores below the crown and around the skirt.
-    for(let i=0;i<48;i++) {
-      const a=(i+.5)*tau/48;
+    for(let i=0;i<32;i++) {
+      const a=(i+.5)*tau/32;
       for(const t of [.54,.74,.93]) {
         const [h,r]=surface(a,t), w=.012+.025*(.5+.5*cos(i*4.36+t*12));
         const p=(dx,dy)=>vertex(a+dx*w,h+dy*w*r,r+.075);
@@ -42,12 +42,14 @@ function medusa({point,quad,beam,light},x,y,z,size,tint,detail) {
       if(i%4===0) light(...at(a,-.82,7.46),tint,1.55);
     }
     light(x,y-2,z,aqua,5);
+  } else if(size>.3) {
+    for(let i=0;i<8;i++) light(...at(i*tau/8,-.82,7.46),tint,.79);
   }
   // Long fine threads curl outwards, shorter pleated ribbons trail from
   // the centre. The offset changes continuously along each strand.
-  const count=detail ? 32 : 12;
+  const count=detail ? 20 : 8;
   for(let i=0;i<count;i++) {
-    const a=i*tau/count, ribbon=i%4===0, steps=detail ? 34 : 10;
+    const a=i*tau/count, ribbon=i%4===0, steps=detail ? 21 : 11;
     const length=(ribbon ? 12 : 7)+4.6*(.5+.5*sin(i*2.33));
     const pos=t=>{
       const angle=a+(.07+.24*t)*sin(10*t+a*3)+t*.33;
@@ -73,24 +75,66 @@ function medusa({point,quad,beam,light},x,y,z,size,tint,detail) {
 }
 
 export function buildJelly(tools) {
-  // A collar of nacre around a reef. Only the corners missing from the bell
-  // need support, so there is no second QR on the water below the animal.
-  const {point,quad}=tools;
-  const bank=(a,inside)=>{
-    const x=sin(a),z=cos(a),r=inside ? 6.85 : 7.65/Math.max(Math.abs(x),Math.abs(z));
-    return point(r*x,.04,r*z);
-  };
-  for(let i=0;i<64;i++) {
-    const a=i*tau/64,b=(i+1)*tau/64;
-    quad(bank(a,true),bank(b,true),bank(b,false),bank(a,false),0x21517d,0,1,0);
+  const {point,quad,beam,light}=tools;
+  // The animals drift through different currents. Their projected bells
+  // overlap, while the water between them remains open at every elevation.
+  const shoal=[
+    [-2.0,17.7,-2.0,.64,pink,true],
+    [ 3.9,13.5,-3.8,.45,aqua,false],
+    [ 3.7, 9.5, 3.7,.48,0xff92c5,false],
+    [-4.2, 6.8, 3.5,.44,0x97b5ff,false]
+  ];
+  for(const [x,y,z,size,tint,detail] of shoal) medusa(tools,x,y,z,size,tint,detail);
+
+  // A broken, undercut reef occupies the remaining projection. Omit each
+  // patch wholly beneath a bell; the resulting openings are genuine water
+  // gaps, visible on the orbit. The edge of each bell is slightly scalloped,
+  // so use its guaranteed inner radius when testing the four patch corners.
+  const count=18, step=15.3/count;
+  const coord=i=>-7.65+i*step;
+  const height=(x,z)=>2.45+.66*sin(.79*x+.22*z)+.54*cos(.82*z-.26*x)+
+    .48*sin(1.65*x-1.2*z)+.32*cos(2.9*z+.8*x);
+  const covered=(i,j)=>shoal.some(([x,y,z,size])=>{
+    const r=6.35*size;
+    return [coord(i),coord(i+1)].every(u=>
+      [coord(j),coord(j+1)].every(v=>(u-x)**2+(v-z)**2<r*r));
+  });
+  const gaps=Array.from({length:count},(_,j)=>
+    Array.from({length:count},(_,i)=>covered(i,j)));
+  const open=(i,j)=>i<0 || j<0 || i>=count || j>=count || gaps[j][i];
+  const top=(x,z)=>point(x,height(x,z),z);
+  const low=(x,z)=>point(x,height(x,z)-.95-.25*cos(x*1.2-z),z);
+  for(let j=0;j<count;j++) for(let i=0;i<count;i++) {
+    if(gaps[j][i]) continue;
+    const x=coord(i),X=coord(i+1),z=coord(j),Z=coord(j+1);
+    const mx=(x+X)/2,mz=(z+Z)/2;
+    const nx=height(mx-.05,mz)-height(mx+.05,mz);
+    const nz=height(mx,mz-.05)-height(mx,mz+.05);
+    const len=Math.hypot(nx,.1,nz);
+    const shade=.5+.5*sin(mx*1.11+mz*.73);
+    const color=shade<.26 ? 0x263765 : shade<.59 ? 0x305887 : 0x36759a;
+    quad(top(x,z),top(X,z),top(X,Z),top(x,Z),color,nx/len,.1/len,nz/len);
+    if(open(i,j-1)) quad(low(x,z),low(X,z),top(X,z),top(x,z),0x234573,0,0,-1);
+    if(open(i,j+1)) quad(low(x,Z),low(X,Z),top(X,Z),top(x,Z),0x234573,0,0,1);
+    if(open(i-1,j)) quad(low(x,z),low(x,Z),top(x,Z),top(x,z),0x203b64,-1,0,0);
+    if(open(i+1,j)) quad(low(X,z),low(X,Z),top(X,Z),top(X,z),0x203b64,1,0,0);
+    // Small branching polyps on alternating shelves. Keep their reach
+    // inside the footprint, and leave the crowns clear.
+    if(i%3===1 && j%3===1 && Math.abs(mx)<6.6 && Math.abs(mz)<6.6) {
+      const y=height(mx,mz), c=(i+j)%2 ? 0xea71bb : 0x69d9df;
+      for(let k=-1;k<=1;k++) {
+        const u=mx+k*.30, v=mz+.13*sin(i+j+k), h=y+.46+.18*cos(i*2+k*4);
+        beam(mx,y-.05,mz,u,h,v,.105,c);
+        beam(u,h,v,u+k*.08,h+.18,v+.07,.065,0xffa9de,true);
+      }
+      light(mx,y+.47,mz,c,.64);
+    }
   }
-  medusa(tools,0,18.1,0,1,pink,true);
 }
 
 export function coralLagoon(tools) {
   const {lathe,light,beam,point,quad}=tools;
-  // Uneven shelves of dark basalt and branching sea fans. Keep the reef
-  // outside the square occupied by the bell and its nacre collar.
+  // Uneven shelves of dark basalt and branching sea fans frame the shoal.
   lathe(0,0,[[-3.24,16.77],[-2.86,16.9,0x0c1c46],[-1.38,15.87,0x182557],
     [-.28,13.47,0x183163],[-.2,10.2,0x114268],[-.2,0,0x0b2c50]],48);
   for(let i=0;i<36;i++) {

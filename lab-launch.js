@@ -62,6 +62,8 @@ const stations = {
 
 function geometry(site) {
   const paint=stations[site];
+  const rig=site==="mecha" ? [] : null;
+  const normals=rig ? [] : null;
   const cold=site==="polar" || site==="jelly", warm=site==="mesa" || site==="pagoda", vacuum=site==="lunar";
   const points = [], faces = [], lamps = [];
   let mapped=false;
@@ -70,11 +72,22 @@ function geometry(site) {
     return points.length - 3;
   }
   function quad(a, b, c, d, color, nx, ny, nz, unlit = false) {
+    if(rig) {
+      const k=unlit ? 0 : 127;
+      normals.push(Math.round(k*nx),Math.round(k*ny),Math.round(k*nz),0);
+    }
     // A warm key from port, sky illumination and a cool rim from aft.
     const key = max(0, -.69 * nx + .56 * ny + .45 * nz);
     const rim = max(0, .84 * nx + .15 * ny - .52 * nz);
-    const shine = 56 * max(0, -.59 * nx + .81 * nz) ** 24;
-    const tone = (v, f, k, r) => unlit ? v : min(255, v * (f + key * k + rim * r) + shine);
+    const shine = (rig ? 14 : 56) * max(0, -.59 * nx + .81 * nz) ** 24;
+    // Light from the hangar's overhead strips falls off inside the limbs.
+    // Lanterns under a tiled eave and light filtering through water have
+    // a different vertical falloff. Emissive elements keep their own hue.
+    const y=(points[a+1]+points[c+1])*.5;
+    const falloff=rig ? (.78+.18*clamp(y*.05)+.14*ny) :
+      site==="jelly" ? .64+.42*clamp(y*.053) :
+      paint.model ? .76+.19*clamp(y*.058)+.1*ny : 1;
+    const tone = (v, f, k, r) => unlit ? v : min(255, v * (f + key * k + rim * r)*falloff + shine);
     const red = tone(color >> 16, warm ? .48 : vacuum ? .21 : .32, cold ? .71 : .96, warm ? .75 : .24);
     const green = tone(color >> 8 & 255, cold ? .51 : vacuum ? .27 : .42, .76, cold ? .65 : .38);
     const blue = tone(color & 255, warm ? .41 : vacuum ? .4 : .59, warm ? .39 : .54, .57);
@@ -82,7 +95,7 @@ function geometry(site) {
     // Keep vertical facades in their original enamel. Mark all surfaces
     // with an X/Z footprint for world-space ink, including narrow bevels.
     // This avoids splitting thousands of roof tiles into smaller triangles.
-    if(mapped) {
+    if(mapped && !rig) {
       const area=(i,j)=>(points[i]-points[a])*(points[j+2]-points[a+2])-
         (points[j]-points[a])*(points[i+2]-points[a+2]);
       if(abs(area(b,c))+abs(area(c,d))>1e-10) {
@@ -199,14 +212,46 @@ function geometry(site) {
       }
     }
   }
-  const tools={box,beam,light,lathe,point,quad};
+  // Rigid components share one local coordinate system. The dock remains
+  // on joint zero. Only this machine pays for a joint index or a pose.
+  function part(pose) {
+    return rig.push({start:points.length,firstLamp:lamps.length,pose})*16;
+  }
+  // Each square belongs to exactly one movable piece of armour. Store its
+  // 12-bit QR address beside its original 4:4:4 enamel in the face word.
+  function enamel(i,j,y,rgb) {
+    const x=i*unit,z=j*unit,d=unit*.5;
+    const a=point(x-d,y,z-d), b=point(x+d,y,z-d), c=point(x+d,y,z+d), e=point(x-d,y,z+d);
+    const color=(rgb>>12&0xf00)|(rgb>>8&0xf0)|(rgb>>4&0xf);
+    const address=max(abs(i),abs(j))>half ? 1681 : tile(i,j);
+    normals.push(0,0,0,0);
+    faces.push(a,b,c,e,0x2000000|color<<12|address);
+  }
+  const tools={box,beam,light,lathe,point,quad,part,enamel};
   if(paint.model) {
     paint.build(tools);
     const vehicle=points.length, firstFace=faces.length;
     mapped=true;
     paint.model(tools);
+    if(rig) {
+      rig.normals=new Int8Array(normals);
+      rig.joints=new Uint8Array(points.length/3);
+      for(let j=0;j<rig.length;j++) {
+        rig.joints.fill(j+1,rig[j].start/3,(rig[j+1]?.start ?? points.length)/3);
+        for(let i=rig[j].firstLamp;i<(rig[j+1]?.firstLamp ?? lamps.length);i++) lamps[i].joint=j+1;
+      }
+      rig.transforms=new Float32Array(16*(rig.length+1));
+      rig.transforms.set([1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]);
+      rig.update=t=>{
+        if(rig.t!==t) {
+          for(let j=0;j<rig.length;j++) rig[j].pose(t,rig.transforms,16*(j+1));
+          rig.t=t;
+        }
+        return rig.transforms;
+      };
+    }
     return {xyz:new Float32Array(points),faces:new Int32Array(faces),vehicle,firstFace,
-      lamps,qr:paint.qr,engines:[],mapped:true};
+      lamps,qr:paint.qr,engines:[],mapped:true,rig};
   }
   pad(tools);
   // Keep the gantry and access bridges outside the footprint of the vehicle.
@@ -308,9 +353,11 @@ const softMax=(a,b,r)=>max(a,b)+(r ? max(0,r-abs(a-b))**2/(4*r) : 0);
 // One rigid orthographic orbit, with progressively finer pitch control near
 // the zenith. Match the lens to the subject while keeping the final QR size.
 export function camera(w,h,yaw,t,lift=0,site="harbor") {
-  const pitch=PI/2-(PI/2-.117)*(1-t)*(1-.87*t);
-  const facing=site==="pagoda" || site==="clock" ? .36 : site==="mecha" ? .265 : .116;
-  const heading=yaw+facing*(1-smooth(t));
+  const folding=site==="mecha";
+  const pitch=folding ? .117+(PI/2-.117)*(.21*t+.79*phase(t,.32,.99)) :
+    PI/2-(PI/2-.117)*(1-t)*(1-.87*t);
+  const facing=site==="pagoda" || site==="clock" ? .36 : folding ? .35 : .116;
+  const heading=yaw+facing*(1-smooth(t))+(folding ? .41*sin(PI*t)**2 : 0);
   const c=cos(heading),s=sin(heading),up=sin(pitch),side=cos(pitch);
   // Keep the lens fixed during side-on rotation. Once aloft, smoothly
   // frame the square silhouette as it aligns with the viewport.
@@ -325,20 +372,29 @@ export function camera(w,h,yaw,t,lift=0,site="harbor") {
   const center=n=>n/2+snap*((n+modulePixels)%2)*.5;
   // Leave room for the lighthouse and antenna in narrow portrait windows.
   // This extra framing tapers away before the overhead reading angle.
-  const height=stations[site].height;
-  const spanX=height ? softMax(footprint+9*side,35*side,4*side) :
+  const height=folding ? 25-9.5*phase(t,.31,.75) : stations[site].height;
+  const spanX=folding ? softMax(footprint+11*side,31*side,4*side) :
+    height ? softMax(footprint+9*side,35*side,4*side) :
     softMax(footprint+24*side,52.5*side,4*side);
   const spanY=footprint*up+((height ? height+10 : 52)+lift)*side;
   const scale=h/softMax(spanX*h/w,spanY,3.2*(1-t));
-  const target=(height ? height/2-1.25*side : 24-3*side)+lift*(1-.5*side);
+  const target=(folding ? height/2-.65*side+7.75*phase(t,.5,.98) :
+    height ? height/2-1.25*side : 24-3*side)+lift*(1-.5*side);
   return {w,h,c,s,up,side,scale,cx:center(w),cy:center(h)+target*side*scale,t,lift,facing};
 }
 
 function project(mesh,frame,view) {
   const {scale,cx,cy,side,up,s,c,lift}=view;
-  const {xyz,vehicle}=mesh, p=frame.vertices;
+  const {xyz,vehicle,rig}=mesh, p=frame.vertices;
+  const m=rig?.update(view.t);
   for(let k=0;k<xyz.length;k+=3) {
-    const x=xyz[k], y=xyz[k+1]+(k>=vehicle ? lift : 0), z=xyz[k+2];
+    let x=xyz[k], y=xyz[k+1]+(k>=vehicle ? lift : 0), z=xyz[k+2];
+    if(rig && k>=vehicle) {
+      const a=x,b=y,d=z,i=rig.joints[k/3]*16;
+      x=m[i]*a+m[i+4]*b+m[i+8]*d+m[i+12];
+      y=m[i+1]*a+m[i+5]*b+m[i+9]*d+m[i+13];
+      z=m[i+2]*a+m[i+6]*b+m[i+10]*d+m[i+14];
+    }
     const depth=s*x+c*z;
     p[k]=cx+scale*(c*x-s*z);
     p[k+1]=cy+scale*(up*depth-side*y);
@@ -388,7 +444,39 @@ function mapInk({qr},{w,colors,z},{cx,cy,s,c,scale,up,side,t},grid) {
   }
 }
 
-const inkStrength=t=>.12+.88*phase(t,.10,.70);
+const inkStrength=(t,rig)=>rig ? .09+.35*phase(t,.09,.43)+.56*phase(t,.48,.84) :
+  .06+.94*phase(t,.08,.71);
+
+function enamelColor(paint,grid,qr,weight) {
+  const i=paint&4095;
+  const dye=i<1681 && grid[floor(i/41)][i%41] ? qr.ink[i] : qr.paper;
+  if(weight===1) return dye;
+  return 0xff000000 | (mix((paint>>20&15)*17,dye&255,weight)|0) |
+    mix((paint>>16&15)*17,dye>>8&255,weight)<<8 |
+    mix((paint>>12&15)*17,dye>>16&255,weight)<<16;
+}
+
+// The moving armour reflects two broad light strips on the ceiling.
+// Lighting is constant over each facet, even in the software renderer.
+function reflection(rig,view,face,index,color) {
+  const n=rig.normals,k=4*face;
+  const a=n[k],b=n[k+1],c=n[k+2];
+  if(!(a||b||c)) return color;
+  const m=rig.transforms,j=rig.joints[index/3]*16;
+  let x=m[j]*a+m[j+4]*b+m[j+8]*c;
+  let y=m[j+1]*a+m[j+5]*b+m[j+9]*c;
+  let z=m[j+2]*a+m[j+6]*b+m[j+10]*c;
+  const length=1/(Math.sqrt(x*x+y*y+z*z)||1);
+  x*=length;y*=length;z*=length;
+  const facing=clamp((x*view.s+z*view.c)*view.side+y*view.up);
+  const top=2*facing*y-view.up;
+  const strip=max(0,1-9*abs(top-.68));
+  const gloss=45*strip*strip+26*(1-facing)**4;
+  const brightness=.77+.24*max(0,y)+.2*max(0,-x+z*.26);
+  return 0xff000000 | (min(255,(color&255)*brightness+gloss*.6)|0) |
+    min(255,(color>>8&255)*brightness+gloss*.93)<<8 |
+    min(255,(color>>16&255)*brightness+gloss)<<16;
+}
 
 export function renderPad(mesh,frame,view,grid) {
   frame.z.fill(-Infinity);
@@ -397,9 +485,13 @@ export function renderPad(mesh,frame,view,grid) {
   const {faces}=mesh;
   // Dim the launch site as the camera approaches the reading angle.
   const shade=phase(view.t,.38,.94)*.88;
+  const enamel=inkStrength(view.t,mesh.rig);
   for(let i=0;i<faces.length;i+=5) {
     const a=faces[i],b=faces[i+1],c=faces[i+2],d=faces[i+3],paint=faces[i+4];
     let color=paint<0 || paint>=1681 ? paint : grid[floor(paint/41)][paint%41] ? mesh.qr.ink[paint] : mesh.qr.paper;
+    if(paint>>>24===2) color=enamelColor(paint,grid,mesh.qr,enamel);
+    else if(mesh.rig && a>=mesh.vehicle && view.t<1)
+      color=reflection(mesh.rig,view,i/5,a,color);
     if(shade && a<mesh.vehicle) {
       const red=mix(color&255,4,shade), green=mix(color>>8&255,12,shade), blue=mix(color>>16&255,27,shade);
       color=0xff000000 | blue<<16 | green<<8 | red;
@@ -407,7 +499,7 @@ export function renderPad(mesh,frame,view,grid) {
     triangle(frame.vertices,frame.w,frame.h,frame.z,frame.colors,a,b,c,color);
     if(c!==d) triangle(frame.vertices,frame.w,frame.h,frame.z,frame.colors,a,c,d,color);
   }
-  if(mesh.mapped) mapInk(mesh,frame,view,grid);
+  if(mesh.mapped && !mesh.rig) mapInk(mesh,frame,view,grid);
 }
 
 export function buildPad(site="harbor") {
@@ -453,7 +545,7 @@ export function drawLaunch(ctx,{w:width,h:height,time,progress,yaw,arrival,grid,
       view.scale*=factor;
     }
     if(cache.gpu && !scanning) {
-      if(!cache.gpu.draw(view,grid,phase(progress,.38,.94)*.88,visible,inkStrength(progress))) {
+      if(!cache.gpu.draw(view,grid,phase(progress,.38,.94)*.88,visible,inkStrength(progress,pad.mesh.rig))) {
         cache.gpu.destroy();
         cache.gpu=null;
       }
@@ -497,7 +589,15 @@ export function drawLaunch(ctx,{w:width,h:height,time,progress,yaw,arrival,grid,
   ctx.save();
   ctx.scale(width/w,height/h);
   ctx.globalCompositeOperation="lighter";
-  if(!cache.gpu) for(const {x,y,z,color,r} of pad.mesh.lamps) {
+  if(!cache.gpu) for(const lamp of pad.mesh.lamps) {
+    let {x,y,z}=lamp;
+    const {color,r,joint}=lamp;
+    if(joint) {
+      const m=pad.mesh.rig.transforms,i=joint*16;
+      x=m[i]*lamp.x+m[i+4]*lamp.y+m[i+8]*lamp.z+m[i+12];
+      y=m[i+1]*lamp.x+m[i+5]*lamp.y+m[i+9]*lamp.z+m[i+13];
+      z=m[i+2]*lamp.x+m[i+6]*lamp.y+m[i+10]*lamp.z+m[i+14];
+    }
     const d=s*x+c*z, u=cx+scale*(c*x-s*z), v=cy+scale*(up*d-side*y);
     if(u<0 || v<0 || u>=w || v>=h || cache.frame.z[floor(v)*w+floor(u)]>side*d+up*y+1.2) continue;
     const green=color>>8&255;
@@ -546,9 +646,9 @@ function welcomeEffects(ctx,view,site,time,arrival,visible,glow) {
   const wave=sin(PI*arrival);
   if(site==="mecha") {
     const front=clamp((c-.36)*3);
-    const energy=arrival*front;
-    for(const x of [-.88,.88]) glow(...screen(x,23.19,1.96),scale*1.8,0x33ffce,.16*front+energy*.8);
-    glow(...screen(0,17.7,1.96),scale*(2.5+wave*2),0x33ffce,energy*(.86+.11*cos(time*3)));
+    const energy=arrival*front*(1-phase(view.t,0,.11));
+    glow(...screen(0,20.76,2.96),scale*2.7,0x21caff,(1-phase(view.t,0,.11))*(.12*front+energy*.8));
+    glow(...screen(0,15.97,3.31),scale*(2.5+wave*2),0x33ffce,energy*(.86+.11*cos(time*3)));
     if(wave>0) {
       const [x,y]=screen(0,1+24*arrival,0);
       ctx.globalAlpha=visible*wave*.78;
@@ -584,7 +684,7 @@ function welcomeEffects(ctx,view,site,time,arrival,visible,glow) {
       ctx.ellipse(x,y,.21*scale,(.035+.072*abs(sin(a*5)))*scale,a,0,2*PI);ctx.fill();
     }
   } else if(site==="jelly") {
-    glow(...screen(0,18,0),scale*(7+wave*3),0x4fe9ff,.12+.06*sin(2*time)+.45*wave);
+    glow(...screen(-2,18,-2),scale*(7+wave*3),0x4fe9ff,.12+.06*sin(2*time)+.45*wave);
     for(let i=0;i<68;i++) {
       const t=(i*.618+time*(.049+.008*(i%6)))%1;
       const x=cx+scale*(sin(i*4.51)*(6+t*10)+.76*sin(7*t+i));

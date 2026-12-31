@@ -238,11 +238,58 @@ test("orbiting leaves geometry and paint fixed while the projected positions cha
   }
 });
 
+function posedPositions({xyz,rig},t) {
+  if(!rig) return xyz;
+  const m=rig.update(t);
+  const out=new Float32Array(xyz.length);
+  for(let i=0;i<out.length;i++) {
+    const p=i-i%3, k=16*rig.joints[p/3]+i%3;
+    out[i]=xyz[p]*m[k]+xyz[p+1]*m[k+4]+xyz[p+2]*m[k+8]+m[k+12];
+  }
+  return out;
+}
+
+test("eleven separate robot shields carry one QR through a reversible fold",()=>{
+  const {mesh}=pads.mecha,{faces,rig}=mesh,marks=new Set(),panels=new Set();
+  const start=posedPositions(mesh,0), half=posedPositions(mesh,.51), end=posedPositions(mesh,1);
+  assert.deepEqual(rig.transforms.slice(0,16),Float32Array.of(1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1));
+  let modules=0,flat=0;
+  for(let i=mesh.firstFace;i<faces.length;i+=5) {
+    const paint=faces[i+4];
+    if(paint>>>24!==2) continue;
+    const j=paint&4095;
+    if(j!==1681) marks.add(j);
+    modules++;
+    const a=faces[i],c=faces[i+2];
+    panels.add(rig.joints[a/3]);
+    assert.ok(Math.abs(end[a+1]-15.45)<.0001);
+    if(Math.abs(start[a+1]-start[c+1])<.05) flat++;
+    for(const p of [start,half,end]) {
+      const diagonal=Math.hypot(p[a]-p[c],p[a+1]-p[c+1],p[a+2]-p[c+2]);
+      assert.ok(Math.abs(diagonal-.3*Math.SQRT2)<1e-5);
+    }
+  }
+  assert.equal(modules,51*51);
+  assert.equal(marks.size,41*41);
+  assert.equal(panels.size,11);
+  assert.ok(flat<modules*.25);
+  assert.notDeepEqual(start,half);
+  assert.notDeepEqual(half,end);
+  assert.deepEqual(half,posedPositions(mesh,.51));
+  assert.deepEqual(start,posedPositions(mesh,0));
+  const body={...mesh,faces:faces.slice(mesh.firstFace)};
+  const f=frame(318,318,pads.mecha);
+  renderPad(body,f,camera(318,318,0,1,0,"mecha"),sample);
+  for(let y=0;y<41;y++) for(let x=0;x<41;x++)
+    assert.equal(f.colors[(39+y*6)*318+39+x*6],expected(mesh.qr,x-20,y-20,0));
+});
+
 test("every model stays in frame throughout orbit, pitch and liftoff", () => {
   for(const site of sites) {
-    const {mesh}=pads[site], {xyz,vehicle}=mesh;
+    const {mesh}=pads[site], {vehicle}=mesh;
     for(let i=0;i<8;i++) for(let j=0;j<=10;j++) {
       const yaw=i*Math.PI/4, t=j/10;
+      const xyz=posedPositions(mesh,t);
       const {c,s,up,side}=camera(1,1,yaw,t,0,site);
       // Project the actual vehicle vertices once. Scale and lift are applied
       // below for each viewport without rasterizing the scene.

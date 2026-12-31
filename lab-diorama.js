@@ -6,9 +6,11 @@ const smooth = t=>t*t*(3-2*t);
 const mix = (a,b,t)=>a+(b-a)*t;
 // A Hermite curve starts at the current velocity and parks at zero velocity.
 // A short braking distance lets a second tap reverse even in mid-flight.
-function travel(from,goal,speed,start,dragged) {
+function travel(from,goal,speed,start,dragged,folding) {
   const distance=Math.abs(goal-from);
-  const duration=distance ? (dragged ? 100+590*distance : 220+1380*distance) : 0;
+  // Give the interlocking plates time to seat. A direct scrub remains
+  // finger-driven, with the same short settle as the other miniatures.
+  const duration=distance ? (dragged ? 100+590*distance : 220+(folding?2020:1380)*distance) : 0;
   const room=speed<0 ? from : 1-from;
   const tangent=Math.sign(speed)*Math.min(Math.abs(speed)*duration,room*2.6,
     speed*(goal-from)<0 ? .22 : distance*2.6);
@@ -121,7 +123,7 @@ export function createRoom(canvas, onFace = () => {}, onTilt = () => {}, site = 
     inputYaw=null;
     matrix=code || preview;
     if(transition?.goal===goal) transition.finish=finish;
-    else transition={...travel(progress,goal,now-lastDraw<90 ? tiltSpeed : 0,now,dragged),finish};
+    else transition={...travel(progress,goal,now-lastDraw<90 ? tiltSpeed : 0,now,dragged,site==="mecha"),finish};
     transition.clearOnReturn=!showQr && clearOnReturn;
     if(welcomeLight && !welcome) welcomeStart=now+Math.max(0,transition.duration-120);
     welcome=Boolean(welcomeLight);

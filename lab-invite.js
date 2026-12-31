@@ -111,16 +111,19 @@
       rotateControls.hidden = !scene || top;
       side.hidden = !top;
       side.disabled = Boolean(busy);
-      side.textContent = unavailable ? "QRを隠す" : "横から見る";
+      side.textContent = unavailable ? "QRを隠す" : site==="mecha" ? "ロボットに戻す" : "横から見る";
       tilt.disabled = Boolean(!scene || plain || busy || unavailable);
       unavailableMessage.hidden = !(unavailable && !top);
       prev.disabled = next.disabled = Boolean(busy);
       dialog.dataset.scanning = String(Boolean(active && (top || sceneHasInvite)));
       stage.hidden = false;
-      stage.setAttribute("aria-label", top ? unavailable ? "白黒QRを隠す" : subject+"を横から見る" : active ? "招待QRを真上から見る" : subject+"を真上からプレビュー");
+      stage.setAttribute("aria-label", site==="mecha" && !unavailable ?
+        top ? "ロボットに戻す" : active ? "ロボットを招待QRに変形" : "ロボットの変形をプレビュー" :
+        top ? unavailable ? "白黒QRを隠す" : subject+"を横から見る" : active ? "招待QRを真上から見る" : subject+"を真上からプレビュー");
       hint.textContent = top ? active ? (plain || unavailable ? "白い余白までカメラに収めてください" : "白い余白まで写してください。読めないときは白黒QRへ") : "見本です。参加には招待QRを発行してください"
         : unavailable ? active ? "「QRを表示」で白黒QRを表示します" : "発行後は白黒QRを表示します"
         : done ? "新しい仲間が参加しました。" + welcome
+        : site==="mecha" ? "タップで変形 · 上下のドラッグでゆっくり動かす"
         : sceneHasInvite ? "タップで真上まで移動します"
         : "左右で回転 · 上下で視点変更 · タップで真上へ";
       if (plainButton) {

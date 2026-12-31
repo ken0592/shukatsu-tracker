@@ -4,7 +4,8 @@ const { abs, max, min, sqrt, cos, sin, PI } = Math;
 const ink=0x182638, steel=0x788da5, white=0xe9edf1, orange=0xf56723;
 const silver=0xb9c6d4, seam=0x607286;
 
-function harbor({unit,box,beam,lathe,fairing}) {
+function harbor(tools) {
+  const {unit,box,beam,lathe,fairing}=tools;
   const booster = 16.5*unit;
   const engines = [[0,0,1.4]];
   // Vacuum jacket, instrument bay, interstage and a curved payload fairing.
@@ -52,6 +53,12 @@ function harbor({unit,box,beam,lathe,fairing}) {
         beam(1.75*i,height+1.1,1.75*j,x,height,bz,.18,silver);
       }
     }
+  }
+  // Small upper-stage separation vanes sit above the booster noses.
+  for(const d of [-1,1]) {
+    wing(tools,0,d,.46,[[2.48,29.4,33.15],[3.6,29.25,32.54],
+      [5.1,28.7,30.63],[5.78,28.45,29.52]],
+      [[.17,ink],[.78,white],[.9,orange],[1,silver]]);
   }
   return engines;
 }
@@ -110,6 +117,20 @@ function inset({point,quad},angle,y,radius,rows) {
   }
 }
 
+// Two smooth pairs of swept skirts, with room to see the upper pair
+// between the pylons. A shallow gradient keeps the vane skins continuous.
+function polarProfile(x,z) {
+  const u=max(abs(x),abs(z)), v=min(abs(x),abs(z));
+  const sweep=1-abs(v-.57*u)/16;
+  return 4.46+(25-u)*.075+(x*z>0 ? 5.16 : 2.17)*sweep+.085*v;
+}
+
+function mesaProfile(x,z) {
+  const u=max(abs(x),abs(z)), v=min(abs(x),abs(z));
+  const height=x*z>0 ? 5.26 : 1.74;
+  return 5.68+.079*(25-u)+height*(v/25)**1.5;
+}
+
 function polar(tools) {
   const {lathe,fairing,box}=tools;
   const navy=0x0b1d36, teal=0x00878e, mint=0x80fff2, frost=0xebffff;
@@ -150,6 +171,12 @@ function polar(tools) {
       [[.14,navy],[.23,teal],[.7,frost],[.78,teal],[.83,mint,true],[1,navy]]);
     wing(tools,0,d,.53,[[2,7,21],[4.1,6,15],[7.5,4.6,10.4]],
       [[.26,teal],[.88,navy],[1,mint,true]]);
+    // A second, high pair of steering fins sits between the lower wings.
+    // The swept leading edge is narrow enough to expose the pylons below.
+    const a=PI/4+(d<0 ? .09 : -.09);
+    wing(tools,d*sin(a),d*cos(a),.43,[[2.35,23.1,29.3],[3.4,22.8,27.4],
+      [5.25,21.8,24.7],[6.62,21.2,22.35]],
+      [[.21,teal],[.81,frost],[.92,teal],[1,mint,true]]);
   }
   return engines;
 }
@@ -260,6 +287,11 @@ function lunar(tools) {
     }
     inset(tools,d===1 ? 0 : PI,28.59,3.41,[[0,1.02],[2.76,1.02,blue]]);
     inset(tools,d===1 ? 0 : PI,29.36,3.44,[[0,.6],[1.24,0,white]]);
+    // Stowed thermal radiators on opposite faces of the descent stage.
+    wing(tools,d,0,.48,[[3.7,15.3,20.75],[4.85,14.85,19.35],
+      [6.28,14.35,16.4]],[[.13,gold],[.78,blue],[.87,silver],[1,black]]);
+    wing(tools,0,d,.38,[[3.65,11.7,15.35],[4.85,11.25,14.55],
+      [5.82,10.9,12.15]],[[.17,foil],[.78,gold],[.9,silver],[1,black]]);
   }
   return engines;
 }
@@ -273,7 +305,7 @@ function stabilizers({plate,quad,point},unit,limit,caps,{profile,trim,lip=1.08})
   for(let i=-limit;i<=limit;i++) for(let j=-limit;j<=limit;j++) {
     const covered=caps.some(([x,z,r])=>
       (abs(i*unit-x)+unit/2)**2+(abs(j*unit-z)+unit/2)**2<r*r);
-    if(!covered) heights[index(i,j)]=profile(abs(i),abs(j));
+    if(!covered) heights[index(i,j)]=profile(i,j);
   }
   const level=(i,j)=>abs(i)>limit || abs(j)>limit ? 0 : heights[index(i,j)];
   for(let i=-limit;i<=limit;i++) for(let j=-limit;j<=limit;j++) {
@@ -296,24 +328,24 @@ function stabilizers({plate,quad,point},unit,limit,caps,{profile,trim,lip=1.08})
 
 const vehicles={
   harbor:{build:harbor,trim:orange,lip:.23,profile(x,z) {
+    const high=x*z>0;
+    x=abs(x); z=abs(z);
     const u=max(x,z),v=min(x,z);
     if(u-v<=2 && v>=6 && u<=15) return 24.1-(u-8)*.067;
-    if(v>=12) return 8.1+1.35*(25-u)+.23*(v-12);
+    if(v>=12) return 8.1+(high ? 1.35 : 1.04)*(25-u)+.23*(v-12);
     const ridge=v<=1 ? 4.3 : v<=4 ? 1.1 : v<=8 ? 0 : 1.6;
-    return 4.7+(25-u)*(.72+ridge*.12);
+    return 4.7+(25-u)*(.72+ridge*.12)+(high && v>5 ? 1.2 : 0);
   }},
-  polar:{build:polar,trim:0x08bea6,profile(x,z) {
-    return 4.55+min(x,z)*.215+(25-max(x,z))*.072;
-  }},
-  mesa:{build:mesa,trim:0xc22817,profile(x,z) {
-    const u=max(x,z),v=min(x,z);
-    return 6.2+2.8*(v/25)**2+(25-u)*.068;
-  }},
+  polar:{build:polar,trim:0x08bea6,profile:polarProfile},
+  mesa:{build:mesa,trim:0xc22817,profile:mesaProfile},
   lunar:{build:lunar,trim:0xd2902a,profile(x,z) {
+    const high=x*z>0;
+    x=abs(x); z=abs(z);
     const u=max(x,z),v=min(x,z);
     if(u-v<=2 && u<=14) return 22.65;
     if(v<=1) return 14.7-(u-14)*.94;
-    return 6.6+Math.floor((25-u)/4)*.47+(v<9 ? .88 : 0);
+    return 6.6+Math.floor((25-u)/4)*.47+(v<9 ? .88 : 0)+
+      (high && v>7 && u-v<5 ? 2.5 : 0);
   }}
 };
 
