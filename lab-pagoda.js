@@ -51,8 +51,9 @@ function hipRoof(t,r,core,y,rise) {
       const [nx,nz]=[[0,1],[1,0],[0,-1],[-1,0]][s];
       quad(vert(s,u,0,.19),vert(s,U,0,.19),vert(s,U,0),vert(s,u,0),tileHi,nx,0,nz);
       quad(vert(s,u,0,.44),vert(s,U,0,.44),vert(s,U,0,.19),vert(s,u,0,.19),darkRed,nx,0,nz);
-      for(let k=0;k<levels;k++) {
-        const v=k/levels,V=(k+1)/levels;
+      // Expose the rolled vermilion lip from above as well as in profile.
+      for(let k=-1;k<levels;k++) {
+        const v=k<0 ? 0 : k===0 ? .067 : k/levels,V=k<0 ? .067 : (k+1)/levels;
         const A=top(s,u,v),B=top(s,U,v),C=top(s,U,V),D=top(s,u,V);
         const ax=B[0]-A[0],ay=B[1]-A[1],az=B[2]-A[2];
         const bx=D[0]-A[0],by=D[1]-A[1],bz=D[2]-A[2];
@@ -60,7 +61,7 @@ function hipRoof(t,r,core,y,rise) {
         if(ny<0) {nx=-nx;ny=-ny;nz=-nz;}
         const len=hypot(nx,ny,nz)||1;
         quad(point(...A),point(...B),point(...C),point(...D),
-          i%4===0 ? tileHi : k%2 ? tile : 0x3c5668,nx/len,ny/len,nz/len);
+          k<0 ? vermilion : i%4===0 ? tileHi : k%2 ? tile : 0x3c5668,nx/len,ny/len,nz/len);
       }
       // Half-round end tiles, cut short to remain inside the eave.
       if(i%2===0) {
@@ -75,7 +76,7 @@ function hipRoof(t,r,core,y,rise) {
     // Copper ridge caps run up each hip to the upper gallery.
     for(let k=0;k<5;k++) {
       const a=top(s,0,k/5),b=top(s,0,(k+1)/5);
-      beam(...a,...b,.13,k%2 ? tileHi : tileDark);
+      beam(...a,...b,.13,k%2 ? gold : tileDark);
     }
     const p=top(s,0,0);
     box(p[0]*.99,p[1]+.035,p[2]*.99,.13,.13,.13,gold);
@@ -150,7 +151,7 @@ function gable(t,x0,x1,z0,z1,y,rise,alongX) {
       if(i%3===0 && (j===0 || j===7))
         beam(...at((u+U)/2,v),...at((u+U)/2,V),.069,tileHi);
     }
-    beam(...at(u,.5),...at(U,.5),.15,tileHi);
+    beam(...at(u,.5),...at(U,.5),.15,gold);
     for(const v of [0,1]) {
       quad(point(...at(u,v,.26)),point(...at(U,v,.26)),point(...at(U,v)),point(...at(u,v)),
         darkRed,alongX ? 0 : v*2-1,0,alongX ? v*2-1 : 0);

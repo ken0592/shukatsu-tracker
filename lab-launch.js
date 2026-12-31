@@ -169,12 +169,17 @@ function geometry(site) {
   function tile(i,j) {
     return max(abs(i),abs(j))>half ? paint.qr.paper : (j+half)*41+i+half;
   }
-  function plate(x,z,y,poly) {
+  // The clipped treads store a cell address instead of their material.
+  // Keep their original enamel by face offset until the inlay is baked.
+  const coatings=paint.model ? null : new Map();
+  function plate(x,z,y,poly,rgb=white) {
+    const enamel=0xff000000 | (rgb&255)<<16 | rgb&0xff00 | rgb>>>16;
     const a=point(poly[0][0],y,poly[0][1]);
     let b=point(poly[1][0],y,poly[1][1]);
     const address=tile(x,z);
     for(let k=2;k<poly.length;k++) {
       const c=point(poly[k][0],y,poly[k][1]);
+      coatings.set(faces.length,enamel);
       faces.push(a,b,c,c,address);
       b=c;
     }
@@ -195,7 +200,7 @@ function geometry(site) {
     }
     return out;
   }
-  function ledge(poly,y) {
+  function ledge(poly,y,rgb) {
     const x=poly.map(v=>v[0]/unit+.5), z=poly.map(v=>v[1]/unit+.5);
     const right=floor(max(...x)), end=floor(max(...z));
     for(let i=floor(min(...x));i<=right;i++) {
@@ -203,7 +208,7 @@ function geometry(site) {
       if(strip.length<3) continue;
       for(let j=floor(min(...z));j<=end;j++) {
         const part=trim(trim(strip,1,(j-.5)*unit,1),1,(j+.5)*unit,-1);
-        if(part.length>=3) plate(i,j,y,part);
+        if(part.length>=3) plate(i,j,y,part,rgb);
       }
     }
   }
@@ -220,7 +225,7 @@ function geometry(site) {
         const p=rim(a,r), q=rim(b,r);
         quad(point(p[0],low,p[1]),point(q[0],low,q[1]),point(q[0],top,q[1]),point(p[0],top,p[1]),
           color,sin((a+b)/2),0,cos((a+b)/2));
-        ledge([p,q,rim(b,inner),rim(a,inner)],top);
+        ledge([p,q,rim(b,inner),rim(a,inner)],top,color);
       }
     }
   }
@@ -280,7 +285,7 @@ function geometry(site) {
   const vehicle=points.length;
   const firstFace=faces.length;
   const engines=buildRocket(site,{...tools,fairing,plate,ledge},unit,half+border);
-  return {xyz:new Float32Array(points),faces:new Int32Array(faces),vehicle,firstFace,lamps,qr:paint.qr,engines};
+  return {xyz:new Float32Array(points),faces:new Int32Array(faces),vehicle,firstFace,lamps,qr:paint.qr,engines,coatings};
 }
 
 function pad({box,beam,light,lathe}) {
@@ -442,7 +447,9 @@ function triangle(p,w,h,z,colors,a,b,c,material) {
 function mapInk(mesh,{w,colors,z},{cx,cy,s,c,scale,up,side,t},grid) {
   const {rig,mapped}=mesh;
   const strength=mapped ? inkStrength(t,rig) : 1;
-  const finishMix=1-phase(side,.06,.82);
+  // The robot is rearranging in flight. Its final colour map only
+  // takes over as it locks together. All other surfaces stay in place.
+  const finishMix=rig ? 1-phase(side,.18,.82) : 1;
   const enamel=rig ? mix(.97,.598,phase(up,.118,.252)) : 0;
   const inv=1/scale;
   // All joints are rigid. To find the ink under the moving part, undo
@@ -484,12 +491,11 @@ export function renderPad(mesh,frame,view,grid) {
   project(mesh,frame,view);
   const {faces}=mesh;
   const metal=!!mesh.rig;
-  const coatRocket=!mesh.mapped && view.side<.82;
   // Dim the launch site as the camera approaches the reading angle.
   const shade=phase(view.t,.38,.94)*.88;
   for(let i=0;i<faces.length;i+=5) {
     const a=faces[i],b=faces[i+1],c=faces[i+2],d=faces[i+3],paint=faces[i+4];
-    let color=paint<0 || paint>=1681 ? paint : grid[floor(paint/41)][paint%41] ? mesh.qr.ink[paint] : mesh.qr.paper;
+    let color=paint;
     if(!metal && shade && a<mesh.vehicle) {
       const red=mix(color&255,4,shade), green=mix(color>>8&255,12,shade), blue=mix(color>>16&255,27,shade);
       color=0xff000000 | blue<<16 | green<<8 | red;
@@ -500,7 +506,7 @@ export function renderPad(mesh,frame,view,grid) {
     if(tag && tag!==255) color=(color & 0xffffff) | tag<<24;
     // The rocket already has clipped horizontal tiles. Mark those
     // surfaces (including the quiet margin) for the same finish pass.
-    if(coatRocket && a>=mesh.vehicle && (tag===0 || paint===mesh.qr.paper)) color=0x01ffffff;
+    if(!mesh.mapped && a>=mesh.vehicle && (tag===0 || paint===mesh.qr.paper)) color=0x01ffffff;
     const id=metal ? i/5+1 : color;
     triangle(frame.vertices,frame.w,frame.h,frame.z,frame.colors,a,b,c,id);
     // The high bit in the temporary face buffer identifies the second
@@ -508,13 +514,14 @@ export function renderPad(mesh,frame,view,grid) {
     if(c!==d) triangle(frame.vertices,frame.w,frame.h,frame.z,frame.colors,a,c,d,metal ? id|0x80000000 : id);
   }
   if(metal) shadeMetal(mesh,frame,view,shade);
-  if(mesh.mapped || coatRocket) mapInk(mesh,frame,view,grid);
+  mapInk(mesh,frame,view,grid);
 }
 
 export function buildPad(site="harbor") {
   const mesh=geometry(site);
   if(mesh.rig) prepareMetal(mesh,project,triangle);
-  else mesh.atlas=prepareInlay(mesh,site,project,triangle,unit);
+  mesh.atlas=prepareInlay(mesh,site,project,triangle,unit);
+  if(mesh.coatings) mesh.coatings=null;
   return {
     mesh,
     frame(w,h,image) {

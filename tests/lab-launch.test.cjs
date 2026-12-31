@@ -170,6 +170,29 @@ test("scanning retains visible surface variation within light and dark modules",
   }
 });
 
+test("the same coloured parts are visible under both ink and paper when the QR changes",()=>{
+  for(const site of sites) {
+    const source=pads[site],{mesh}=source,{atlas}=mesh;
+    const size=atlas.size,a=frame(size,size,source),b=frame(size,size,source);
+    const view=camera(size,size,0,1,0,site);
+    renderPad(mesh,a,view,sample);
+    renderPad(mesh,b,view,inverse);
+    const coverage=new Map();
+    const pitch=unit*view.scale;
+    for(let j=0;j<41;j++) for(let i=0;i<41;i++) {
+      if(protectedMark(i,j)) continue;
+      const x=Math.floor(view.cx+(i-20)*pitch),y=Math.floor(view.cy+(j-20)*pitch);
+      const p=y*size+x,material=atlas.surface[2*p+1];
+      const dark=(sample[j][i] ? a : b).colors[p],light=(sample[j][i] ? b : a).colors[p];
+      const start=material*256;
+      assert.ok(atlas.ink.subarray(start,start+256).includes(dark),site+" ink lost its material");
+      assert.ok(atlas.paper.subarray(start,start+256).includes(light),site+" paper lost its material");
+      coverage.set(material,(coverage.get(material)||0)+1);
+    }
+    assert.ok([...coverage.values()].filter(n=>n>=20).length>=3,site+" lacks distinct panels");
+  }
+});
+
 test("each exhaust plume originates at an engine bell on its own airframe", () => {
   for(const site of rockets) {
     const {xyz,vehicle,engines}=pads[site].mesh;

@@ -90,10 +90,15 @@ function wing({point,quad,ledge},dx,dz,width,stations,bands) {
     // fin is seen head-on the steep face keeps the color of its skin.
     const steps=Math.ceil(abs(h0-h1)/.47) || 1;
     const [,trim,lit]=bands.at(-1);
+    const enamel=lit ? bands.at(-2)[1] : trim;
     for(let j=0;j<steps;j++) {
       const a=r0+j*(r1-r0)/steps,b=r0+(j+1)*(r1-r0)/steps;
       const y=h0+j*(h1-h0)/steps, next=h0+(j+1)*(h1-h0)/steps;
-      ledge([rim(a,-half),rim(b,-half),rim(b,half),rim(a,half)],y);
+      // The visible leading edge is usually a narrow painted cap. Where
+      // its last skin band is emissive, use the adjacent enamel over the
+      // bulk of the edge and leave the lamp at the outboard tip.
+      const cap=k===stations.length-1 && j===steps-1 ? trim : enamel;
+      ledge([rim(a,-half),rim(b,-half),rim(b,half),rim(a,half)],y,cap);
       quad(corner(b,next,-half),corner(b,next,half),corner(b,y,half),corner(b,y,-half),trim,dx,0,dz,lit);
       for(const s of [-1,1]) {
         const c=corner(b,y,s*half);
@@ -296,9 +301,45 @@ function lunar(tools) {
   return engines;
 }
 
+// Enamel on the broad upper skins of the four types of stabiliser. The
+// leading tips, root rails, and inset panels share their colours with the
+// fairings and the narrow fin skins. A few adjoining cells belong to each
+// panel so these details remain visible in plan view.
+function vanePaint(site,x,z,limit) {
+  const u=max(abs(x),abs(z)),v=min(abs(x),abs(z));
+  const high=x*z>0, edge=limit-u;
+  const rail=v<=1, channel=v>=9 && v<12;
+  const joint=edge%6===0, panel=Math.floor((u+2)/6)%3;
+  if(site==="harbor") {
+    if(edge<=1 || edge===6) return orange;
+    if(rail || channel) return ink;
+    if(joint) return seam;
+    if(high && v>5 && u-v<5) return 0xe55b1d;
+    return panel===0 ? silver : panel===1 ? white : 0xaec0ce;
+  }
+  if(site==="polar") {
+    if(edge<=1 || edge===6) return 0x00878e;
+    if(rail) return 0x0b1d36;
+    if(channel) return high ? 0x00878e : 0x2c778e;
+    if(joint) return steel;
+    return panel===0 ? 0x80fff2 : panel===1 ? 0xebffff : 0xb9c6d4;
+  }
+  if(site==="mesa") {
+    if(edge<=1 || channel) return 0x821427;
+    if(edge===6 || rail || joint) return 0xffbc47;
+    if(high && u-v<5) return 0xe3291b;
+    return panel===0 ? 0xffedc7 : panel===1 ? 0xe3291b : 0xb9c6d4;
+  }
+  // Lunar thermal blankets, blue radiator panels and gold edge rails.
+  if(edge<=1 || rail) return 0xd2902a;
+  if(channel) return 0x3463b6;
+  if(joint) return seam;
+  return panel===0 ? 0xf7b53f : panel===1 ? 0xb9c6d4 : 0x3463b6;
+}
+
 // The outer vanes complete the margin around the coded nose and wing
 // surfaces. Skip a vane only if the entire cell fits inside a fairing.
-function stabilizers({plate,quad,point},unit,limit,caps,{profile,trim,lip=1.08}) {
+function stabilizers({plate,quad,point},unit,limit,caps,{site,profile,trim,lip=1.08}) {
   const size=limit*2+1;
   const heights=new Float32Array(size*size);
   const index=(i,j)=>(j+limit)*size+i+limit;
@@ -312,7 +353,7 @@ function stabilizers({plate,quad,point},unit,limit,caps,{profile,trim,lip=1.08})
     const y=level(i,j);
     if(!y) continue;
     const x=i*unit,z=j*unit,d=unit/2;
-    plate(i,j,y,[[x-d,z-d],[x+d,z-d],[x+d,z+d],[x-d,z+d]]);
+    plate(i,j,y,[[x-d,z-d],[x+d,z-d],[x+d,z+d],[x-d,z+d]],vanePaint(site,i,j,limit));
     const edge=max(abs(i),abs(j)), rib=min(abs(i),abs(j));
     const color=edge===limit || edge===19 ? trim :
       rib<=1 || rib>=9 && rib<12 ? steel : edge%6===0 ? ink : 0xaec0ce;
@@ -356,6 +397,6 @@ export function buildRocket(site,tools,unit,limit) {
     caps.push([x,z,r*cos(PI/n)]);
     tools.fairing(x,z,r,y,h,levels,n,curve,band);
   }});
-  stabilizers(tools,unit,limit,caps,vehicle);
+  stabilizers(tools,unit,limit,caps,{...vehicle,site});
   return engines;
 }

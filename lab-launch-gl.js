@@ -142,16 +142,25 @@ bool isDark(ivec2 p) {
   if(any(lessThan(p,ivec2(0))) || any(greaterThanEqual(p,ivec2(41)))) return false;
   return texelFetch(tiles,p,0).g<.5;
 }
-#else
+#endif
 uniform highp sampler2D relief;
 uniform highp sampler2D swatches;
-#endif
 vec3 inlay(vec3 surface, vec3 tone, ivec2 p) {
-  float amount=1.-smoothstep(.06,.82,orbit.w);
+#ifdef MACHINE
+  float amount=1.-smoothstep(.18,.82,orbit.w);
+#else
+  float amount=1.;
+#endif
   if(amount<=0.) return tone;
   if(all(greaterThanEqual(p,ivec2(0))) && all(lessThan(p,ivec2(41))) &&
     ((p.x<8 && (p.y<8 || p.y>32)) || (p.x>32 && p.y<8) ||
       all(lessThanEqual(abs(p-34),ivec2(2))))) return tone;
+  // Same material and relief as the software renderer. Only the robot
+  // replaces the baked light with its live metal reflections.
+  int size=textureSize(relief,0).x;
+  ivec2 pos=ivec2(clamp((address+5.)*(float(size)/51.),0.,float(size-1)));
+  ivec2 sampleRG=ivec2(texelFetch(relief,pos,0).rg*255.+.5);
+  int shade=sampleRG.x;
 #ifdef MACHINE
   vec2 xz=(address-20.5)*.3;
   float strip=xz.x+.62*xz.y+orbit.w*5.;
@@ -168,17 +177,12 @@ vec3 inlay(vec3 surface, vec3 tone, ivec2 p) {
     if(uv.y>.865 && !isDark(p+ivec2(0,1))) rim+=(uv.y-.865)*4.;
   }
   float v=clamp((l-.12)*1.23+(world.y-14.)*.054+glow+rim,0.,1.);
-  vec3 finish=dark ? vec3(3.,15.,27.)+vec3(22.,23.,23.)*v :
-    vec3(201.,235.,253.)+vec3(53.,19.,-9.)*v;
-  return mix(tone,finish/255.,amount);
-#else
-  // Read the shade from the same relief map as the software renderer.
-  int size=textureSize(relief,0).x;
-  ivec2 uv=ivec2(clamp((address+5.)*(float(size)/51.),0.,float(size-1)));
-  int shade=int(texelFetch(relief,uv,0).r*255.+.5);
-  vec3 finish=texelFetch(swatches,ivec2(shade,tone.g<.5 ? 0 : 1),0).rgb;
-  return mix(tone,finish,amount);
+  shade=int(255.*v+.5);
 #endif
+  int bank=textureSize(swatches,0).y/2;
+  int row=sampleRG.y+(tone.g<.5 ? 0 : bank);
+  vec3 finish=texelFetch(swatches,ivec2(shade,row),0).rgb;
+  return mix(tone,finish,amount);
 }
 void main() {
 #ifdef MACHINE
@@ -309,13 +313,12 @@ export function createLaunchGL(mesh,onLoss) {
       gl.uniform4fv(uniform("lights[0]"),lights);
       atlas(1,"metal",gl.RGBA8,256,256,gl.RGBA,gl.UNSIGNED_BYTE,texture);
       atlas(2,"shadows",gl.R32F,size,size*2,gl.RED,gl.FLOAT,shadows);
-    } else {
-      const {size,relief,ink,paper}=mesh.atlas;
-      const swatches=new Uint32Array(512);
-      swatches.set(ink); swatches.set(paper,256);
-      atlas(1,"relief",gl.R8,size,size,gl.RED,gl.UNSIGNED_BYTE,relief);
-      atlas(2,"swatches",gl.RGBA8,256,2,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array(swatches.buffer));
     }
+    const {size,surface,ink,paper:ground}=mesh.atlas;
+    const swatches=new Uint32Array(ink.length*2);
+    swatches.set(ink); swatches.set(ground,ink.length);
+    atlas(3,"relief",gl.RG8,size,size,gl.RG,gl.UNSIGNED_BYTE,surface);
+    atlas(4,"swatches",gl.RGBA8,256,swatches.length/256,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array(swatches.buffer));
     gl.activeTexture(gl.TEXTURE0);
     const transforms=mesh.rig && uniform("transforms[0]");
     const orbit=uniform("orbit"),viewport=uniform("viewport"),lift=uniform("lift"),shade=uniform("shade");
