@@ -20,7 +20,7 @@ class Element {
 function setup({ rpc, loadScene, origin = "https://example.test", settings = new Map(), random = () => .3, storageOff = false } = {}) {
   let now = 1000000, interval, joined = 0;
   class Clock extends Date { static now() { return now; } }
-  const keys = ["Action", "Revoke", "Stage", "Status", "Hint", "Time", "Label", "Room", "Qr", "Plain", "SceneName", "Close", "Faces", "Rotate", "Side", "Tilt", "Unavailable", "Prev", "Next", "Location", "Species", "Index"];
+  const keys = ["Action", "Revoke", "Stage", "Status", "Hint", "Time", "Label", "Room", "Qr", "Plain", "Icon", "SceneName", "Close", "Faces", "Rotate", "Side", "Tilt", "Unavailable", "Prev", "Next", "Location", "Species", "Index"];
   const nodes = Object.fromEntries(keys.map(k => [k, new Element()]));
   const dialog = new Element();
   const doc = new Element();
@@ -351,13 +351,17 @@ test("the invitation has no controls for choosing or redrawing a site", () => {
 
 test("each fresh opening randomly selects a site and passes it to the scene", async () => {
   for (const [value, site, name] of [
-    [0,"harbor","海上発射基地"], [.25,"polar","極光の雪原"],
-    [.5,"mesa","夕陽の峡谷"], [.75,"lunar","月面基地"]
+    [0,"harbor","海上発射基地"], [.125,"polar","極光の雪原"],
+    [.25,"mesa","夕陽の峡谷"], [.375,"lunar","月面基地"],
+    [.5,"pagoda","桜の五重塔"], [.625,"clock","港の天文時計塔"],
+    [.75,"mecha","月面の整備ロボット"], [.875,"jelly","極光の発光クラゲ"]
   ]) {
     const s = setup({ random: () => value });
     s.api.setScope("member"); s.api.open(); await settle();
     assert.equal(s.dialog.dataset.site, site);
     assert.equal(s.nodes.Location.textContent, name);
+    assert.ok(s.nodes.Icon.attrs.d);
+    assert.equal(s.nodes.Stage.attrs["aria-label"].includes("ロケット"),value<.5);
     assert.deepEqual(s.createdSites, [site]);
     assert.equal(s.settings.get("shukatsu-launch-site"), site);
   }
@@ -374,14 +378,14 @@ test("new openings exclude the last site, including after a reload", async () =>
   await s.nodes.Close.fire("click");
   value = .999;
   s.api.open(); await settle();
-  assert.equal(s.dialog.dataset.site, "lunar");
-  assert.deepEqual(s.createdSites, ["polar","lunar"]);
+  assert.equal(s.dialog.dataset.site, "jelly");
+  assert.deepEqual(s.createdSites, ["polar","jelly"]);
   assert.equal(draws, 2);
   const reloaded = setup({ settings, random });
   reloaded.api.setScope("member"); reloaded.api.open(); await settle();
-  assert.equal(reloaded.dialog.dataset.site, "mesa");
-  assert.deepEqual(reloaded.createdSites, ["mesa"]);
-  assert.equal(settings.get("shukatsu-launch-site"), "mesa");
+  assert.equal(reloaded.dialog.dataset.site, "mecha");
+  assert.deepEqual(reloaded.createdSites, ["mecha"]);
+  assert.equal(settings.get("shukatsu-launch-site"), "mecha");
 });
 
 test("rotating, issuing, and reopening an active invitation keep its site", async () => {
@@ -395,8 +399,8 @@ test("rotating, issuing, and reopening an active invitation keep its site", asyn
   const code = s.scenes.at(-1)[3];
   await s.nodes.Side.fire("click");
   await s.nodes.Close.fire("click"); s.api.open(); await settle();
-  assert.equal(s.dialog.dataset.site, "mesa");
-  assert.deepEqual(s.createdSites, ["mesa","mesa"]);
+  assert.equal(s.dialog.dataset.site, "pagoda");
+  assert.deepEqual(s.createdSites, ["pagoda","pagoda"]);
   assert.equal(draws, 1);
   assert.ok(code);
   assert.equal(s.calls.filter(([name]) => name === "lab_issue_invite").length, 1);
@@ -408,4 +412,18 @@ test("random selection still avoids repeats when storage is unavailable", async 
   assert.equal(s.dialog.dataset.site, "harbor");
   await s.nodes.Close.fire("click"); s.api.open(); await settle();
   assert.equal(s.dialog.dataset.site, "polar");
+});
+
+test("each new scene welcomes a member with its own effect and no active QR", async () => {
+  for(const [draw,keyword] of [[.51,"桜"],[.64,"金色"],[.76,"動力炉"],[.89,"泡"]]) {
+    const s=setup({random:()=>draw, rpc:async name=>name==="lab_issue_invite"
+      ? {data:{id,token,expires_at:new Date(99999999).toISOString()}} : {data:"used"}});
+    s.api.setScope("member"); s.api.open(); await settle();
+    await s.nodes.Action.fire("click");
+    await s.tick(5000);
+    assert.ok(s.nodes.Hint.textContent.includes(keyword));
+    assert.equal(s.dialog.dataset.scanning,"false");
+    assert.equal(s.nodes.Qr.width,1);
+    assert.deepEqual(s.scenes.at(-1),["view",false,true,null]);
+  }
 });

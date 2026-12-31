@@ -137,3 +137,18 @@ test("failed images still allow painting, and late loads after disposal are igno
   assert.equal(pending.requests(), 0);
   assert.equal(pending.strip.width, 1);
 });
+
+test("each miniature loads only its matching landscape and leaves no background under the QR", () => {
+  for(const [model,sky] of Object.entries({pagoda:"mesa",clock:"harbor",mecha:"lunar",jelly:"polar"})) {
+    const h=setup(model);
+    assert.equal(h.images.length,2);
+    assert.equal(h.images[0].src,"./assets/lab-"+sky+".webp");
+    h.images.forEach(i=>i.fire("load"));
+    h.sky.paint(h.ctx,camera(380,315,0,0,0,model),2);
+    assert.ok(h.calls.some(c=>c.key==="drawImage" && c.args[0]===h.strip));
+    h.calls.length=0;
+    h.sky.paint(h.ctx,camera(380,315,0,1,0,model),2);
+    assert.ok(!h.calls.some(c=>c.key==="drawImage"));
+    h.sky.destroy();
+  }
+});

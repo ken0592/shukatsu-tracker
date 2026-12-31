@@ -3,7 +3,9 @@ const assert = require("node:assert/strict");
 const { buildPad, camera, renderPad, drawLaunch } = require("../lab-launch.js");
 const { matrix } = require("../lab-invite-qr.js");
 
-const sites = ["harbor","polar","mesa","lunar"];
+const rockets = ["harbor","polar","mesa","lunar"];
+const landmarks = ["pagoda","clock","mecha","jelly"];
+const sites = [...rockets,...landmarks];
 const pads = Object.fromEntries(sites.map(site=>[site,buildPad(site)]));
 const pad = pads.harbor, mesh = pad.mesh;
 const sample = matrix("https://example.test/#lab=ABCDEFGHIJKLMNOPQRSTUV");
@@ -14,14 +16,22 @@ function frame(w,h,source=pad) {
   return source.frame(w,h,{data:new Uint8ClampedArray(w*h*4)});
 }
 
-test("side rotation keeps a constant lens and overhead scans use the exact original framing", () => {
-  for(const [w,h] of [[320,370],[740,530],[285,530]]) {
+test("side rotation keeps a constant lens and scans land on whole pixels without cropping", () => {
+  for(const [w,h] of [[320,370],[740,530],[285,530],[390,430],[391,427]]) {
     const scale=camera(w,h,0,0).scale;
     for(let i=1;i<=80;i++) {
       const yaw=i*Math.PI/40;
       assert.equal(camera(w,h,yaw,0).scale,scale);
-      if(i%20===0)
-        assert.ok(Math.abs(camera(w,h,yaw,1).scale-Math.min(w,h)/(53.2*unit))<1e-8);
+      if(i%20===0) {
+        const {cx,cy,scale}=camera(w,h,yaw,1);
+        const pitch=scale*unit;
+        assert.ok(Math.abs(pitch-Math.round(pitch))<1e-8);
+        for(const [center,size] of [[cx,w],[cy,h]]) {
+          const start=center-pitch*25.5;
+          assert.ok(start>=-1e-8 && start+pitch*51<=size+1e-8);
+          assert.ok(Math.abs(start-Math.round(start))<1e-8);
+        }
+      }
     }
   }
 });
@@ -58,8 +68,11 @@ test("GPU motion ends on a native scan, clears it on return and recovers from GP
   assert.equal(ctx.image,layer);
   draw(.75);
   assert.ok(cache.frame.w<760);
+  draw(1,true);
+  const movingScale=cache.view.scale*760/cache.frame.w;
   draw(1,false);
   assert.equal(cache.frame.w,760);
+  assert.ok(Math.abs(movingScale-cache.view.scale)<1e-6);
   assert.equal(cache.frame.colors[230*760+380],expected(mesh.qr,0,0,0));
 });
 
@@ -71,11 +84,11 @@ function expected(qr,x,z,turn,code=sample) {
   return qr.ink[(j+20)*41+i+20];
 }
 
-test("every vehicle carries the exact QR and five modules of quiet border at each quarter turn", () => {
+test("every model carries the exact QR and five modules of quiet border at each quarter turn", () => {
   for(const site of sites) for(const [w,h] of [[561,432],[320,441]]) {
     const source=pads[site], model=source.mesh, f=frame(w,h,source);
     for(let turn=0;turn<4;turn++) {
-      const view=camera(w,h,turn*Math.PI/2,1);
+      const view=camera(w,h,turn*Math.PI/2,1,0,site);
       renderPad(model,f,view,sample);
       const {scale,cx,cy}=view;
       for(let z=-25;z<=25;z++) for(let x=-25;x<=25;x++) {
@@ -87,20 +100,20 @@ test("every vehicle carries the exact QR and five modules of quiet border at eac
   }
 });
 
-test("every pixel of the QR and quiet border uses the correct paint on every vehicle", () => {
-  // At this non-integral scale no pixel centre lands on a module boundary.
-  const w=316, h=346;
+test("every pixel of the QR and quiet border uses the correct paint on every model", () => {
+  // Include a small fallback surface, integer module sizes and odd-sized viewports.
   const light=sample.map(row=>row.map(()=>false));
   const dark=sample.map(row=>row.map(()=>true));
-  for(const site of sites) {
+  for(const site of sites) for(const [w,h] of [[252,346],[316,346],[391,427]]) {
     const source=pads[site], {mesh}=source, f=frame(w,h,source);
     for(let turn=0;turn<4;turn++) {
-      const view=camera(w,h,turn*Math.PI/2,1);
+      const view=camera(w,h,turn*Math.PI/2,1,0,site);
       const pitch=view.scale*unit;
-      const half=Math.round(25.5*pitch);
+      const startX=Math.round(view.cx-25.5*pitch), endX=Math.round(view.cx+25.5*pitch);
+      const startY=Math.round(view.cy-25.5*pitch), endY=Math.round(view.cy+25.5*pitch);
       for(const code of [light,dark,sample]) {
         renderPad(mesh,f,view,code);
-        for(let v=h/2-half;v<h/2+half;v++) for(let u=w/2-half;u<w/2+half;u++) {
+        for(let v=startY;v<endY;v++) for(let u=startX;u<endX;u++) {
           const x=Math.round((u+.5-view.cx)/pitch), z=Math.round((v+.5-view.cy)/pitch);
           assert.equal(f.colors[v*w+u],expected(mesh.qr,x,z,turn,code),
             site+" turn "+turn+" pixel "+u+","+v);
@@ -111,7 +124,7 @@ test("every pixel of the QR and quiet border uses the correct paint on every veh
 });
 
 test("each exhaust plume originates at an engine bell on its own airframe", () => {
-  for(const site of sites) {
+  for(const site of rockets) {
     const {xyz,vehicle,engines}=pads[site].mesh;
     assert.equal(engines.length,{harbor:5,polar:3,mesa:1,lunar:5}[site]);
     for(const [x,z,r] of engines) {
@@ -149,11 +162,11 @@ test("each site has its own high-contrast inks and a uniform quiet zone", () => 
       assert.ok((light+.05)/(luminance(ink)+.05)>=7,site);
     }
   }
-  assert.equal(papers.size,4);
-  assert.equal(inks.size,4);
+  assert.equal(papers.size,sites.length);
+  assert.equal(inks.size,sites.length);
 });
 
-test("all four vehicles have distinct front silhouettes", () => {
+test("all models have distinct front silhouettes", () => {
   const masks=[];
   for(const site of sites) {
     const source=pads[site], model=source.mesh;
@@ -170,8 +183,8 @@ test("all four vehicles have distinct front silhouettes", () => {
   }
 });
 
-test("every site has a physical rocket face for every QR module", () => {
-  for(const site of sites) {
+test("every rocket has a physical face for every QR module", () => {
+  for(const site of rockets) {
     const {mesh}=pads[site];
     const seen=new Set();
     assert.ok(mesh.firstFace>0 && mesh.firstFace%5===0 && mesh.vehicle>0);
@@ -225,12 +238,12 @@ test("orbiting leaves geometry and paint fixed while the projected positions cha
   }
 });
 
-test("every rocket stays in frame throughout orbit, pitch and liftoff", () => {
+test("every model stays in frame throughout orbit, pitch and liftoff", () => {
   for(const site of sites) {
     const {mesh}=pads[site], {xyz,vehicle}=mesh;
     for(let i=0;i<8;i++) for(let j=0;j<=10;j++) {
       const yaw=i*Math.PI/4, t=j/10;
-      const {c,s,up,side}=camera(1,1,yaw,t);
+      const {c,s,up,side}=camera(1,1,yaw,t,0,site);
       // Project the actual vehicle vertices once. Scale and lift are applied
       // below for each viewport without rasterizing the scene.
       let left=Infinity,right=-Infinity,top=Infinity,bottom=-Infinity;
@@ -240,8 +253,8 @@ test("every rocket stays in frame throughout orbit, pitch and liftoff", () => {
         left=Math.min(left,u); right=Math.max(right,u);
         top=Math.min(top,v); bottom=Math.max(bottom,v);
       }
-      for(const [w,h] of [[194,295],[285,185]]) for(const lift of [0,9.5]) {
-        const {scale,cx,cy}=camera(w,h,yaw,t,lift);
+      for(const [w,h] of [[194,295],[285,185]]) for(const lift of mesh.mapped ? [0] : [0,9.5]) {
+        const {scale,cx,cy}=camera(w,h,yaw,t,lift,site);
         const margin=Math.min(cx+scale*left,w-cx-scale*right,
           cy+scale*(top-side*lift),h-cy-scale*(bottom-side*lift));
         assert.ok(margin>=0,site+" out of frame at yaw "+i+", pitch "+j+", lift "+lift);

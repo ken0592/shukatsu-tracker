@@ -6,16 +6,20 @@ layout(location=0) in vec3 position;
 layout(location=1) in uint paint;
 uniform vec4 orbit;    // heading cos/sin, pitch sin/cos
 uniform vec4 viewport; // world-to-clip scale and origin
-uniform float lift, shade, light, pixelsPerUnit;
+uniform float lift, shade, light, pixelsPerUnit, inkStrength;
 uniform int vehicle;
 uniform sampler2D tiles;
 flat out vec3 color;
+out vec2 address;
+flat out float ink;
 void main() {
   bool rocket = light == 0. && gl_VertexID >= vehicle;
   float y = position.y + (rocket ? lift : 0.);
   float d = dot(position.xz,orbit.yx);
   vec2 xy = vec2(dot(position.xz,vec2(orbit.x,-orbit.y)), orbit.w*y-orbit.z*d);
   gl_Position = vec4(viewport.zw + viewport.xy*xy, -(orbit.w*d+orbit.z*y)/80., 1.);
+  address = position.xz/.3+20.5;
+  ink = rocket && (paint>>24)==1u ? inkStrength : 0.;
   if (light > 0.) {
     gl_Position.z -= 1.2/80.;
     gl_PointSize = float(paint>>24) * pixelsPerUnit/16.;
@@ -30,10 +34,18 @@ void main() {
 const fragment = `#version 300 es
 precision highp float;
 flat in vec3 color;
+in vec2 address;
+flat in float ink;
+uniform sampler2D tiles;
+uniform vec3 paper;
 uniform float light;
 out vec4 pixel;
 void main() {
-  if (light == 0.) {
+  if (ink > 0.) {
+    ivec2 p=ivec2(floor(address));
+    bool inside=all(greaterThanEqual(p,ivec2(0))) && all(lessThan(p,ivec2(41)));
+    pixel=vec4(mix(color,inside ? texelFetch(tiles,p,0).rgb : paper,ink),1.);
+  } else if (light == 0.) {
     pixel = vec4(color,1.);
   } else {
     float r = 2.*length(gl_PointCoord-.5);
@@ -108,8 +120,10 @@ export function createLaunchGL(mesh,onLoss) {
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
     const uniform=name=>gl.getUniformLocation(program,name);
     const orbit=uniform("orbit"),viewport=uniform("viewport"),lift=uniform("lift"),shade=uniform("shade");
-    const light=uniform("light"), pixelsPerUnit=uniform("pixelsPerUnit");
+    const light=uniform("light"), pixelsPerUnit=uniform("pixelsPerUnit"), strength=uniform("inkStrength");
     gl.uniform1i(uniform("vehicle"),vehicle);
+    const paper=mesh.qr.paper;
+    gl.uniform3f(uniform("paper"),(paper&255)/255,(paper>>8&255)/255,(paper>>16&255)/255);
     gl.blendFunc(gl.ONE,gl.ONE);
     const pixels=new Uint32Array(41*41),bytes=new Uint8Array(pixels.buffer);
     if(gl.getError()!==gl.NO_ERROR) { release(); return null; }
@@ -117,7 +131,7 @@ export function createLaunchGL(mesh,onLoss) {
     let previous;
     return {
       canvas,
-      draw(view,grid,dimming,glow) {
+      draw(view,grid,dimming,glow,inkStrength) {
         if(gl.isContextLost()) return false;
         const {w,h,c,s,up,side,scale,cx,cy}=view;
         if(canvas.width!==w || canvas.height!==h) {
@@ -134,6 +148,7 @@ export function createLaunchGL(mesh,onLoss) {
         gl.uniform4f(orbit,c,s,up,side);
         gl.uniform4f(viewport,2*scale/w,2*scale/h,2*cx/w-1,1-2*cy/h);
         gl.uniform1f(lift,view.lift);
+        gl.uniform1f(strength,inkStrength);
         gl.uniform1f(shade,dimming);
         gl.uniform1f(light,0);
         gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);

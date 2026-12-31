@@ -22,6 +22,10 @@
 #labInvite[data-site="polar"] { --sky: #133a46; --tide: #8cf5dc; }
 #labInvite[data-site="mesa"] { --sky: #4a2b32; --tide: #ffbe86; }
 #labInvite[data-site="lunar"] { --sky: #202b56; --tide: #b6cafe; }
+#labInvite[data-site="pagoda"] { --sky: #542332; --tide: #ffb9af; }
+#labInvite[data-site="clock"] { --sky: #1a414b; --tide: #ffcf80; }
+#labInvite[data-site="mecha"] { --sky: #203c4b; --tide: #83f4d0; }
+#labInvite[data-site="jelly"] { --sky: #362962; --tide: #cbb4ff; }
 #labInvite :is(h2,p) { margin: 0; }
 #labInvite h2 { margin-top: 6px; font-size: clamp(21px,2.5vw,30px); font-weight: 650; color: white; letter-spacing: .065em; }
 #inviteSceneName { font-size: 13px; letter-spacing: .13em; color: var(--tide); font-weight: 600; }

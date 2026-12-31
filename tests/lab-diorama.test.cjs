@@ -257,7 +257,7 @@ test("a short flick settles to the intended face even if the pointer outruns the
 });
 
 test("the assigned launch site stays fixed through rotation, tilt and QR display", () => {
-  for (const site of ["harbor","polar","mesa","lunar"]) {
+  for (const site of ["harbor","polar","mesa","lunar","pagoda","clock","mecha","jelly"]) {
     const h = setup(true, site);
     h.tick(16);
     h.room.step(1);

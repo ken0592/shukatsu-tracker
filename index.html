@@ -203,18 +203,18 @@
     <dialog id="labInvite" aria-labelledby="inviteTitle">
       <header>
         <div>
-          <p id="inviteSceneName"><svg viewBox="0 0 28 20" aria-hidden="true"><path d="M11 16V8q3-5 6 0v8M11 12l-3 4h3m6-4 3 4h-3M5 18h18M14 3V1"/></svg><span id="inviteLocation" aria-live="polite"></span></p>
+          <p id="inviteSceneName"><svg viewBox="0 0 28 20" aria-hidden="true"><path id="inviteIcon"/></svg><span id="inviteLocation" aria-live="polite"></span></p>
           <h2 id="inviteTitle">研究室に招待</h2>
         </div>
         <button class="invite-close" id="inviteClose" type="button" aria-label="招待画面を閉じる">×</button>
       </header>
       <div class="invite-studio">
-        <button class="invite-stage" id="inviteStage" type="button" aria-label="ロケットを真上から見る" aria-describedby="inviteHint">
+        <button class="invite-stage" id="inviteStage" type="button" aria-label="立体を真上から見る" aria-describedby="inviteHint">
           <canvas id="inviteRoom" aria-hidden="true"></canvas>
           <canvas id="inviteQr" hidden aria-hidden="true"></canvas>
-          <span id="inviteUnavailable" hidden>ロケットの表示を利用できません</span>
+          <span id="inviteUnavailable" hidden>立体表示を利用できません</span>
         </button>
-        <div id="inviteFaces" role="group" aria-label="ロケットを見る方向を切り替える">
+        <div id="inviteFaces" role="group" aria-label="立体を見る方向を切り替える">
           <div id="inviteRotate">
             <button id="invitePrev" type="button" aria-label="左に回す"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg></button>
             <div class="invite-species" aria-live="polite" aria-atomic="true"><span id="inviteIndex">01 / 04</span><strong id="inviteSpecies">正面</strong></div>

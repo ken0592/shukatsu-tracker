@@ -28,8 +28,19 @@
     }));
   }
 
-  const launchSites = {
-    harbor: "海上発射基地", polar: "極光の雪原", mesa: "夕陽の峡谷", lunar: "月面基地"
+  const rocket = { subject:"ロケット", welcome:"ロケットが飛び立ちました",
+    icon:"M11 16V8q3-5 6 0v8M11 12l-3 4h3m6-4 3 4h-3M5 18h18M14 3V1" };
+  const scenes = {
+    harbor:{ ...rocket, name:"海上発射基地" }, polar:{ ...rocket, name:"極光の雪原" },
+    mesa:{ ...rocket, name:"夕陽の峡谷" }, lunar:{ ...rocket, name:"月面基地" },
+    pagoda:{ name:"桜の五重塔", subject:"五重塔", welcome:"五重塔に桜が舞います",
+      icon:"M14 1v3M8 8l6-4 6 4H8Zm-2 5 8-4 8 4H6Zm-2 5 10-4 10 4H4Z" },
+    clock:{ name:"港の天文時計塔", subject:"時計塔", welcome:"時計塔から金色の光が広がります",
+      icon:"M22 10a8 8 0 1 1-16 0 8 8 0 1 1 16 0ZM14 4v6l4 2" },
+    mecha:{ name:"月面の整備ロボット", subject:"ロボット", welcome:"ロボットの動力炉が点灯しました",
+      icon:"M14 1v4M6 5h16v12H6zM10 9v3m8-3v3m-6 2h4M3 8v6m22-6v6" },
+    jelly:{ name:"極光の発光クラゲ", subject:"クラゲ", welcome:"クラゲの周りに光の泡が浮かびます",
+      icon:"M5 11a9 9 0 0 1 18 0q-2 2-5 0-4 2-8 0-3 2-5 0Zm5 1q2 2 0 6m4-6q-2 3 0 7m4-7q2 2 0 5" }
   };
 
   // Store only the last public scene ID, never the invitation.
@@ -38,7 +49,7 @@
     if (!previous) {
       try { previous = root.localStorage.getItem(key); } catch {}
     }
-    const choices = Object.keys(launchSites).filter(site => site !== previous);
+    const choices = Object.keys(scenes).filter(site => site !== previous);
     const site = choices[Math.floor(Math.random() * choices.length)];
     try { root.localStorage.setItem(key, site); } catch {}
     return site;
@@ -87,6 +98,7 @@
     }
     function render() {
       const done = mode === "used";
+      const {subject,welcome}=scenes[site];
       label.textContent = done ? "新しい仲間が参加しました" : active ? "1人だけ参加できます" : "プレビュー（招待未発行）";
       if (active) count();
       else time.textContent = done ? "参加完了" : "発行後10分間有効";
@@ -105,10 +117,10 @@
       prev.disabled = next.disabled = Boolean(busy);
       dialog.dataset.scanning = String(Boolean(active && (top || sceneHasInvite)));
       stage.hidden = false;
-      stage.setAttribute("aria-label", top ? unavailable ? "白黒QRを隠す" : "ロケットを横から見る" : active ? "招待QRを真上から見る" : "ロケットを真上からプレビュー");
+      stage.setAttribute("aria-label", top ? unavailable ? "白黒QRを隠す" : subject+"を横から見る" : active ? "招待QRを真上から見る" : subject+"を真上からプレビュー");
       hint.textContent = top ? active ? (plain || unavailable ? "白い余白までカメラに収めてください" : "白い余白まで写してください。読めないときは白黒QRへ") : "見本です。参加には招待QRを発行してください"
         : unavailable ? active ? "「QRを表示」で白黒QRを表示します" : "発行後は白黒QRを表示します"
-        : done ? "ロケットが飛び立ち、新しい仲間が参加しました"
+        : done ? "新しい仲間が参加しました。" + welcome
         : sceneHasInvite ? "タップで真上まで移動します"
         : "左右で回転 · 上下で視点変更 · タップで真上へ";
       if (plainButton) {
@@ -273,7 +285,8 @@
         site = randomSite(site);
       }
       dialog.dataset.site = site;
-      get("Location").textContent = launchSites[site];
+      get("Location").textContent = scenes[site].name;
+      get("Icon")?.setAttribute("d",scenes[site].icon);
       dialog.showModal();
       dialog.scrollTop = 0;
       if (active) {
