@@ -1,4 +1,4 @@
-const cacheName = "shukatsu-tracker-v153";
+const cacheName = "shukatsu-tracker-v154";
 const assets = [
   "./",
   "./index.html",
@@ -32,7 +32,7 @@ const assets = [
   "./lab-clock-ship.js",
   "./lab-hangar-floor.js",
   "./lab-ocean-life.js",
-  // The new dioramas fetch and cache their WebP pair only when first viewed.
+  // Additional panoramas and assets/lab-inlay/*.webp are cached on first use.
   "./assets/lab-harbor.webp",
   "./assets/lab-bridge.webp",
   "./assets/lab-polar.webp",

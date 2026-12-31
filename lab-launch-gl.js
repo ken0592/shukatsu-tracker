@@ -145,6 +145,8 @@ bool isDark(ivec2 p) {
 #endif
 uniform highp sampler2D relief;
 uniform highp sampler2D swatches;
+uniform highp sampler2D artwork;
+uniform float focus;
 vec3 inlay(vec3 surface, vec3 tone, ivec2 p) {
 #ifdef MACHINE
   float amount=1.-smoothstep(.18,.82,orbit.w);
@@ -152,9 +154,12 @@ vec3 inlay(vec3 surface, vec3 tone, ivec2 p) {
   float amount=1.;
 #endif
   if(amount<=0.) return tone;
-  if(all(greaterThanEqual(p,ivec2(0))) && all(lessThan(p,ivec2(41))) &&
+  bool inside=all(greaterThanEqual(p,ivec2(0))) && all(lessThan(p,ivec2(41)));
+  bool marker=inside &&
     ((p.x<8 && (p.y<8 || p.y>32)) || (p.x>32 && p.y<8) ||
-      all(lessThanEqual(abs(p-34),ivec2(2))))) return tone;
+      all(lessThanEqual(abs(p-34),ivec2(2))));
+  int span=textureSize(artwork,0).x;
+  if(marker && span==1) return tone;
   // Same material and relief as the software renderer. Only the robot
   // replaces the baked light with its live metal reflections.
   int size=textureSize(relief,0).x;
@@ -182,6 +187,19 @@ vec3 inlay(vec3 surface, vec3 tone, ivec2 p) {
   int bank=textureSize(swatches,0).y/2;
   int row=sampleRG.y+(tone.g<.5 ? 0 : bank);
   vec3 finish=texelFetch(swatches,ivec2(shade,row),0).rgb;
+  // The same local UVs follow a part through its entire flight. Layers
+  // hold the two possible exposures and the unexposed surface colour.
+  if(span>1) {
+    ivec2 uv=ivec2(clamp((address+5.)*(float(span)/51.),0.,float(span-1)));
+    vec3 exposed=texelFetch(artwork,uv+ivec2(0,tone.g<.5 ? 0 : span),0).rgb;
+    if(marker) {
+      bool core=(abs(p.x-3)<=1 && (abs(p.y-3)<=1 || abs(p.y-37)<=1)) ||
+        (abs(p.x-37)<=1 && abs(p.y-3)<=1);
+      return mix(tone,exposed,amount*(core ? .96-.80*min(1.,focus*3.) : .96));
+    }
+    vec3 paint=texelFetch(artwork,uv+ivec2(0,2*span),0).rgb;
+    finish=mix(mix(exposed,paint,smoothstep(.02,.45,orbit.w)),finish,inside ? .14+.54*focus : .40);
+  }
   return mix(tone,finish,amount);
 }
 void main() {
@@ -300,6 +318,7 @@ export function createLaunchGL(mesh,onLoss) {
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
     const uniform=name=>gl.getUniformLocation(program,name);
     const exposure=mesh.rig && uniform("exposure");
+    const focus=uniform("focus");
     function atlas(unit,name,format,w,h,channels,type,data) {
       gl.activeTexture(gl.TEXTURE0+unit);
       gl.bindTexture(gl.TEXTURE_2D,gl.createTexture());
@@ -319,6 +338,7 @@ export function createLaunchGL(mesh,onLoss) {
     swatches.set(ink); swatches.set(ground,ink.length);
     atlas(3,"relief",gl.RG8,size,size,gl.RG,gl.UNSIGNED_BYTE,surface);
     atlas(4,"swatches",gl.RGBA8,256,swatches.length/256,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array(swatches.buffer));
+    atlas(5,"artwork",gl.RGBA8,1,1,gl.RGBA,gl.UNSIGNED_BYTE,null);
     gl.activeTexture(gl.TEXTURE0);
     const transforms=mesh.rig && uniform("transforms[0]");
     const orbit=uniform("orbit"),viewport=uniform("viewport"),lift=uniform("lift"),shade=uniform("shade");
@@ -330,7 +350,7 @@ export function createLaunchGL(mesh,onLoss) {
     const pixels=new Uint32Array(41*41),bytes=new Uint8Array(pixels.buffer);
     if(gl.getError()!==gl.NO_ERROR) { release(); return null; }
     canvas.addEventListener("webglcontextlost",onLoss,{once:true});
-    let previous;
+    let previous,uploaded;
     return {
       canvas,
       draw(view,grid,dimming,glow,inkStrength) {
@@ -341,6 +361,14 @@ export function createLaunchGL(mesh,onLoss) {
           if(gl.drawingBufferWidth!==w || gl.drawingBufferHeight!==h) return false;
           gl.viewport(0,0,w,h);
         }
+        const art=mesh.atlas.art;
+        if(art && uploaded!==art) {
+          gl.activeTexture(gl.TEXTURE5);
+          gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,art.size,art.size*3,0,gl.RGBA,
+            gl.UNSIGNED_BYTE,new Uint8Array(art.layers.buffer));
+          gl.activeTexture(gl.TEXTURE0);
+          uploaded=art;
+        }
         if(previous!==grid) {
           for(let i=0;i<pixels.length;i++)
             pixels[i]=grid[Math.floor(i/41)][i%41] ? mesh.qr.ink[i] : mesh.qr.paper;
@@ -350,6 +378,7 @@ export function createLaunchGL(mesh,onLoss) {
         gl.uniform4f(orbit,c,s,up,side);
         gl.uniform4f(viewport,2*scale/w,2*scale/h,2*cx/w-1,1-2*cy/h);
         gl.uniform1f(lift,view.lift);
+        gl.uniform1f(focus,view.focus);
         if(mesh.rig) {
           gl.uniformMatrix4fv(transforms,false,mesh.rig.update(view.t));
           const fade=Math.min(1,Math.max(0,1-(view.t-.022)*8.7));

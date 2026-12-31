@@ -62,6 +62,69 @@ function ramps(offset) {
 }
 const ink=ramps(0),paper=ramps(2);
 
+// The artwork contains no QR data. Bake the same detail under both possible
+// exposures once. A new invitation only changes the 41 x 41 grid.
+// The last layer is the unexposed paint seen at an oblique angle.
+const artDensity=12, artSize=51*artDensity, plane=artSize*artSize;
+const pack=(r,g,b)=>0xff000000 | (r+.5) | (g+.5)<<8 | (b+.5)<<16;
+const tint=(channel,l,scale,base)=>min(255,max(0,base+(channel-base)*scale+.42*(channel-l)));
+function blend(a,b,t) {
+  return pack(mix(a&255,b&255,t),mix(a>>8&255,b>>8&255,t),mix(a>>16&255,b>>16&255,t));
+}
+
+export function setArtwork(mesh,rgba) {
+  if(rgba.length!==4*plane) throw new RangeError("Invalid inlay dimensions");
+  const layers=new Uint32Array(plane*3);
+  const coverage=new Float32Array(artDensity*artDensity);
+  for(let i=0;i<coverage.length;i++) {
+    // Keep a clear core for the scanner. Between cores let the original
+    // highlights, veins and seams run across the boundaries of the cells.
+    const x=(i%artDensity+.5)/artDensity-.5,y=(floor(i/artDensity)+.5)/artDensity-.5;
+    const t=clamp((.625-sqrt(x*x+y*y))/.30);
+    coverage[i]=.64+.36*t*t*(3-2*t);
+  }
+  for(let y=0,k=0;y<artSize;y++) for(let x=0;x<artSize;x++,k++) {
+    const r=rgba[4*k],g=rgba[4*k+1],b=rgba[4*k+2];
+    const base=pack(r,g,b),l=.25*r+.57*g+.18*b;
+    // Compress highlights towards black or lift shadows towards white.
+    // Restore part of the lost chroma around the new luminance so that
+    // luminous veins and painted panels keep their colour on both sides.
+    const shadow=min(1,.23+19/max(1,l));
+    const shine=min(1,.21+10/max(1,255-l));
+    const i=floor(x/artDensity)-5,j=floor(y/artDensity)-5;
+    const fixed=i<0 || j<0 || i>=41 || j>=41 || i===6 || j===6 || marker(i,j);
+    const weight=fixed ? 1 : coverage[y%artDensity*artDensity+x%artDensity];
+    const dark=pack(tint(r,l,shadow,0),tint(g,l,shadow,0),tint(b,l,shadow,0));
+    const light=pack(tint(r,l,shine,255),tint(g,l,shine,255),tint(b,l,shine,255));
+    layers[k]=blend(base,dark,weight);
+    layers[k+plane]=blend(base,light,weight);
+    layers[k+plane*2]=base;
+  }
+  mesh.atlas.art={size:artSize,layers};
+}
+
+// A missing/blocked optional WebP leaves the procedural material intact.
+// A late image must never repaint a different room or a destroyed canvas.
+export function loadArtwork(cache,site) {
+  if(typeof Image==="undefined") return;
+  const {pad}=cache, image=new Image();
+  image.decoding="async";
+  image.onload=()=>{
+    if(cache.pad!==pad) return;
+    const canvas=document.createElement("canvas");
+    canvas.width=canvas.height=artSize;
+    try {
+      const ctx=canvas.getContext("2d");
+      ctx.drawImage(image,0,0,artSize,artSize);
+      setArtwork(pad.mesh,ctx.getImageData(0,0,artSize,artSize).data);
+    } catch { return; }
+    finally { canvas.width=canvas.height=1; }
+    cache.view=null;
+    cache.request?.();
+  };
+  image.src="./assets/lab-inlay/"+site+".webp";
+}
+
 // Project the solid once in local space, independently of the invitation.
 // One RG texel stores relief lighting and the enamel of the visible part.
 // No invitation data is stored in the surface map.
@@ -109,16 +172,20 @@ export function prepareInlay(mesh,site,project,triangle,unit) {
   return {size,surface,ink,paper};
 }
 
+function marker(i,j) {
+  return (i<8 && (j<8 || j>32)) || (i>32 && j<8) || (abs(i-34)<=2 && abs(j-34)<=2);
+}
+
 // Sample inside the original cell, never across its boundary. The static
 // motifs use precomputed shading. Moving metal keeps its live reflections.
-export function inlay({atlas,qr,rig},grid,u,v,paint,y,amount,side) {
+export function inlay({atlas,qr,rig},grid,u,v,paint,y,amount,side,focus=0) {
   const i=floor(u),j=floor(v);
   const inside=i>=0 && i<41 && j>=0 && j<41;
   const dark=inside && grid[j][i];
   const color=dark ? qr.ink[41*j+i] : qr.paper;
-  // Keep the three finder sockets, separators and alignment mark matte.
-  if(!amount || (inside && ((i<8 && (j<8 || j>32)) || (i>32 && j<8) ||
-    (abs(i-34)<=2 && abs(j-34)<=2)))) return color;
+  // Keep the finder sockets and alignment mark clear at every angle.
+  const fixed=inside && marker(i,j);
+  if(!amount || (fixed && !atlas.art)) return color;
   const a=min(size-1,max(0,floor((u+5)*density)));
   const b=min(size-1,max(0,floor((v+5)*density)));
   const k=2*(a+size*b), material=atlas.surface[k+1];
@@ -131,17 +198,28 @@ export function inlay({atlas,qr,rig},grid,u,v,paint,y,amount,side) {
     const glow=.36/(1+q*q)+.22/(1+w*w);
     let rim=0;
     if(dark) {
-      u-=i; v-=j;
-      if(u<.135 && !grid[j][i-1]) rim-=.34-u*2.5;
-      if(v<.135 && !grid[j-1]?.[i]) rim-=.34-v*2.5;
-      if(u>.865 && !grid[j][i+1]) rim+=(u-.865)*4;
-      if(v>.865 && !grid[j+1]?.[i]) rim+=(v-.865)*4;
+      const x=u-i,z=v-j;
+      if(x<.135 && !grid[j][i-1]) rim-=.34-x*2.5;
+      if(z<.135 && !grid[j-1]?.[i]) rim-=.34-z*2.5;
+      if(x>.865 && !grid[j][i+1]) rim+=(x-.865)*4;
+      if(z>.865 && !grid[j+1]?.[i]) rim+=(z-.865)*4;
     }
     light=Math.round(255*clamp((l-.12)*1.23+(y-14)*.054+glow+rim));
   }
-  const shade=(dark ? atlas.ink : atlas.paper)[material*256+light];
-  if(amount===1) return shade;
-  return 0xff000000 | (mix(color&255,shade&255,amount)+.5) |
-    (mix(color>>8&255,shade>>8&255,amount)+.5)<<8 |
-    (mix(color>>16&255,shade>>16&255,amount)+.5)<<16;
+  let shade=(dark ? atlas.ink : atlas.paper)[material*256+light];
+  if(atlas.art) {
+    const x=min(artSize-1,max(0,floor((u+5)*artDensity)));
+    const z=min(artSize-1,max(0,floor((v+5)*artDensity)));
+    const p=x+artSize*z,{layers}=atlas.art;
+    const exposure=layers[p+(dark ? 0 : plane)];
+    if(fixed) {
+      const core=(abs(i-3)<=1 && (abs(j-3)<=1 || abs(j-37)<=1)) ||
+        (abs(i-37)<=1 && abs(j-3)<=1);
+      return blend(color,exposure,amount*(core ? .96-.80*min(1,focus*3) : .96));
+    }
+    const t=clamp((side-.02)/.43);
+    const enamel=t ? blend(exposure,layers[p+2*plane],t*t*(3-2*t)) : exposure;
+    shade=blend(enamel,shade,inside ? .14+.54*focus : .40);
+  }
+  return amount===1 ? shade : blend(color,shade,amount);
 }

@@ -1,5 +1,5 @@
 import { prepareMetal, shadeMetal } from "./lab-metal.js";
-import { prepareInlay, inlay } from "./lab-inlay.js";
+import { prepareInlay, inlay, loadArtwork } from "./lab-inlay.js";
 import { buildPort } from "./lab-port.js";
 import { buildPolar } from "./lab-polar.js";
 import { buildMesa } from "./lab-mesa.js";
@@ -396,7 +396,12 @@ export function camera(w,h,yaw,t,lift=0,site="harbor") {
   const scale=h/softMax(mix(spanX,63,orbit)*h/w,mix(spanY,64,orbit),3.2*(1-t));
   const target=(folding ? mix(height/2+(.14*framing-.5)*side,24.1-6.3*phase(t,.38,.53),orbit) :
     height ? height/2-1.25*side : 24-3*side)+lift*(1-.5*side);
-  return {w,h,c,s,up,side,scale,cx:center(w),cy:center(h)+target*side*scale,t,lift,facing};
+  // A large finder centre can fill a scanner's entire local threshold
+  // window. Limit internal glare at that scale. Use display pitch here
+  // so a lower resolution motion frame has the same finish as the scan.
+  const cellPixels=scale*unit;
+  const focus=(clamp((cellPixels-10)/2)+2*clamp((cellPixels-13)/8))/3;
+  return {w,h,c,s,up,side,scale,focus,cx:center(w),cy:center(h)+target*side*scale,t,lift,facing};
 }
 
 function project(mesh,frame,view) {
@@ -444,7 +449,7 @@ function triangle(p,w,h,z,colors,a,b,c,material) {
 // Invert the orthographic projection at the nearest visible surface. This
 // matches the GPU's interpolated X/Z coordinates, even across separate
 // buildings. Grazing light shows the underlying material through the ink.
-function mapInk(mesh,{w,colors,z},{cx,cy,s,c,scale,up,side,t},grid) {
+function mapInk(mesh,{w,colors,z},{cx,cy,s,c,scale,up,side,t,focus},grid) {
   const {rig,mapped}=mesh;
   const strength=mapped ? inkStrength(t,rig) : 1;
   // The robot is rearranging in flight. Its final colour map only
@@ -469,7 +474,7 @@ function mapInk(mesh,{w,colors,z},{cx,cy,s,c,scale,up,side,t},grid) {
       zz=m[k+8]*X+m[k+9]*Y+m[k+10]*Z;
     }
     const a=x/unit+20.5,b=zz/unit+20.5;
-    const color=inlay(mesh,grid,a,b,paint,z[p]*up-v*side,finishMix,side);
+    const color=inlay(mesh,grid,a,b,paint,z[p]*up-v*side,finishMix,side,focus);
     let weight=strength;
     if(rig && t<1 && tag>>5) {
       const inside=a>=0 && a<41 && b>=0 && b<41;
@@ -538,6 +543,7 @@ export function drawLaunch(ctx,{w:width,h:height,time,progress,yaw,arrival,grid,
     cache.gpu?.destroy();
     cache.site=site;
     cache.pad=buildPad(site);
+    loadArtwork(cache,site);
     cache.gpu=createLaunchGL(cache.pad.mesh,()=>{
       cache.gpu=null;
       cache.view=null;
