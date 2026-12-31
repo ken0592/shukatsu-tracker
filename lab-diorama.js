@@ -4,7 +4,7 @@ import { drawSky } from "./lab-sky.js";
 const clamp = v=>Math.max(0,Math.min(1,v));
 const smooth = t=>t*t*(3-2*t);
 const mix = (a,b,t)=>a+(b-a)*t;
-// Release, two counter-rotating flights and a staggered docking, then
+// Release, independent jet flights and staggered docking, then
 // hold the closed machine in profile before aligning the QR.
 const flightMs=2600, lockMs=400, alignMs=1300;
 const assemblyMs=flightMs+lockMs+alignMs;
@@ -26,7 +26,7 @@ function travel(from,goal,speed,start,dragged,folding) {
 function assembly(t) {
   const ms=t*assemblyMs, rate=.07/lockMs;
   if(ms<flightMs) {
-    // Ramp to cruising speed over the first 12% so the fast orbit
+    // Ramp to cruising speed over the first 12% so the crossing paths
     // occupies enough frames to distinguish individual components.
     const u=ms/flightMs, ramp=.12, brake=.24;
     const speed=(.64-rate*flightMs*brake/2)/(1-(ramp+brake)/2);

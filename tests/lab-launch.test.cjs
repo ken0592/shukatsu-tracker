@@ -363,29 +363,39 @@ test("data fragments ride with the hardware throughout release and reassembly",(
   }
 });
 
-test("13 rigid assemblies leave the chassis, circle in opposite directions and dock without crossing the floor",()=>{
+test("13 rigid assemblies fly independently and dock in different bays across the chassis",()=>{
   const {rig,xyz,vehicle}=pads.mecha.mesh;
   const flights=rig.filter(joint=>joint.pose.flight);
   assert.equal(flights.length,13);
-  assert.equal(flights.filter(j=>j.pose.flight.inner).length,4);
+  const landings=new Set(), crossings=new Map();
   for(const {pose} of flights) {
-    const {center:[x,y,z],inner,dock}=pose.flight;
+    const {name,center:[x,y,z],dock}=pose.flight;
     const matrix=new Float32Array(16);
-    let turn=0,previous;
-    for(let step=21;step<=44;step++) {
-      pose(step/100,matrix,0);
+    const at=t=>{
+      pose(t,matrix,0);
       const [a,b,c,,d,e,f,,g,h,i,,u,v,w]=matrix;
       const determinant=a*(e*i-f*h)-d*(b*i-c*h)+g*(b*f-c*e);
       assert.ok(Math.abs(determinant-1)<1e-5);
-      const X=a*x+d*y+g*z+u, Y=b*x+e*y+h*z+v;
-      const angle=Math.atan2(X,Y-24);
-      if(previous!==undefined) turn+=Math.atan2(Math.sin(angle-previous),Math.cos(angle-previous));
-      previous=angle;
+      return [a*x+d*y+g*z+u,b*x+e*y+h*z+v,c*x+f*y+i*z+w];
+    };
+    const [X,Y,Z]=at(0);
+    if(name==="helmet") assert.ok(z-Z>5 && Y-y>12);
+    else assert.ok(X*x<0 && Math.abs(x-X)>8,name+" crosses to the other side");
+    if(/Boot|Hip/.test(name)) assert.ok(y>11 && Y<9,"legs form the roof");
+    else if(name!=="helmet") assert.ok(y<7 && Y>10,"upper limbs and turbines form the base");
+    let far=0;
+    for(let step=1;step<=64;step++) {
+      const [a,b,c]=at(step/100);
+      far=Math.max(far,Math.hypot(a,c));
+      if(X*a<0 && !crossings.has(name)) crossings.set(name,[Math.round(b/4),Math.round(c/4)].join(","));
     }
-    assert.ok((inner ? -turn : turn)>3,"travels around the core, not just away from it");
-    pose(dock,matrix,0);
+    assert.ok(far>18,name+" clears the core");
+    at(dock);
     assert.ok(matrix.every((v,k)=>Math.abs(v-(k%5===0 ? 1 : 0))<1e-6),"docked at "+dock);
+    landings.add(dock);
   }
+  assert.ok(landings.size>=10);
+  assert.ok(new Set(crossings.values()).size>=9,"paths cross at different heights and depths");
   for(let step=0;step<=65;step++) {
     const m=rig.update(step/100);
     let low=Infinity;
@@ -394,6 +404,72 @@ test("13 rigid assemblies leave the chassis, circle in opposite directions and d
       low=Math.min(low,m[j+1]*xyz[p]+m[j+5]*xyz[p+1]+m[j+9]*xyz[p+2]+m[j+13]);
     }
     assert.ok(low>=0,"floor clearance at "+step);
+  }
+});
+
+test("each jet stays on its casting, steers with travel and retracts for QR scanning",()=>{
+  const {rig}=pads.mecha.mesh;
+  const engines=rig.filter(j=>j.pose.jet);
+  const parts=rig.filter(j=>j.pose.flight);
+  assert.equal(engines.length,13);
+  for(const {pose} of parts) {
+    const flight=pose.flight;
+    const jet=engines.find(j=>j.pose.jet===flight);
+    assert.ok(jet,flight.name);
+    const base=new Float32Array(16),m=new Float32Array(16);
+    const {center:[x,y,z],start,dock}=flight;
+    for(const t of [0,start,.25,.35,dock,1]) {
+      pose(t,base,0);
+      jet.pose(t,m,0);
+      for(let k=0;k<3;k++)
+        assert.ok(Math.abs(base[k]*x+base[k+4]*y+base[k+8]*z+base[k+12]-m[k+12])<1e-4);
+      if(t<=start || t>=dock) {
+        assert.equal(jet.pose.thrust,0);
+        assert.ok(m.slice(0,12).every(v=>v===0));
+        continue;
+      }
+      assert.ok(jet.pose.thrust>.4);
+      const forward=m.slice(4,7);
+      assert.ok(Math.hypot(...forward)>.6);
+      jet.pose(t,m,0,.5);
+      assert.ok(m[5]<0 && Math.abs(m[4])+Math.abs(m[6])<1e-5,"hover while turning");
+      jet.pose(t,m,0,1);
+      assert.ok(m[4]*forward[0]+m[6]*forward[2]<0,"reverse jet");
+    }
+  }
+});
+
+test("every plume follows its projected nozzle when reversing or rotating mid-flight",()=>{
+  const pad=buildPad("mecha"),{rig}=pad.mesh;
+  const gpu={canvas:{},draw(view){ rig.update(view.t); return true; }};
+  const cache={pad,site:"mecha",gpu}, origins=[];
+  const gradient={addColorStop(){}};
+  const ctx={
+    save(){},restore(){},scale(){},rotate(){},drawImage(){},fillRect(){},beginPath(){},
+    moveTo(){},lineTo(){},bezierCurveTo(){},fill(){},translate(x,y){origins.push([x,y]);},
+    createLinearGradient:()=>gradient,createRadialGradient:()=>gradient
+  };
+  const coast={paint(){}};
+  for(const [progress,yaw] of [[.32,0],[.31,0],[.31,1.4],[.23,1.4],[.65,0]]) {
+    origins.length=0;
+    drawLaunch(ctx,{w:350,h:410,time:0,progress,yaw,arrival:0,grid:sample,coast,site:"mecha"},cache);
+    if(progress===.65) {
+      assert.equal(origins.length,0);
+      continue;
+    }
+    if(progress===.31) assert.ok(rig.jetTurn>0 && rig.jetTurn<1);
+    if(progress===.23) assert.equal(rig.jetTurn,1);
+    const {c,s,up,side,cx,cy}=cache.view;
+    assert.deepEqual(origins.shift(),[cx,cy]);
+    assert.equal(origins.length,13);
+    for(const [j,{pose}] of rig.entries()) {
+      if(!pose.jet) continue;
+      const k=16*(j+1), m=rig.transforms;
+      const [x,y,z]=[0,1,2].map(a=>m[k+12+a]+4*m[k+4+a]);
+      const [u,v]=origins.shift();
+      assert.ok(Math.abs(u-(c*x-s*z))<1e-5);
+      assert.ok(Math.abs(v-(up*(s*x+c*z)-side*y))<1e-5);
+    }
   }
 });
 

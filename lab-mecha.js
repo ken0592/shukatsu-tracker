@@ -110,139 +110,103 @@ const flank=5.55, shoulder=11.72, elbow=8.08;
 const quarter=PI/2;
 const mix=(a,b,f)=>a+(b-a)*f;
 
-// The flight paths are evaluated from the slider alone. The inner
-// drives and the outer armour travel in opposite directions, in tilted
-// planes with different radii and depths. The gripper shares its wrist's
-// path and pivot, including the extra rotation during free flight.
-function release(center,slot,radius,depth,start,dock,spin) {
-  const [x,y,z]=center, inner=radius<14;
-  const phase=slot*tau/(inner ? 4 : 9);
-  function fly(rest) {
-    const pose=(p,m,i)=>{
-      rest(p,m,i);
-      if(p<=start || p>=dock) return;
-      const out=ease(p,start,start+.135), close=ease(p,dock-.157,dock);
-      const free=out*(1-close);
-      const sweep=ease(p,.135,inner ? .437 : .51);
-      const drift=sin(PI*sweep);
-      const angle=phase+(inner ? -1 : 1)*tau*sweep+.105*sin(phase*3+5*sweep)*drift;
-      const bank=.14+.42*sweep, heading=.24+.34*sweep;
-      const r=radius+1.75*sin(2*angle+phase);
-      const along=r*sin(angle), high=r*cos(angle);
-      const lane=depth+2.45*sin(phase+angle);
-      const distance=lane*cos(bank)-high*sin(bank);
-      const X=cos(heading)*along+sin(heading)*distance;
-      const Y=25.2+high*cos(bank)+lane*sin(bank)-(inner ? 8 : 5)*ease(p,.38,.53);
-      const Z=cos(heading)*distance-sin(heading)*along;
-      // Rotate the actual rigid part about its own centre of mass.
-      // Finish the roll before the last straight approach to its slot.
-      const turn=ease(p,start+.042+.028*sin(phase),dock-.055);
-      const yaw=spin*tau*turn, roll=spin*1.21*sin(tau*turn);
-      const c=cos(yaw),s=sin(yaw),a=cos(roll),b=sin(roll);
-      const oldX=m[i]*x+m[i+4]*y+m[i+8]*z+m[i+12];
-      const oldY=m[i+1]*x+m[i+5]*y+m[i+9]*z+m[i+13];
-      const oldZ=m[i+2]*x+m[i+6]*y+m[i+10]*z+m[i+14];
-      for(let j=i;j<=i+8;j+=4) {
-        const u=c*m[j]+s*m[j+2],v=m[j+1],w=c*m[j+2]-s*m[j];
-        m[j]=a*u-b*v; m[j+1]=b*u+a*v; m[j+2]=w;
-      }
-      m[i+12]=mix(oldX,X,free)-m[i]*x-m[i+4]*y-m[i+8]*z;
-      m[i+13]=mix(oldY,Y,free)-m[i+1]*x-m[i+5]*y-m[i+9]*z;
-      m[i+14]=mix(oldZ,Z,free)-m[i+2]*x-m[i+6]*y-m[i+10]*z;
-    };
-    pose.flight={center,start,dock,inner,phase};
-    return pose;
+// Each airframe has its own release, jet burns and approach, in world
+// units [progress, x, height, z]. The last leg lines up with its NEW bay.
+// The two boots rise to the roof, the intakes drop to the base, and every
+// paired assembly crosses the centre line at a different height or depth.
+const routes={
+  helmet: [0.036,[0.155,5.3,38.9,-3.9],[0.265,-17.2,43.5,6],[0.375,-3.2,21.1,18.9],[0.51,-9.4,18.8,18.7],0.598],
+  portBoot: [0.06,[0.167,-16.1,8.2,1.3],[0.276,-18.8,32.8,-6.9],[0.385,2.3,43,10.1],[0.515,1.2,16.8,19.4],0.627],
+  portHip: [0.102,[0.183,-3.6,4.8,1.9],[0.287,-21.6,19.5,-3.1],[0.39,5.5,38.3,-20.2],[0.505,11.3,20.9,-9.4],0.605],
+  portDrive: [0.098,[0.216,-14.3,21.1,-14.2],[0.283,4.3,10.3,-12.9],[0.368,14.5,7.1,-2.4],[0.443,18.9,6.5,-2.9],0.511],
+  portShell: [0.073,[0.185,-20.8,20.2,-5.5],[0.286,0.7,42.7,-15.3],[0.4,17.3,29.5,-10.4],[0.481,11.4,18.7,-3.3],0.563],
+  claw: [0.047,[0.159,-21.5,14.8,6.6],[0.238,-12.6,5.9,16.9],[0.34,6.1,5.3,11.1],[0.451,9,8.2,-8.7],0.547],
+  portPod: [0.029,[0.147,-20.2,29.8,3.1],[0.245,-6.1,38.7,14.9],[0.353,3.9,18.7,20.8],[0.442,13.2,9.1,9],0.538],
+  starboardBoot: [0.087,[0.195,8.7,8.5,16.1],[0.266,-5.2,14.3,21],[0.38,-21.3,29,4.3],[0.51,-14.4,26.8,10.8],0.64],
+  starboardHip: [0.115,[0.223,21.4,6.1,-4.4],[0.305,17,28.5,-7.4],[0.43,-5,23.6,-18.1],[0.52,-13.8,21.7,-6.7],0.617],
+  starboardDrive: [0.109,[0.198,8,31.1,-12.6],[0.308,15.9,42.9,4.7],[0.409,-20.2,20.4,8.9],[0.456,-13.6,9,0.6],0.516],
+  starboardShell: [0.039,[0.157,12.7,22.4,-7],[0.298,6.1,29.4,-20.6],[0.372,-17.6,15.6,-9.2],[0.482,-19.3,16.3,1],0.571],
+  drill: [0.065,[0.169,14,16.5,12.5],[0.265,12.8,38.2,9.8],[0.385,-7.8,43.4,-10.6],[0.479,-17.1,13.6,-8.5],0.552],
+  starboardPod: [0.052,[0.181,22.6,30.2,1.1],[0.26,12,14,11.4],[0.361,-5.6,12.8,21.1],[0.451,-13.9,5.9,14],0.522]
+};
+
+// Non-uniform cubic Hermite, at rest at either end. The velocity at a
+// waypoint is shared by both segments, even for a reversal via the slider.
+function trajectory(nodes,p,out) {
+  let k=0;
+  while(k<nodes.length-2 && p>nodes[k+1][0]) k++;
+  const a=nodes[k],b=nodes[k+1],prev=nodes[k-1],next=nodes[k+2];
+  const dt=b[0]-a[0], f=Math.max(0,Math.min(1,(p-a[0])/dt));
+  const s=f*f*(3-2*f), v=dt*f*(1-f);
+  for(let j=1;j<=3;j++) {
+    const enter=prev ? (b[j]-prev[j])/(b[0]-prev[0]) : 0;
+    const exit=next ? (next[j]-a[j])/(next[0]-a[0]) : 0;
+    out[j-1]=mix(a[j],b[j],s)+v*((1-f)*enter-f*exit);
   }
-  return fly;
+  return out;
 }
 
-// Trace the same 3D paths behind the flying parts, even when the camera
-// is orbiting or the user scrubs backwards. No frame history is needed.
-export function exhaustTrails(ctx,{t,cx,cy,scale,c,s,up,side},rig,reverse) {
-  const m=new Float32Array(16);
-  const step=reverse ? .0037 : -.0037;
-  ctx.save();
-  ctx.translate(cx,cy);
-  ctx.scale(scale,scale);
-  ctx.globalCompositeOperation="lighter";
-  ctx.lineCap="round";
-  for(const {pose} of rig) {
-    if(!pose.flight) continue;
-    const {center:[x,y,z],start,dock,inner,phase}=pose.flight;
-    if(t<=start || t>=dock) continue;
-    let a,b,u,v,jetX,jetY;
-    // A short shower of sparks stays at the separating coupling.
-    const age=(t-start)/.106;
-    if(age<1) {
-      pose(start,m,0);
-      const X=m[0]*x+m[4]*y+m[8]*z+m[12];
-      const Y=m[1]*x+m[5]*y+m[9]*z+m[13];
-      const Z=m[2]*x+m[6]*y+m[10]*z+m[14];
-      ctx.beginPath();
-      for(let k=0;k<9;k++) {
-        const angle=2.4*k+phase, speed=6+3*sin(phase+2*k);
-        const dx=cos(angle)*speed,dy=sin(angle)*speed;
-        const baseX=c*X-s*Z, baseY=up*(s*X+c*Z)-side*Y;
-        ctx.moveTo(baseX+age*dx,baseY+age*dy+age*age*3);
-        ctx.lineTo(baseX+(age+.08)*dx,baseY+(age+.08)*dy+age*age*3+.42*age);
-      }
-      ctx.strokeStyle="#ffb856";
-      ctx.lineWidth=.14;
-      ctx.globalAlpha=sin(PI*age);
-      ctx.stroke();
-    }
-    ctx.beginPath();
-    for(let k=0;k<=10;k++) {
-      pose(Math.min(dock,Math.max(start,t+k*step)),m,0);
-      const X=m[0]*x+m[4]*y+m[8]*z+m[12];
-      const Y=m[1]*x+m[5]*y+m[9]*z+m[13];
-      const Z=m[2]*x+m[6]*y+m[10]*z+m[14];
-      u=c*X-s*Z;
-      v=up*(s*X+c*Z)-side*Y;
-      if(!k) { a=u; b=v; ctx.moveTo(u,v); }
-      else ctx.lineTo(u,v);
-      if(k===3) { jetX=u; jetY=v; }
-    }
-    const length=hypot(u-a,v-b);
-    if(length<1) continue;
-    const gain=ease(length,1,5)*ease(t,start,start+.035)*(1-ease(t,dock-.042,dock));
-    const flame=ctx.createLinearGradient(a,b,u,v);
-    flame.addColorStop(0,"#ffffff");
-    flame.addColorStop(.24,inner ? "#ffe490" : "#a4ffff");
-    flame.addColorStop(.52,inner ? "#ff7e26b8" : "#29caffbd");
-    flame.addColorStop(1,inner ? "#fd451000" : "#058fff00");
-    ctx.strokeStyle=flame;
-    for(const [width,opacity] of [[1.7,.08],[.66,.26],[.155,.92]]) {
-      ctx.globalAlpha=gain*opacity;
-      ctx.lineWidth=width;
-      ctx.stroke();
-    }
-    const flare=ctx.createRadialGradient(jetX,jetY,0,jetX,jetY,2.65);
-    flare.addColorStop(0,"#fff");
-    flare.addColorStop(.26,inner ? "#ffac3ba0" : "#44edffb0");
-    flare.addColorStop(1,inner ? "#ff760000" : "#0084ff00");
-    ctx.globalAlpha=gain*.87;
-    ctx.fillStyle=flare;
-    ctx.fillRect(jetX-2.65,jetY-2.65,5.3,5.3);
+// Rotate the assembly about its own long axis before the hinge rotation.
+function yawLocal(m,i,angle) {
+  const a=cos(angle), b=sin(angle);
+  for(let j=i;j<i+3;j++) {
+    const x=m[j],z=m[j+8];
+    m[j]=a*x-b*z; m[j+8]=b*x+a*z;
   }
-  ctx.restore();
 }
 
-// The shins lift clear of the pit first. The hip drives dock behind them.
-function legs(t,s) {
+function flight(name,home,center,rx,rz=0,ry=0) {
+  const route=routes[name], start=route[0], dock=route[route.length-1];
+  const nodes=[[start,...home],...route.slice(1,-1),[dock,...center]];
+  const pos=new Float64Array(3);
+  const [x,y,z]=center;
+  function pose(p,m,i) {
+    const [X,Y,Z]=trajectory(nodes,p,pos);
+    const f=ease(p,start+.041,dock-.069);
+    const lean=sin(PI*f), direction=home[0]>0 ? 1 : -1;
+    const bank=lean*(.53*sin(2*PI*f+start*29)-.48*direction);
+    hinge(m,i,0,0,0,X,Y,Z,rx*(1-f)+.56*lean*sin(2*PI*f),rz*(1-f)+bank);
+    yawLocal(m,i,ry*(1-f)+lean*direction*1.75);
+    m[i+12]-=m[i]*x+m[i+4]*y+m[i+8]*z;
+    m[i+13]-=m[i+1]*x+m[i+5]*y+m[i+9]*z;
+    m[i+14]-=m[i+2]*x+m[i+6]*y+m[i+10]*z;
+  }
+  pose.flight={name,center,nodes,start,dock};
+  return pose;
+}
+
+// Build the actual castings at their new addresses. These half-turns
+// also move the rivets, light sources and normals. Both renderers can
+// keep their original bind-space QR sampling, including the last pixel.
+function mount(t,dx,dy,dz,sx=1,sy=1,sz=1) {
+  const at=(x,y,z)=>[sx*x+dx,sy*y+dy,sz*z+dz];
+  return {
+    part:t.part,
+    point:(x,y,z)=>t.point(...at(x,y,z)),
+    quad:(a,b,c,d,color,x,y,z,...args)=>t.quad(a,b,c,d,color,sx*x,sy*y,sz*z,...args),
+    box:(x,y,z,...args)=>t.box(...at(x,y,z),...args),
+    beam:(x,y,z,X,Y,Z,...args)=>t.beam(...at(x,y,z),...at(X,Y,Z),...args),
+    light:(x,y,z,...args)=>t.light(...at(x,y,z),...args),
+    lathe:(x,z,rings,n)=>t.lathe(x+dx,z+dz,rings.map(([y,...rest])=>[y+dy,...rest]),n)
+  };
+}
+
+// Flip the legs over as they cross to the far side. Two QR finders
+// sit behind the thighs and the third is recessed into a sole.
+function legs(world,s) {
+  const x=s*flank, t=mount(world,0,15.7,0,-1,-1,1);
   const {box,beam}=t;
-  const x=s*flank;
-  const step=p=>ease(p,.07,.37);
-  const track=p=>s*mix(3.19,flank,step(p));
-  const advance=p=>(1-step(p))*(s<0 ? -3.21 : -1.65);
-  const shin=release([x,4,3.94],4*s,18.7,4.8,.082,.548+s*.009,s);
-  t.part(shin((p,m,i)=>hinge(m,i,x,0,0,track(p),0,advance(p),0,0)));
+  const advance=s<0 ? -3.21 : -1.65;
+  t.part(flight(s<0?"portBoot":"starboardBoot",[3.19*s,4,3.94+advance],[-x,11.7,3.94],0,s*PI));
   // Foot, segmented sole and three independent shock pads.
-  box(x,.71,3.94,4.18,.94,7.41,black);
+  box(x,.91,3.825,4.2,.88,7.65,black);
   box(x,1.24,3.94,4.18,.17,7.37,steel);
-  for(let k=-3;k<=3;k++) {
-    box(x,.26,3.94+k*1.03,3.94,.12,.91,gun);
-    box(x,.2,3.94+k*1.03,3.1,.09,.43,k===0 ? orange : iron);
+  for(let k=-3;k<=3;k++)
+    box(x,.44,3.94+k*1.03,3.94,.14,.91,k===-2 ? orange : gun);
+  if(s>0) socket(world,-5.1,15.46,5.1);
+  else {
+    world.box(4.2,15.34,4.2,1.78,.37,1.78,orange);
+    world.box(4.2,15.56,4.2,1.5,.14,1.5,steel,false,true);
   }
   shell(t,[[1.31,x,3.94,4.12,7.4,.33],[1.84,x,3.76,4.08,7.02,.42,gun],
     [2.34,x,3.11,3.76,5.63,.56,orange],[2.61,x,2.8,3.4,5.1,.5,yellow]],iron);
@@ -271,11 +235,11 @@ function legs(t,s) {
     box(X,3.07,z,.15,1.84,.37,gun);
     box(X,3.55,z,.16,.74,.16,gold);
   }
-  const knee=4.48, jointZ=.21;
+  const knee=4.48;
   bearing(t,x+s*1.64,5.06,1.68,s,1.43);
-  const hip=release([x,4,-3.65],1.43*s,11.5,-8.4,.105,.554-s*.009,-s);
-  t.part(hip((p,m,i)=>hinge(m,i,x,knee,jointZ,track(p),knee,jointZ+advance(p),
-    quarter*(1-ease(p,.09,.43)),0)));
+  t.part(flight(s<0?"portHip":"starboardHip",[3.19*s,8.34,advance-.27],[-x,11.7,-3.65],-quarter,s*PI));
+  box(x,1.12,-3.825,4.2,.68,7.65,gun);
+  socket(world,-s*5.1,15.55,-5.1);
   box(x,4.06,-3.68,3.39,6.37,7.56,iron);
   box(x,4.26,-6.92,3.93,6.59,1.39,gun);
   shell(t,[[.34,x,-3.83,3.85,7.46,.54],[.87,x,-3.83,4.06,7.58,.52,steel],
@@ -308,19 +272,20 @@ function torsoTools(t) {
   };
 }
 
-function torso(t) {
+function torso(world) {
+  // The core pitches and turns end over end, leaving the front bay
+  // for the helmet and the back bay for the waist.
+  const t=mount(world,0,0,0,-1,1,-1);
   const local=torsoTools(t), {box,beam,light}=local;
-  // The central frame levitates while the drives are away. It lands
-  // on the battery banks and receives the limbs, then the helmet.
   function roll(offset=0) {
-    const pose=(p,m,i)=>{
+    t.part((p,m,i)=>{
       const tilt=quarter*(1-ease(p,.22,.49));
       const sink=ease(p,.35,.526);
       const slide=offset*(1-ease(p,.13,.36));
       hinge(m,i,0,7.89,0,0,mix(19+5.1*ease(p,.08,.23),7.89,sink)+sin(tilt)*slide,
         -3.8*sin(tilt)-cos(tilt)*slide,tilt,0);
-    };
-    t.part(offset>0 ? release([0,11.9,-5.5],0,18.9,2.4,.057,.59,1)(pose) : pose);
+      yawLocal(m,i,PI*(1-ease(p,.18,.46)));
+    });
   }
   roll();
   // Central load frame and the two ribbed battery banks at its back.
@@ -402,7 +367,7 @@ function torso(t) {
     box(1.19*sin(a),18.93+1.19*cos(a),3.51,.13,.13,.08,black);
   }
   // Retracting helmet. The side radio boxes occupy the ends of its row.
-  roll(1.09);
+  t.part(flight("helmet",[0,25.59,.21],[0,11.9,5.5],quarter,0,PI));
   box(0,24.5,-1.26,6.9,4.3,4.38,iron);
   spindle(t,[0,8.53,-5.5],[0,-1,0],[[0,2.08],[.32,1.97,gun],
     [.38,1.8,iron],[.4,1.55,steel],[.43,1.43,black],[.46,0,gun]],16);
@@ -432,10 +397,10 @@ function torso(t) {
 }
 
 // Reflective metal around the two optical lenses. The flat ceramic
-// rings on the wrists and intakes stay matte even in grazing light.
+// rings on the legs stay matte even in grazing light.
 export function metalFinish(x,y,z,normalY,lit,ceramic) {
   if(ceramic) return 0;
-  const optic=hypot(x,z)<1.4 || hypot(x,z+5.17)<1.05;
+  const optic=hypot(x,z)<1.4 || hypot(x,z-5.17)<1.05;
   return lit || optic ? 7 : y<11 || normalY<.45 ? 6 : normalY<.85 ? 5 : 4;
 }
 
@@ -450,23 +415,21 @@ function socket({box},x,y,z) {
 }
 
 // Shoulder, elbow drive and tool break away on three separate paths.
-function arm(t,s) {
-  const {box,beam,light}=t;
+function arm(world,s) {
   const x=s*flank;
-  function pivot(p,m,i,angle) {
-    const close=ease(p,.19,.425);
-    const y=elbow+6.65*(1-close);
-    const X=x+s*1.18*(1-close);
-    const Z=2.55-2.36*(1-close);
-    hinge(m,i,x,elbow,2.55,X,y,Z,angle,0);
-  }
-  const upperArm=(p,m,i)=>pivot(p,m,i,.26*(1-ease(p,.23,.43)));
-  t.part(release([x,11.5,0],.55*s,11.3,-7,.078,.575+s*.008,s)(upperArm));
+  let t=mount(world,0,-7.6,0,-1,1,-1);
+  let {box,beam,light}=t;
+  const armPose=(name,y)=>{
+    const height=y-elbow, a=.26;
+    return flight((s<0?"port":"starboard")+name,
+      [x+s*1.18,14.73+cos(a)*height+sin(a)*2.55,.19+sin(a)*height-cos(a)*2.55],
+      [-x,y-7.6,0],a,0,s*PI);
+  };
+  t.part(armPose("Drive",11.5));
   // Articulated supports between each roller and its shoulder.
   box(x,13.74,-2.04,2.93,3.55,1.01,iron);
   bearing(t,x+s*1.43,14.13,-1.64,s,1.03);
-  // The inboard bearing remains in the torso socket while the outer
-  // castings move apart to let the wrists pass the knees.
+  // The long inboard bearing plugs into the opposite side of the torso.
   spindle(t,[x-s*1.11,13.37,-.12],[-s,0,0],[[0,1.62],[.94,1.62,iron],
     [1.21,1.43,orange],[1.55,1.39,steel],[2.79,1.23,gun],[3.51,1.03,black]],16);
   box(x,11.13,-.36,3.49,6.32,3.99,iron);
@@ -487,7 +450,7 @@ function arm(t,s) {
   }
   box(x,10.37,2.57,2.67,.32,.15,black);
   box(x,10.39,2.67,1.26,.12,.07,cyan,true);
-  t.part(release([x,13.5,0],2*s,19.1,3.2,.026,.601+s*.006,-s)(upperArm));
+  t.part(armPose("Shell",13.5));
   shell(t,[[11.29,x,0,3.88,4.69,.43],[11.64,x,0,4.19,5.08,.44,orange],
     [12.71,x,0,4.19,5.08,.44,yellow],[13.16,x,0,3.97,4.98,.48,iron],
     [14.5,x,0,4.18,5.09,.51,chalk],[15.25,x-s*.24,-.25,3.35,4.13,.47,tan]],steel);
@@ -498,9 +461,11 @@ function arm(t,s) {
   box(x-s*.42,15.46,-.12,2.55,.13,3.49,iron);
   for(let i=-2;i<=2;i++) box(x-s*.42,15.52,-.12+i*.66,2.38,.1,.56,steel);
 
-  const wrist=p=>(s<0 ? 3.01 : 2.62)*(1-ease(p,.16,.46));
-  const tool=release([x,11.7,5.1],3*s,18.8,4.7,.045,.626-s*.012,s);
-  const hand=tool((p,m,i)=>pivot(p,m,i,wrist(p)));
+  // The gripper and rotary tool lock beneath the opposite thigh.
+  const a=s<0 ? 3.01 : 2.62;
+  const hand=flight(s<0?"claw":"drill",
+    [x+s*1.18,14.73+cos(a)*3.62-sin(a)*2.55,.19+sin(a)*3.62+cos(a)*2.55],
+    [-x,4.1,-5.1],a,0,s*PI);
   t.part(hand);
   box(x,8.55,5.1,4.2,.94,5.1,gun);
   spindle(t,[x,8.28,5.1],[0,-1,0],[[0,1.74],[.24,1.67,iron],
@@ -531,7 +496,7 @@ function arm(t,s) {
   if(s<0) {
     box(x,13.78,5.09,3.86,.61,4.59,iron);
     box(x,14.47,5.1,3.83,.93,3.75,gun);
-    socket(t,-5.1,15.26,5.1);
+    box(x,15.04,5.1,3.2,.29,3.12,steel);
     box(x,13.83,7.39,2.57,.39,.09,orange);
     box(x,13.86,7.48,1.66,.17,.11,mint,true);
     light(x,13.86,7.52,cyan,.91);
@@ -541,11 +506,11 @@ function arm(t,s) {
       t.part((p,m,i)=>{
         hand(p,m,i);
         const open=1-ease(p,0,.11);
-        const turn=-d*open*.61, c=cos(turn), b=sin(turn);
+        const turn=d*open*.61, c=cos(turn), b=sin(turn);
         for(let j=i;j<i+3;j++) {
           const a=m[j],v=m[j+4];
           m[j]=c*a+b*v; m[j+4]=-b*a+c*v;
-          m[j+12]+=(a-m[j])*u+(v-m[j+4])*13.91+v*open*.48;
+          m[j+12]-=(a-m[j])*u+(m[j+4]-v)*6.31-v*open*.48;
         }
       });
       box(u,14.4,5.08,.59,1.2,3.98,gun);
@@ -564,26 +529,16 @@ function arm(t,s) {
       const a=i*PI/6;
       box(x+1.58*cos(a),14.84,5.1+1.58*sin(a),.24,.19,.22,black);
     }
-    // Five-cell alignment mark in the offset sight of the rotary tool.
-    box(4.52,13.93,4.52,1.99,2.34,1.99,gun);
-    box(4.23,15.06,4.23,1.79,.27,1.79,orange);
-    box(4.2,15.22,4.2,1.68,.12,1.68,iron);
-    box(4.2,15.31,4.2,1.5,.16,1.5,steel,false,true);
     light(x+.31,15.49,5.1,cyan,1.24);
   }
 }
 
-// The finder sockets are stowed against the helmet until the
-// power units clear their shoulder mounts.
-function powerUnit(t,s) {
+// The two turbine pods become the front corners of the base.
+function powerUnit(world,s) {
+  const x=s*flank, t=mount(world,-2*x,-7.6,9.86);
   const {box,beam,lathe}=t;
-  const x=s*flank;
-  const turbine=release([x,shoulder,-5.1],s,19.2,1.2,.035+s*.009,.618+s*.014,-s);
-  t.part(turbine((p,m,i)=>{
-    const slide=1-ease(p,.195,.465);
-    hinge(m,i,x,shoulder,-5.1,x+s*1.99*slide,shoulder+12.57*slide,
-      -5.1+3.82*slide,0,s*quarter*slide);
-  }));
+  t.part(flight(s<0?"portPod":"starboardPod",
+    [x+s*1.99,shoulder+12.57,-1.28],[-x,shoulder-7.6,4.76],0,s*quarter));
   // The axle and the rear of the intake stay solid when viewed from behind.
   box(x,11.91,-3.18,2.73,2.37,1.12,gun);
   bearing(t,x+s*1.4,11.83,-3.72,s,.89);
@@ -603,7 +558,7 @@ function powerUnit(t,s) {
     box(x+1.56*d,shoulder,-2.56,.22,5.72,.27,steel);
     box(x+1.56*d,shoulder,-2.38,.15,2.23,.11,yellow);
   }
-  spindle(t,[x,shoulder,-2.63],[0,0,1],[[0,1.52],[.15,1.49,gun],
+  spindle(t,[x,shoulder,-2.81],[0,0,1],[[0,1.52],[.15,1.49,gun],
     [.23,1.39,steel],[.29,1.25,iron],[.31,1.14,orange],[.32,1.07,black],
     [.34,.87,gun],[.36,.76,black],[.39,.61,cyan,true],[.4,.44,iron],[.44,0,steel]],20);
   for(let n=0;n<12;n++) {
@@ -611,8 +566,8 @@ function powerUnit(t,s) {
     beam(x+.79*sin(a),shoulder+.79*cos(a),-2.26,
       x+1.04*sin(a+.23),shoulder+1.04*cos(a+.23),-2.26,.096,steel);
   }
-  t.light(x,shoulder,-2.11,cyan,1.13);
-  socket(t,s*5.1,15.5,-5.1);
+  t.light(x,shoulder,-2.30,cyan,1.13);
+  box(x,15.36,-5.1,2.81,.27,2.94,gun);
   for(const d of [-1,1]){
     piston(t,[x+s*1.81,8.11,-5.1+1.63*d],[x+s*1.81,14.41,-5.1+1.63*d],.27,steel);
     beam(x+1.56*d,8.22,-7.39,x+1.56*d,14.52,-7.39,.29,orange);
@@ -625,13 +580,116 @@ function powerUnit(t,s) {
   }
 }
 
-export function buildMecha(tools) {
-  torso(tools);
-  for(const s of [-1,1]){
-    legs(tools,s);
-    arm(tools,s);
-    powerUnit(tools,s);
+// A swivelling engine per casting. The base rides on the casting's pivot,
+// the exit is local (0,4,0). Sample the same path for the exhaust vector,
+// including at a waypoint, so pausing or skipping frames cannot detach it.
+function engine(t,flight) {
+  const {name,nodes,start,dock}=flight;
+  const before=new Float64Array(3),after=new Float64Array(3),pos=new Float64Array(3);
+  const length=/Boot|Hip/.test(name) ? 5.2 : /Drive|Shell/.test(name) ? 3.7 : 4.45;
+  function nozzle(p,m,i,reverse=0) {
+    const [x,y,z]=trajectory(nodes,p,pos);
+    const open=ease(p,start,start+.047)*(1-ease(p,dock-.052,dock));
+    m[i+12]=x; m[i+13]=y; m[i+14]=z; m[i+15]=1;
+    if(!open) {
+      m.fill(0,i,i+12);
+      nozzle.thrust=0;
+      return;
+    }
+    trajectory(nodes,p-.014,before);
+    trajectory(nodes,p+.014,after);
+    const dx=after[0]-before[0],dy=after[1]-before[1],dz=after[2]-before[2];
+    // Swing through a downward hover burn into reverse thrust on approach.
+    const braking=mix(ease(p,dock-.105,dock-.036),ease(p,start+.036,start+.105),reverse);
+    const drive=1-2*braking;
+    let a=-dx*drive, b=-dy*drive-1.8-3*(1-drive*drive), c=-dz*drive;
+    const d=hypot(a,b,c) || 1;
+    a/=d; b/=d; c/=d;
+    const r=hypot(a,c), u=r ? c/r : 1, v=r ? -a/r : 0;
+    const reach=Math.min(length,b<0 ? (y-1)/-b : length)*open/4;
+    m[i]=open*u; m[i+1]=0; m[i+2]=open*v;
+    m[i+4]=a*reach; m[i+5]=b*reach; m[i+6]=c*reach;
+    m[i+8]=-v*b*open; m[i+9]=(v*a-u*c)*open; m[i+10]=u*b*open;
+    nozzle.thrust=open*(.48+Math.min(.65,hypot(dx,dy,dz)*.086)+.22*(1-drive*drive));
   }
+  nozzle.jet=flight;
+  t.part(nozzle);
+  spindle(t,[0,0,0],[0,1,0],[
+    [0,.63],[2.26,.8,iron],[2.36,1.02,steel],[2.64,1.02,orange],
+    [2.75,.89,rim],[3.13,.75,gun],[3.25,.79,cyan,true],
+    [3.84,1.04,iron],[4,1.07,steel],[4,.88,cyan,true],[3.9,0,0xedffff,true]
+  ],10);
+}
+
+// Project each bell and its axis with the same matrix as its metalwork.
+// The luminous core, expansion diamonds and outer gas fade with throttle.
+export function exhaustTrails(ctx,{cx,cy,scale,c,s,side,up,t},rig) {
+  const m=rig.transforms;
+  ctx.save();
+  ctx.translate(cx,cy);
+  ctx.scale(scale,scale);
+  ctx.globalCompositeOperation="lighter";
+  for(let j=0;j<rig.length;j++) {
+    const {thrust}=rig[j].pose;
+    if(!thrust) continue;
+    const i=(j+1)*16, a=m[i+4],b=m[i+5],d=m[i+6];
+    const x=m[i+12]+4*a,y=m[i+13]+4*b,z=m[i+14]+4*d;
+    const u=c*a-s*d,v=up*(s*a+c*d)-side*b;
+    const flicker=1+.075*sin(t*343+13*j)+.052*sin(t*625+3*j);
+    const reach=8.6*thrust*flicker*hypot(u,v)/hypot(a,b,d);
+    ctx.save();
+    ctx.translate(c*x-s*z,up*(s*x+c*z)-side*y);
+    ctx.rotate(Math.atan2(v,u));
+    ctx.globalAlpha=Math.min(1,thrust*1.35);
+    const glow=ctx.createRadialGradient(0,0,0,0,0,3.6);
+    glow.addColorStop(0,"#efffff"); glow.addColorStop(.25,"#38cdffbb"); glow.addColorStop(1,"#176cff00");
+    ctx.fillStyle=glow;
+    ctx.fillRect(-3.6,-3.6,7.2,7.2);
+    if(reach>.15) {
+      ctx.scale(reach,Math.min(1,thrust*1.5));
+      ctx.save();
+      ctx.scale(.66,2.28);
+      const haze=ctx.createRadialGradient(.53,0,0,.53,0,1);
+      haze.addColorStop(0,"#40dcff99"); haze.addColorStop(.46,"#266fff55"); haze.addColorStop(1,"#4538ff00");
+      ctx.fillStyle=haze;
+      ctx.fillRect(-.47,-1,2,2);
+      ctx.restore();
+      const flame=ctx.createLinearGradient(0,0,1,0);
+      flame.addColorStop(0,"#ffffff"); flame.addColorStop(.18,"#4de8ffd1");
+      flame.addColorStop(.5,"#106dffb5"); flame.addColorStop(1,"#6537f700");
+      ctx.fillStyle=flame;
+      ctx.beginPath();
+      ctx.moveTo(0,-.86);
+      ctx.bezierCurveTo(.24,-1.25,.64,-.53,1,0);
+      ctx.bezierCurveTo(.64,.53,.24,1.25,0,.86);
+      ctx.fill();
+      ctx.fillStyle="#dfffffce";
+      for(let k=0;k<3;k++) {
+        const at=.17*k, r=.58-.14*k;
+        ctx.beginPath();
+        ctx.moveTo(at,0); ctx.lineTo(at+.064,-r); ctx.lineTo(at+.19,0); ctx.lineTo(at+.064,r);
+        ctx.fill();
+      }
+    }
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
+export function buildMecha(tools) {
+  const flights=[];
+  const body={...tools,part(pose){
+    tools.part(pose);
+    if(pose.flight) flights.push(pose.flight);
+  }};
+  torso(body);
+  for(const s of [-1,1]){
+    legs(body,s);
+    arm(body,s);
+    powerUnit(body,s);
+  }
+  // The unprinted engines follow the painted joints in the vertex buffer.
+  for(const flight of flights) engine(tools,flight);
 }
 
 // Fixed guide tracks in the pit, outside the moving assembly.
@@ -650,7 +708,7 @@ function tracks({box,beam,light}) {
     }
     beam(s*1.02,.04,2.9,s*1.02,.04,5.68,.08,yellow);
     light(s*3.02,.08,7.23,gold,.74);
-    // Travelling heels stay on the two recessed guides all the way out.
+    // Recessed guides for the lower arm assemblies.
     box(s*6.6,-1.49,0,3.41,2.08,15.87,black);
     box(s*6.19,-.23,.01,4.23,.57,15.96,gun);
     for(const z of [-5.74,-1.63,2.51,6.69]) {

@@ -95,14 +95,15 @@ function geometry(site) {
     // Keep vertical facades in their original enamel. Mark all surfaces
     // with an X/Z footprint for world-space ink, including narrow bevels.
     // This avoids splitting thousands of roof tiles into smaller triangles.
-    // The lowest exposed ledge of the assembled machine is the wrist
-    // rim at Y=9.02. Leave the back, feet and internal castings bare.
+    // Only upper surfaces of the packed machine carry ink. The engines
+    // are modelled in their own 0..4 range, outside the painted region.
     if(mapped && (!rig || (ny!==-1 && max(points[a+1],points[b+1],points[c+1],points[d+1])>=9))) {
       const area=(i,j)=>(points[i]-points[a])*(points[j+2]-points[a+2])-
         (points[j]-points[a])*(points[i+2]-points[a+2]);
       if(abs(area(b,c))+abs(area(c,d))>1e-10) {
         // The low five bits identify the moving part, the upper three
         // its finish. 1 denotes the stationary model. 255 is bare metal.
+        if(rig && rig.length>30) throw new RangeError("Too many joints for a packed paint tag");
         const finish=rig ? metalFinish((points[a]+points[c])*.5,y,
           (points[a+2]+points[c+2])*.5,ny,unlit,ceramic) : 0;
         const tag=rig ? (rig.length+1) | finish<<5 : 1;
@@ -224,7 +225,6 @@ function geometry(site) {
   // Rigid components share one local coordinate system. The dock remains
   // on joint zero. Only this machine pays for a joint index or a pose.
   function part(pose) {
-    if(rig.length>=30) throw new RangeError("Too many joints for a packed paint tag");
     rig.push({start:points.length,firstLamp:lamps.length,pose});
   }
   const tools={box,beam,light,lathe,point,quad,part};
@@ -243,9 +243,10 @@ function geometry(site) {
       rig.transforms=new Float32Array(16*(rig.length+1));
       rig.transforms.set([1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]);
       rig.update=t=>{
-        if(rig.t!==t) {
-          for(let j=0;j<rig.length;j++) rig[j].pose(t,rig.transforms,16*(j+1));
+        if(rig.t!==t || rig.lastJetTurn!==rig.jetTurn) {
+          for(let j=0;j<rig.length;j++) rig[j].pose(t,rig.transforms,16*(j+1),rig.jetTurn);
           rig.t=t;
+          rig.lastJetTurn=rig.jetTurn;
         }
         return rig.transforms;
       };
@@ -354,7 +355,7 @@ const softMax=(a,b,r)=>max(a,b)+(r ? max(0,r-abs(a-b))**2/(4*r) : 0);
 // the zenith. Match the lens to the subject while keeping the final QR size.
 export function camera(w,h,yaw,t,lift=0,site="harbor") {
   const folding=site==="mecha";
-  // Pull back to follow the two swarms, then move towards the closed
+  // Pull back to follow the departing jets, then move towards the closed
   // machine for a three-quarter view before climbing to the reading angle.
   const orbit=folding ? phase(t,.018,.161)*(1-phase(t,.468,.65)) : 0;
   const pitch=folding ? .117+.59*phase(t,.105,.69)+(PI/2-.707)*phase(t,.67,1) :
@@ -381,7 +382,7 @@ export function camera(w,h,yaw,t,lift=0,site="harbor") {
     height ? softMax(footprint+9*side,35*side,4*side) :
     softMax(footprint+24*side,52.5*side,4*side);
   const spanY=footprint*up+((height ? height+10-5*framing : 52)+lift)*side;
-  const scale=h/softMax(mix(spanX,55,orbit)*h/w,mix(spanY,56,orbit),3.2*(1-t));
+  const scale=h/softMax(mix(spanX,58,orbit)*h/w,mix(spanY,59,orbit),3.2*(1-t));
   const target=(folding ? mix(height/2+(.14*framing-.5)*side,24.1-6.3*phase(t,.38,.53),orbit) :
     height ? height/2-1.25*side : 24-3*side)+lift*(1-.5*side);
   return {w,h,c,s,up,side,scale,cx:center(w),cy:center(h)+target*side*scale,t,lift,facing};
@@ -550,6 +551,13 @@ export function drawLaunch(ctx,{w:width,h:height,time,progress,yaw,arrival,grid,
     // Frame against the display, including the module alignment. The
     // software renderer may temporarily draw at a lower resolution.
     const view=camera(width,height,yaw,progress,lift,site);
+    if(pad.mesh.rig) {
+      // Swivel through the hover position if a tap or a drag reverses
+      // the flight. A stationary camera orbit must leave the jets alone.
+      const delta=(cache.view?.t ?? progress)-progress;
+      const rig=pad.mesh.rig;
+      rig.jetTurn=clamp((rig.jetTurn ?? 0)+delta*16);
+    }
     if(factor<1) {
       view.w=w; view.h=h;
       view.cx*=w/width; view.cy*=h/height;
@@ -579,7 +587,6 @@ export function drawLaunch(ctx,{w:width,h:height,time,progress,yaw,arrival,grid,
       renderPad(pad.mesh,cache.frame,view,grid);
       cache.ctx.putImageData(cache.frame.image,0,0);
     }
-    if(cache.view?.t!==progress) cache.reverse=progress<cache.view?.t;
     cache.view=view; cache.grid=grid; cache.yaw=yaw; cache.scanning=scanning;
   }
   const {cx,cy,scale,s,c,up,side}=cache.view;
@@ -588,7 +595,7 @@ export function drawLaunch(ctx,{w:width,h:height,time,progress,yaw,arrival,grid,
     ctx.scale(width/w,height/h);
     coast.paint(ctx,cache.view,time,pad.mesh.lamps,pad.mesh);
     if(site==="mecha" && progress>.025 && progress<.64)
-      exhaustTrails(ctx,cache.view,pad.mesh.rig,cache.reverse);
+      exhaustTrails(ctx,cache.view,pad.mesh.rig);
     ctx.restore();
   }
   ctx.drawImage(cache.gpu && !scanning ? cache.gpu.canvas : cache.canvas,0,0,width,height);
