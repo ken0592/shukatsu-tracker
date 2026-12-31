@@ -279,18 +279,21 @@ test("robot shows the folded cube before scanning, then reverses through the sam
   h.tick(10);
   h.room.view(true,qr,false);
   const forward=[];
-  for(let i=1;i<=29;i++) {
+  for(let i=1;i<=34;i++) {
     h.tick(100);
     forward.push(h.scenes.at(-1).progress);
+    assert.equal(h.scenes.at(-1).grid,qr);
   }
   assert.ok(forward.filter(t=>t>=.64 && t<=.71).length>=5);
+  assert.ok(forward.filter(t=>t>.8 && t<.99).length>=7);
   assert.equal(forward.at(-1),1);
-  h.room.view(false,null,false);
-  for(let i=1;i<=29;i++) {
+  h.room.view(false,qr,false,null,true);
+  for(let i=1;i<=forward.length;i++) {
     h.tick(100);
     const scene=h.scenes.at(-1);
-    assert.ok(Math.abs(scene.progress-(forward[28-i]??0))<1e-7);
-    assert.notEqual(scene.grid,qr);
+    assert.ok(Math.abs(scene.progress-(forward[forward.length-1-i]??0))<1e-7);
+    if(scene.progress>0) assert.equal(scene.grid,qr);
+    else assert.notEqual(scene.grid,qr);
   }
   h.room.destroy();
 });

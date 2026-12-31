@@ -7,7 +7,7 @@ import { buildRocket } from "./lab-rockets.js";
 import { createLaunchGL } from "./lab-launch-gl.js";
 import { buildPagoda, pagodaGarden } from "./lab-pagoda.js";
 import { buildClock, clockQuay } from "./lab-clock.js";
-import { buildMecha, mechaBay } from "./lab-mecha.js";
+import { buildMecha, mechaBay, metalFinish } from "./lab-mecha.js";
 import { buildJelly, coralLagoon } from "./lab-jelly.js";
 
 // +Y points up, +Z faces the viewer. Only the central model carries the code.
@@ -55,7 +55,7 @@ const stations = {
   clock: { build:clockQuay, model:buildClock, height:33.2,
     qr:qrPaint(0xfff7e5,0x102b3a,0x075650,0x703c08) },
   mecha: { build:mechaBay, model:buildMecha, height:28,
-    qr:qrPaint(0xf1fff7,0x102337,0x105062,0x872016) },
+    qr:qrPaint(0xf1fff7,0x102337,0x105062,0x9e200d) },
   jelly: { build:coralLagoon, model:buildJelly, height:25,
     qr:qrPaint(0xf9f5ff,0x291859,0x633088,0x004f78) }
 };
@@ -71,7 +71,7 @@ function geometry(site) {
     points.push(x, y, z);
     return points.length - 3;
   }
-  function quad(a, b, c, d, color, nx, ny, nz, unlit = false) {
+  function quad(a, b, c, d, color, nx, ny, nz, unlit = false, ceramic = false) {
     if(rig) {
       const k=unlit ? 0 : 127;
       normals.push(Math.round(k*nx),Math.round(k*ny),Math.round(k*nz),0);
@@ -95,24 +95,28 @@ function geometry(site) {
     // Keep vertical facades in their original enamel. Mark all surfaces
     // with an X/Z footprint for world-space ink, including narrow bevels.
     // This avoids splitting thousands of roof tiles into smaller triangles.
-    if(mapped) {
+    // The lowest exposed ledge of the assembled machine is the wrist
+    // rim at Y=9.02. Leave the back, feet and internal castings bare.
+    if(mapped && (!rig || max(points[a+1],points[b+1],points[c+1],points[d+1])>=9)) {
       const area=(i,j)=>(points[i]-points[a])*(points[j+2]-points[a+2])-
         (points[j]-points[a])*(points[i+2]-points[a+2]);
       if(abs(area(b,c))+abs(area(c,d))>1e-10) {
-        // A mapped face retains the joint that owns its bind coordinates.
-        // 1 denotes the stationary model, 2 and up denote movable parts.
-        const tag=rig ? rig.length+1 : 1;
+        // The low five bits identify the moving part, the upper three
+        // its finish. 1 denotes the stationary model. 255 is bare metal.
+        const finish=rig ? metalFinish((points[a]+points[c])*.5,y,
+          (points[a+2]+points[c+2])*.5,ny,unlit,ceramic) : 0;
+        const tag=rig ? (rig.length+1) | finish<<5 : 1;
         faces.push(a,b,c,d,(material & 0xffffff) | tag<<24);
         return;
       }
     }
     faces.push(a, b, c, d, material);
   }
-  function box(x, y, z, w, h, depth, color, lit) {
+  function box(x, y, z, w, h, depth, color, lit, ceramic) {
     const a = x-w/2, b = x+w/2, l = y-h/2, u = y+h/2, f = z+depth/2, r = z-depth/2;
     const p = point(a,l,r), q = point(a,l,f), s = point(b,l,f), t = point(b,l,r);
     const P = point(a,u,r), Q = point(a,u,f), S = point(b,u,f), T = point(b,u,r);
-    quad(P,Q,S,T,color,0,1,0,lit);
+    quad(P,Q,S,T,color,0,1,0,lit,ceramic);
     quad(q,s,S,Q,color,0,0,1,lit);
     quad(p,t,T,P,color,0,0,-1,lit);
     quad(p,q,Q,P,color,-1,0,0,lit);
@@ -218,6 +222,7 @@ function geometry(site) {
   // Rigid components share one local coordinate system. The dock remains
   // on joint zero. Only this machine pays for a joint index or a pose.
   function part(pose) {
+    if(rig.length>=30) throw new RangeError("Too many joints for a packed paint tag");
     rig.push({start:points.length,firstLamp:lamps.length,pose});
   }
   const tools={box,beam,light,lathe,point,quad,part};
@@ -349,10 +354,10 @@ export function camera(w,h,yaw,t,lift=0,site="harbor") {
   const folding=site==="mecha";
   // Keep the folding motion in profile. Let the closed machine turn
   // through a three-quarter view before climbing to the reading angle.
-  const pitch=folding ? .117+.32*phase(t,.19,.72)+(PI/2-.437)*phase(t,.694,1) :
+  const pitch=folding ? .117+.59*phase(t,.105,.69)+(PI/2-.707)*phase(t,.67,1) :
     PI/2-(PI/2-.117)*(1-t)*(1-.87*t);
-  const facing=site==="pagoda" || site==="clock" ? .36 : folding ? .35 : .116;
-  const heading=yaw+(folding ? (facing+.57*phase(t,.02,.49))*(1-.32*phase(t,.59,.744)-.68*phase(t,.71,1)) : facing*(1-smooth(t)));
+  const facing=site==="pagoda" || site==="clock" ? .36 : folding ? .235 : .116;
+  const heading=yaw+(folding ? (facing+.55*phase(t,.11,.56))*(1-.32*phase(t,.59,.744)-.68*phase(t,.71,1)) : facing*(1-smooth(t)));
   const c=cos(heading),s=sin(heading),up=sin(pitch),side=cos(pitch);
   // Keep the lens fixed during side-on rotation. Once aloft, smoothly
   // frame the square silhouette as it aligns with the viewport.
@@ -425,7 +430,7 @@ function triangle(p,w,h,z,colors,a,b,c,material) {
 // matches the GPU's interpolated X/Z coordinates, even across separate
 // buildings. Grazing light shows the underlying material through the ink.
 function mapInk({qr,rig},{w,colors,z},{cx,cy,s,c,scale,up,side,t},grid) {
-  const weight=inkStrength(t,rig);
+  const strength=inkStrength(t,rig);
   const inv=1/scale;
   // All joints are rigid. To find the ink under the moving part, undo
   // its translation and dot the hit point with its two local axes.
@@ -439,21 +444,23 @@ function mapInk({qr,rig},{w,colors,z},{cx,cy,s,c,scale,up,side,t},grid) {
     const d=v*up+z[p]*side;
     let x=c*u+s*d, zz=c*d-s*u;
     if(m && tag>1) {
-      const k=(tag-1)*16, X=x-m[k+12], Y=z[p]*up-v*side-m[k+13], Z=zz-m[k+14];
+      const k=((tag&31)-1)*16, X=x-m[k+12], Y=z[p]*up-v*side-m[k+13], Z=zz-m[k+14];
       x=m[k]*X+m[k+1]*Y+m[k+2]*Z;
       zz=m[k+8]*X+m[k+9]*Y+m[k+10]*Z;
     }
     const i=floor(x/unit+20.5),j=floor(zz/unit+20.5);
-    const color=i>=0 && j>=0 && i<41 && j<41 && grid[j][i] ? qr.ink[41*j+i] : qr.paper;
+    const inside=i>=0 && j>=0 && i<41 && j<41;
+    const color=inside && grid[j][i] ? qr.ink[41*j+i] : qr.paper;
+    let weight=strength;
+    if(rig && t<1 && tag>>5)
+      weight=1-side*(inside ? (tag>>5)*.127 : .92);
     if(weight===1) colors[p]=color;
     else colors[p]=0xff000000 | (mix(paint&255,color&255,weight)|0) |
       mix(paint>>8&255,color>>8&255,weight)<<8 | mix(paint>>16&255,color>>16&255,weight)<<16;
   }
 }
 
-const inkStrength=(t,rig)=>rig ? .03+.21*phase(t,.08,.46)+.18*phase(t,.46,.64)+
-  .43*phase(t,.64,.83)+.15*phase(t,.83,.95) :
-  .06+.94*phase(t,.08,.71);
+const inkStrength=(t,rig)=>rig ? 1 : .06+.94*phase(t,.08,.71);
 
 // The moving armour reflects two broad light strips on the ceiling.
 // Lighting is constant over each facet, even in the software renderer.

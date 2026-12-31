@@ -311,6 +311,53 @@ test("the folded robot alone has four substantial sides and a relief QR",()=>{
   assert.ok(q(.9)-q(.1)>.4, "the code should follow raised and recessed body surfaces");
 });
 
+test("three separate moving sockets carry the QR finders from the upright pose through alignment",()=>{
+  const source=pads.mecha,{mesh}=source,{faces,firstFace,xyz,rig,qr}=mesh;
+  const f=frame(615,565,source);
+  // Locate each socket by its final QR address, independent of the joint order.
+  const eyes=[[-17,-17],[17,-17],[-17,17]].map(([x,z])=>{
+    let best;
+    for(let i=firstFace;i<faces.length;i+=5) {
+      const a=faces[i],b=faces[i+2];
+      if(Math.abs((xyz[a]+xyz[b])/2-x*unit)>.001 ||
+         Math.abs((xyz[a+2]+xyz[b+2])/2-z*unit)>.001) continue;
+      if(!best || xyz[a+1]>xyz[best.a+1]) best={a,b,x,z};
+    }
+    assert.ok(best);
+    return best;
+  });
+  assert.equal(new Set(eyes.map(({a})=>rig.joints[a/3])).size,3);
+  for(const t of [0,.18,.3,.4,.5,.62,.65,.77,.85,.94,.99,1]) {
+    const view=camera(f.w,f.h,0,t,0,"mecha");
+    renderPad(mesh,f,view,sample);
+    for(const {a,b,x,z} of eyes) {
+      const u=Math.floor((f.vertices[a]+f.vertices[b])/2);
+      const v=Math.floor((f.vertices[a+1]+f.vertices[b+1])/2);
+      assert.equal(f.colors[v*f.w+u],expected(qr,x,z,0),"finder at "+x+","+z+" pose "+t);
+    }
+  }
+});
+
+test("the upright robot already displays the supplied data across the torso and both arms",()=>{
+  const source=pads.mecha,{mesh}=source;
+  const a=frame(520,520,source), b=frame(a.w,a.h,source);
+  const changed=sample.map((row,y)=>row.map((v,x)=>
+    ((x<8 || x>=33) && (y<8 || y>=33)) ? v : !v));
+  for(const t of [0,.28,.48,.65,.88]) {
+    const view=camera(a.w,a.h,0,t,0,"mecha");
+    renderPad(mesh,a,view,sample);
+    renderPad(mesh,b,view,changed);
+    assert.deepEqual(a.z,b.z);
+    const regions=[0,0,0];
+    for(let p=0;p<a.colors.length;p++) {
+      if(Math.abs((a.colors[p]&255)-(b.colors[p]&255))<110) continue;
+      const x=(p%a.w-view.cx)/view.scale;
+      regions[x<-3.5 ? 0 : x>3.5 ? 2 : 1]++;
+    }
+    assert.ok(regions.every(n=>n>500),"legible data at pose "+t+": "+regions);
+  }
+});
+
 test("every model stays in frame throughout orbit, pitch and liftoff", () => {
   for(const site of sites) {
     const {mesh}=pads[site], {vehicle}=mesh;

@@ -16,7 +16,7 @@ uniform int vehicle;
 uniform sampler2D tiles;
 flat out vec3 color;
 out vec2 address;
-flat out float ink;
+flat out vec2 ink;
 void main() {
   bool rocket = light == 0. && gl_VertexID >= vehicle;
   vec3 p = position;
@@ -29,7 +29,14 @@ void main() {
   gl_Position = vec4(viewport.zw + viewport.xy*xy, -(orbit.w*d+orbit.z*y)/80., 1.);
   address = position.xz/.3+20.5;
   uint tag=paint>>24;
-  ink = rocket && tag>0u && tag<255u ? inkStrength : 0.;
+  bool printed = rocket && tag>0u && tag<255u;
+  ink = vec2(printed ? inkStrength : 0.);
+#ifdef MACHINE
+  // Match the metal and edge reflections in mapInk. Finder sockets
+  // have a matte finish and keep their full contrast at every angle.
+  if (printed && (tag>>5)>0u)
+    ink = 1.-orbit.w*vec2(float(tag>>5)*.127,.92);
+#endif
   if (light > 0.) {
     gl_Position.z -= 1.2/80.;
     gl_PointSize = float(paint>>24) * pixelsPerUnit/16.;
@@ -57,16 +64,16 @@ const fragment = `#version 300 es
 precision highp float;
 flat in vec3 color;
 in vec2 address;
-flat in float ink;
+flat in vec2 ink;
 uniform sampler2D tiles;
 uniform vec3 paper;
 uniform float light;
 out vec4 pixel;
 void main() {
-  if (ink > 0.) {
+  if (ink.x > 0.) {
     ivec2 p=ivec2(floor(address));
     bool inside=all(greaterThanEqual(p,ivec2(0))) && all(lessThan(p,ivec2(41)));
-    pixel=vec4(mix(color,inside ? texelFetch(tiles,p,0).rgb : paper,ink),1.);
+    pixel=vec4(inside ? mix(color,texelFetch(tiles,p,0).rgb,ink.x) : mix(color,paper,ink.y),1.);
   } else if (light == 0.) {
     pixel = vec4(color,1.);
   } else {

@@ -4,12 +4,16 @@ import { drawSky } from "./lab-sky.js";
 const clamp = v=>Math.max(0,Math.min(1,v));
 const smooth = t=>t*t*(3-2*t);
 const mix = (a,b,t)=>a+(b-a)*t;
+// Keep the mechanical fold brisk and leave time to follow the three
+// coloured centres as the camera lines up the final seams.
+const foldMs=1500, lockMs=500, alignMs=1400;
+const assemblyMs=foldMs+lockMs+alignMs;
 // A Hermite curve starts at the current velocity and parks at zero velocity.
 // A short braking distance lets a second tap reverse even in mid-flight.
 function travel(from,goal,speed,start,dragged,folding) {
   const distance=Math.abs(goal-from);
   const sequence=folding && !dragged && distance===1;
-  const duration=sequence ? 2900 : distance ? (dragged ? 100+590*distance : 220+(folding?2020:1380)*distance) : 0;
+  const duration=sequence ? assemblyMs : distance ? (dragged ? 100+590*distance : 220+(folding?2020:1380)*distance) : 0;
   const room=speed<0 ? from : 1-from;
   const tangent=Math.sign(speed)*Math.min(Math.abs(speed)*duration,room*2.6,
     speed*(goal-from)<0 ? .22 : distance*2.6);
@@ -19,14 +23,14 @@ function travel(from,goal,speed,start,dragged,folding) {
 // Slow down through the three-quarter view of the locked cube. The
 // slopes match the middle interval so the camera never halts or jerks.
 function assembly(t) {
-  const rate=.07/.18;
-  if(t<.52) {
-    const u=t/.52;
-    return .64*smooth(u)-rate*.52*u*u*(1-u);
+  const ms=t*assemblyMs, rate=.07/lockMs;
+  if(ms<foldMs) {
+    const u=ms/foldMs;
+    return .64*smooth(u)-rate*foldMs*u*u*(1-u);
   }
-  if(t<.7) return .64+rate*(t-.52);
-  const u=(t-.7)/.3;
-  return .71+.29*smooth(u)+rate*.3*u*(1-u)**2;
+  if(ms<foldMs+lockMs) return .64+rate*(ms-foldMs);
+  const u=(ms-foldMs-lockMs)/alignMs;
+  return .71+.29*smooth(u)+rate*alignMs*u*(1-u)**2;
 }
 
 export function createRoom(canvas, onFace = () => {}, onTilt = () => {}, site = "harbor") {

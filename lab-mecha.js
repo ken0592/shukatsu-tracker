@@ -281,6 +281,9 @@ function torso(t) {
   // Retracting helmet. The side radio boxes occupy the ends of its row.
   roll(1.09);
   box(0,24.5,-1.26,6.9,4.3,4.38,iron);
+  spindle(t,[0,8.53,-5.5],[0,-1,0],[[0,2.08],[.32,1.97,gun],
+    [.38,1.8,iron],[.4,1.55,steel],[.43,1.43,black],[.46,0,gun]],16);
+  for(let i=-2;i<=2;i++) t.box(0,7.99,-5.5+i*.5,2.52-.3*Math.abs(i),.18,.23,i===0 ? cyan : iron,i===0);
   for(const s of [-1,1]){
     box(s*2.82,24.41,.24,1.15,4.1,2.71,gun);
     vent(local,s*2.86,24.55,1.61,.76,2.42,6);
@@ -305,19 +308,41 @@ function torso(t) {
   vent(local,0,22.97,2.74,1.47,.67,3);
 }
 
+// Reflective metal around the two optical lenses. The flat ceramic
+// rings on the wrists and intakes stay matte even in grazing light.
+export function metalFinish(x,y,z,normalY,lit,ceramic) {
+  if(ceramic) return 0;
+  const optic=hypot(x,z)<1.4 || hypot(x,z+5.17)<1.05;
+  return lit || optic ? 7 : y<11 ? 6 : normalY<.45 ? 5 : normalY<.85 ? 4 : 2;
+}
+
+// The sockets fit nine modules: the actual finder and its separator.
+// Stepped concentric castings carry the ink all the way to the lens.
+function socket({box},x,y,z) {
+  box(x,y-.27,z,3.27,.25,3.27,gun);
+  box(x,y-.18,z,3.12,.18,3.12,yellow);
+  box(x,y-.14,z,2.99,.17,2.99,black);
+  for(const [size,rise,edge] of [[2.7,0,steel],[2.1,.065,iron],[1.5,.09,rim],[.9,.18,orange]])
+    box(x,y+rise-.064,z,size,.128,size,edge,false,true);
+}
+
 // Forearm and upper arm share an elbow axle. Rotate the tools upright
 // first, then slide both arms inward to latch against the central casting.
 function arm(t,s) {
   const {box,beam,light}=t;
   const x=s*flank;
   function pivot(p,m,i,angle) {
-    const close=ease(p,.32,.64);
+    const close=ease(p,.39,.64);
     const y=elbow+6.65*(1-ease(p,.22,.585));
     const X=x+s*(1.18+.85*sin(PI*ease(p,.085,.52)))*(1-close);
     const Z=2.55-2.36*(1-ease(p,.19,.56));
     hinge(m,i,x,elbow,2.55,X,y,Z,angle,0);
   }
-  t.part((p,m,i)=>pivot(p,m,i,.26*(1-ease(p,.23,.56))));
+  const upperArm=(p,m,i)=>pivot(p,m,i,.26*(1-ease(p,.23,.56)));
+  t.part(upperArm);
+  // Articulated supports between each roller and its shoulder.
+  box(x,13.74,-2.04,2.93,3.55,1.01,iron);
+  bearing(t,x+s*1.43,14.13,-1.64,s,1.03);
   // The inboard bearing remains in the torso socket while the outer
   // castings move apart to let the wrists pass the knees.
   spindle(t,[x-s*1.11,13.37,-.12],[-s,0,0],[[0,1.62],[.94,1.62,iron],
@@ -329,22 +354,44 @@ function arm(t,s) {
   }
   // The top rim of the shoulder is the wall of the intake plenum.
   box(x,11.11,0,4.2,.92,5.1,gun);
+  bearing(t,x+s*1.65,13.44,-.19,s,1.6);
+  bearing(t,x+s*1.64,9.28,1.13,s,1.15);
+  for(const z of [-1.49,-.76,-.03]) box(x+s*1.78,9.48,z,.21,1.94,.28,steel);
+  box(x,9.2,1.63,3.52,2.42,1.84,gun);
+  vent(t,x,9.39,2.56,2.5,1.16,3);
+  for(const d of [-1,1]) {
+    box(x+d*1.64,9.33,2.47,.21,2.19,.24,steel);
+    box(x+d*1.64,9.76,2.61,.21,.52,.09,orange);
+  }
+  box(x,10.37,2.57,2.67,.32,.15,black);
+  box(x,10.39,2.67,1.26,.12,.07,cyan,true);
+  // Pivot the armoured shoulder independently of the elbow so the
+  // long strips of data face forward until the torso starts to turn.
+  t.part((p,m,i)=>{
+    upperArm(p,m,i);
+    const turn=.92*(1-ease(p,.17,.48)), c=cos(turn), b=sin(turn);
+    for(let j=i;j<i+3;j++) {
+      const y=m[j+4],z=m[j+8];
+      m[j+4]=c*y+b*z; m[j+8]=-b*y+c*z;
+      m[j+12]+=(y-m[j+4])*13.15;
+    }
+  });
   shell(t,[[11.29,x,0,3.88,4.69,.43],[11.64,x,0,4.19,5.08,.44,orange],
     [12.71,x,0,4.19,5.08,.44,yellow],[13.16,x,0,3.97,4.98,.48,iron],
     [14.5,x,0,4.18,5.09,.51,chalk],[15.25,x-s*.24,-.25,3.35,4.13,.47,tan]],steel);
   box(x,12.2,2.54,3.02,1.04,.05,yellow);
   for(let j=-1;j<=1;j++) beam(x+j*.78-s*.24,11.71,2.54,x+j*.78+s*.24,12.68,2.54,.35,iron);
-  box(x,15.3,-.12,2.53,.12,3.27,black);
-  for(let i=-2;i<=2;i++) box(x,15.42,-.12+i*.59,2.37,.22,.29,i===-2?orange:gun);
-  bearing(t,x+s*1.65,13.44,-.19,s,1.6);
-  bearing(t,x+s*1.64,9.28,1.13,s,1.15);
-  for(const z of [-1.49,-.76,-.03]) box(x+s*1.78,9.48,z,.21,1.94,.28,steel);
-  box(x,9.2,1.63,3.52,2.42,1.84,gun);
-  vent(t,x,9.39,2.39,2.5,1.16,3);
+  box(x,15.3,-.12,2.98,.12,3.92,black);
+  box(x-s*.22,15.38,-.12,2.84,.12,3.59,orange);
+  box(x-s*.42,15.46,-.12,2.55,.13,3.49,iron);
+  for(let i=-2;i<=2;i++) box(x-s*.42,15.52,-.12+i*.66,2.38,.1,.56,steel);
 
-  const wrist=p=>(s<0 ? 1.03 : 2.37)*(1-ease(p,s<0 ? .18 : .075,s<0 ? .553 : .505));
+  const wrist=p=>(s<0 ? 1.42 : 1.91)*(1-ease(p,s<0 ? .18 : .075,s<0 ? .553 : .505));
   t.part((p,m,i)=>pivot(p,m,i,wrist(p)));
   box(x,8.55,5.1,4.2,.94,5.1,gun);
+  spindle(t,[x,8.28,5.1],[0,-1,0],[[0,1.74],[.24,1.67,iron],
+    [.29,1.41,steel],[.34,1.24,black],[.35,0,gun]],14);
+  for(let i=-2;i<=2;i++) box(x,7.89,5.1+i*.43,2.09-.3*Math.abs(i),.14,.21,i===2 ? orange : iron);
   shell(t,[[8.14,x,5.1,3.57,4.81,.51],[8.93,x,5.1,4.13,5.08,.53,steel],
     [9.35,x,5.1,4.13,5.08,.53,orange],[10.9,x,5.1,4.2,5.09,.51,chalk],
     [11.82,x,5.1,3.89,4.87,.53,tan],[12.58,x,5.1,3.87,4.68,.39,iron]],gun);
@@ -361,27 +408,31 @@ function arm(t,s) {
     [.71,2.04,orange],[.95,1.95,gun],[1.04,1.95,steel],[1.09,0,iron]],24);
   if(s<0) {
     box(x,13.78,5.09,3.86,.61,4.59,iron);
+    box(x,14.47,5.1,3.83,.93,3.75,gun);
+    socket(t,-5.1,15.26,5.1);
     box(x,13.83,7.39,2.57,.39,.09,orange);
     box(x,13.86,7.48,1.66,.17,.11,mint,true);
     light(x,13.86,7.52,cyan,.91);
     for(const d of [-1,1]) {
-      const u=x+d*1.37;
+      const u=x+d*1.76;
       // Close the claw in its local frame before the forearm turns.
       t.part((p,m,i)=>{
         pivot(p,m,i,wrist(p));
         const open=1-ease(p,0,.18);
-        const turn=-d*open*.49, c=cos(turn), b=sin(turn);
+        const turn=-d*open*.61, c=cos(turn), b=sin(turn);
         for(let j=i;j<i+3;j++) {
           const a=m[j],v=m[j+4];
           m[j]=c*a+b*v; m[j+4]=-b*a+c*v;
-          m[j+12]+=(a-m[j])*u+(v-m[j+4])*13.91+v*open*1.05;
+          m[j+12]+=(a-m[j])*u+(v-m[j+4])*13.91+v*open*.48;
         }
       });
-      box(u,14.4,5.08,.89,1.2,3.98,gun);
-      beam(u,14.36,3.5,u,14.91,6.66,.72,orange);
-      beam(u,14.96,6.66,u-d*.84,15.21,6.61,.48,yellow);
-      beam(u-d*.84,15.21,6.61,u-d*.88,15.21,5.72,.46,steel);
-      spindle(t,[u,14.57,6.68],[0,0,1],[[0,.56],[.53,.56,gun],[.59,.45,steel],[.63,.26,orange],[.67,0,black]]);
+      box(u,14.4,5.08,.59,1.2,3.98,gun);
+      beam(u,14.44,3.5,u,15.04,6.84,.52,orange);
+      for(const z of [3.39,6.81]) {
+        beam(u,14.91,z,u-d*.72,15.21,z,.46,yellow);
+        box(u-d*.86,15.21,z,.44,.45,.46,steel);
+      }
+      spindle(t,[u,14.57,6.68],[0,0,1],[[0,.34],[.53,.34,gun],[.59,.29,steel],[.63,.21,orange],[.67,0,black]]);
     }
   } else {
     spindle(t,[x,13.32,5.1],[0,1,0],[[0,1.91],[.39,2.04,yellow],[.78,2.04,gun],
@@ -391,25 +442,39 @@ function arm(t,s) {
       const a=i*PI/6;
       box(x+1.58*cos(a),14.84,5.1+1.58*sin(a),.24,.19,.22,black);
     }
-    light(x,15.47,5.1,cyan,1.5);
+    // Five-cell alignment mark in the offset sight of the rotary tool.
+    box(4.52,13.93,4.52,1.99,2.34,1.99,gun);
+    box(4.23,15.06,4.23,1.79,.27,1.79,orange);
+    box(4.2,15.22,4.2,1.68,.12,1.68,iron);
+    box(4.2,15.31,4.2,1.5,.16,1.5,steel,false,true);
+    light(x+.31,15.49,5.1,cyan,1.24);
   }
 }
 
-// The dorsal power units travel down their guides into the rear corners.
+// The intake faces point forward above the shoulders, then roll up
+// on the way down the back rails. Their centres are two QR finders.
 function powerUnit(t,s) {
-  const {box,beam,light,lathe}=t;
+  const {box,beam,lathe}=t;
   const x=s*flank;
   t.part((p,m,i)=>{
-    const slide=1-ease(p,.21,.6);
-    hinge(m,i,x,shoulder,-5.1,x+s*.23*slide,shoulder+(s<0?10.45:8.86)*slide,
-      -5.1-1.41*slide,-.11*slide,s*.08*slide);
+    const slide=1-ease(p,.225,.62);
+    const roll=1.43*(1-ease(p,s<0?.19:.22,s<0?.51:.54));
+    const retract=1-ease(p,.4,.64);
+    hinge(m,i,x,shoulder,-5.1,x+s*2.25*retract,shoulder+12.4*slide+.68*sin(roll),
+      -5.1+1.18*slide,roll,0);
   });
+  // The axle and the rear of the intake stay solid when viewed from behind.
+  box(x,11.91,-3.18,2.73,2.37,1.12,gun);
+  bearing(t,x+s*1.4,11.83,-3.72,s,.89);
+  spindle(t,[x,8.19,-5.1],[0,-1,0],[[0,1.98],[.23,1.87,iron],
+    [.26,1.51,steel],[.29,1.35,rust],[.33,1.18,black],[.34,0,gun]],18);
+  for(let k=-2;k<=2;k++) box(x,7.83,-5.1+k*.41,2.05-.26*Math.abs(k),.1,.21,iron);
   box(x,11.4,-5.1,3.08,6.87,4.72,iron);
   box(x,11.68,-5.1,4.2,1.06,5.1,gun);
   lathe(x,-5.1,[[7.99,1.94],[8.34,2.04,steel],[8.73,1.99,black],[9.86,2.04,tan],[10.21,2.04,iron],
     [10.84,2.09,yellow],[11.19,2.08,black],[13.87,2.04,gun],[14.7,1.98,chalk],
-    [15.31,1.64,steel],[15.34,1.43,black],[15.36,1.24,gold,true],[15.38,0,iron]],18);
-  for(let j=0;j<6;j++) box(x,15.42,-6.12+j*.39,1.55,.15,.21,steel);
+    [15.14,1.86,steel],[15.19,1.81,black],[15.21,0,iron]],18);
+  socket(t,s*5.1,15.5,-5.1);
   for(const d of [-1,1]){
     piston(t,[x+s*1.81,8.11,-5.1+1.63*d],[x+s*1.81,14.41,-5.1+1.63*d],.27,steel);
     beam(x+1.56*d,8.22,-7.39,x+1.56*d,14.52,-7.39,.29,orange);
@@ -420,7 +485,6 @@ function powerUnit(t,s) {
     box(x+1.36*d,12.95,-7.47,.24,3.43,.21,steel);
     box(x+1.36*d,8.88,-7.47,.24,1.36,.21,steel);
   }
-  light(x,15.54,-5.1,gold,1.22);
 }
 
 export function buildMecha(tools) {
