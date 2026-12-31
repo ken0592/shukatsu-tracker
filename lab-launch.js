@@ -382,7 +382,7 @@ export function camera(w,h,yaw,t,lift=0,site="harbor") {
     height ? softMax(footprint+9*side,35*side,4*side) :
     softMax(footprint+24*side,52.5*side,4*side);
   const spanY=footprint*up+((height ? height+10-5*framing : 52)+lift)*side;
-  const scale=h/softMax(mix(spanX,58,orbit)*h/w,mix(spanY,59,orbit),3.2*(1-t));
+  const scale=h/softMax(mix(spanX,63,orbit)*h/w,mix(spanY,64,orbit),3.2*(1-t));
   const target=(folding ? mix(height/2+(.14*framing-.5)*side,24.1-6.3*phase(t,.38,.53),orbit) :
     height ? height/2-1.25*side : 24-3*side)+lift*(1-.5*side);
   return {w,h,c,s,up,side,scale,cx:center(w),cy:center(h)+target*side*scale,t,lift,facing};

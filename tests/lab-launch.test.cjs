@@ -342,7 +342,7 @@ test("separate moving sockets conceal all three finders until release, then carr
   }
 });
 
-test("data fragments ride with the hardware throughout release and reassembly",()=>{
+test("data fragments travel with the hardware throughout release and reassembly",()=>{
   const source=pads.mecha,{mesh}=source;
   const a=frame(520,520,source), b=frame(a.w,a.h,source);
   const changed=sample.map((row,y)=>row.map((v,x)=>
@@ -358,14 +358,19 @@ test("data fragments ride with the hardware throughout release and reassembly",(
       const x=(p%a.w-view.cx)/view.scale;
       regions[x<-3.5 ? 0 : x>3.5 ? 2 : 1]++;
     }
-    assert.ok(regions[1]>500,"printed torso at "+t);
+    if(t===.28) {
+      assert.ok(regions[0]>500 && regions[2]>500,"printed surfaces travel to both flanks");
+      assert.equal(regions[1],0,"no ink left suspended at the centre");
+    } else assert.ok(regions[1]>500,"printed torso at "+t);
     if(t>=.48) assert.ok(regions.every(n=>n>500),"spread across both flanks at "+t+": "+regions);
   }
 });
 
-test("13 rigid assemblies fly independently and dock in different bays across the chassis",()=>{
+const torsoFlights=["spine","portBank","starboardBank","waist","chest","reactor","keel"];
+
+test("limbs fly independently and dock in different bays across the chassis",()=>{
   const {rig,xyz,vehicle}=pads.mecha.mesh;
-  const flights=rig.filter(joint=>joint.pose.flight);
+  const flights=rig.filter(joint=>joint.pose.flight && !torsoFlights.includes(joint.pose.flight.name));
   assert.equal(flights.length,13);
   const landings=new Set(), crossings=new Map();
   for(const {pose} of flights) {
@@ -407,11 +412,50 @@ test("13 rigid assemblies fly independently and dock in different bays across th
   }
 });
 
+test("all seven torso assemblies leave the centre and reassemble with the limbs",()=>{
+  const {rig,xyz,vehicle}=pads.mecha.mesh;
+  const flights=rig.filter(j=>torsoFlights.includes(j.pose.flight?.name));
+  assert.deepEqual(flights.map(j=>j.pose.flight.name).sort(),torsoFlights.slice().sort());
+  const m=new Float32Array(16);
+  for(const {pose} of flights) {
+    const {name,center:[x,y,z],start,dock}=pose.flight;
+    const point=t=>{
+      pose(t,m,0);
+      return [0,1,2].map(k=>m[k]*x+m[k+4]*y+m[k+8]*z+m[k+12]);
+    };
+    const initial=point(start), mid=point(.29), final=point(dock);
+    assert.ok(Math.hypot(...mid.map((v,k)=>v-initial[k]))>12,name+" leaves its original position");
+    assert.ok(Math.hypot(...mid.map((v,k)=>v-final[k]))>10,name+" flies through the midpoint");
+    assert.ok(final.every((v,k)=>Math.abs(v-[x,y,z][k])<1e-5),name+" docks in bind space");
+    assert.ok(m.every((v,k)=>Math.abs(v-(k%5===0 ? 1 : 0))<1e-5),name+" locks rigidly");
+  }
+  // Check the actual posed mesh, excluding the stationary docking platform.
+  // No central frame, battery bank, chest or waist should remain in the core.
+  const posed=posedPositions(pads.mecha.mesh,.29);
+  for(let p=vehicle;p<xyz.length;p+=3) {
+    const x=posed[p],y=posed[p+1],z=posed[p+2];
+    assert.ok(!(Math.abs(x)<2.5 && y>9 && y<23 && Math.abs(z)<2.5),
+      "central stack should be empty at mid-flight");
+  }
+});
+
+test("the workshop is visible through the centre during the flypast",()=>{
+  const source=pads.mecha,f=frame(400,400,source);
+  for(const t of [.24,.26,.28,.30,.32]) {
+    renderPad(source.mesh,f,camera(f.w,f.h,0,t,0,"mecha"),sample);
+    for(let y=176;y<224;y++) for(let x=176;x<224;x++)
+      assert.equal(f.z[y*f.w+x],-Infinity,"clear central window at "+t);
+  }
+});
+
 test("each jet stays on its casting, steers with travel and retracts for QR scanning",()=>{
   const {rig}=pads.mecha.mesh;
   const engines=rig.filter(j=>j.pose.jet);
   const parts=rig.filter(j=>j.pose.flight);
-  assert.equal(engines.length,13);
+  assert.equal(engines.length,20);
+  assert.equal(parts.length,20);
+  for(const name of torsoFlights)
+    assert.ok(engines.some(j=>j.pose.jet.name===name),"jet for "+name);
   for(const {pose} of parts) {
     const flight=pose.flight;
     const jet=engines.find(j=>j.pose.jet===flight);
@@ -461,7 +505,7 @@ test("every plume follows its projected nozzle when reversing or rotating mid-fl
     if(progress===.23) assert.equal(rig.jetTurn,1);
     const {c,s,up,side,cx,cy}=cache.view;
     assert.deepEqual(origins.shift(),[cx,cy]);
-    assert.equal(origins.length,13);
+    assert.equal(origins.length,20);
     for(const [j,{pose}] of rig.entries()) {
       if(!pose.jet) continue;
       const k=16*(j+1), m=rig.transforms;

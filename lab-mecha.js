@@ -115,19 +115,26 @@ const mix=(a,b,f)=>a+(b-a)*f;
 // The two boots rise to the roof, the intakes drop to the base, and every
 // paired assembly crosses the centre line at a different height or depth.
 const routes={
-  helmet: [0.036,[0.155,5.3,38.9,-3.9],[0.265,-17.2,43.5,6],[0.375,-3.2,21.1,18.9],[0.51,-9.4,18.8,18.7],0.598],
-  portBoot: [0.06,[0.167,-16.1,8.2,1.3],[0.276,-18.8,32.8,-6.9],[0.385,2.3,43,10.1],[0.515,1.2,16.8,19.4],0.627],
-  portHip: [0.102,[0.183,-3.6,4.8,1.9],[0.287,-21.6,19.5,-3.1],[0.39,5.5,38.3,-20.2],[0.505,11.3,20.9,-9.4],0.605],
-  portDrive: [0.098,[0.216,-14.3,21.1,-14.2],[0.283,4.3,10.3,-12.9],[0.368,14.5,7.1,-2.4],[0.443,18.9,6.5,-2.9],0.511],
-  portShell: [0.073,[0.185,-20.8,20.2,-5.5],[0.286,0.7,42.7,-15.3],[0.4,17.3,29.5,-10.4],[0.481,11.4,18.7,-3.3],0.563],
-  claw: [0.047,[0.159,-21.5,14.8,6.6],[0.238,-12.6,5.9,16.9],[0.34,6.1,5.3,11.1],[0.451,9,8.2,-8.7],0.547],
-  portPod: [0.029,[0.147,-20.2,29.8,3.1],[0.245,-6.1,38.7,14.9],[0.353,3.9,18.7,20.8],[0.442,13.2,9.1,9],0.538],
-  starboardBoot: [0.087,[0.195,8.7,8.5,16.1],[0.266,-5.2,14.3,21],[0.38,-21.3,29,4.3],[0.51,-14.4,26.8,10.8],0.64],
-  starboardHip: [0.115,[0.223,21.4,6.1,-4.4],[0.305,17,28.5,-7.4],[0.43,-5,23.6,-18.1],[0.52,-13.8,21.7,-6.7],0.617],
-  starboardDrive: [0.109,[0.198,8,31.1,-12.6],[0.308,15.9,42.9,4.7],[0.409,-20.2,20.4,8.9],[0.456,-13.6,9,0.6],0.516],
-  starboardShell: [0.039,[0.157,12.7,22.4,-7],[0.298,6.1,29.4,-20.6],[0.372,-17.6,15.6,-9.2],[0.482,-19.3,16.3,1],0.571],
-  drill: [0.065,[0.169,14,16.5,12.5],[0.265,12.8,38.2,9.8],[0.385,-7.8,43.4,-10.6],[0.479,-17.1,13.6,-8.5],0.552],
-  starboardPod: [0.052,[0.181,22.6,30.2,1.1],[0.26,12,14,11.4],[0.361,-5.6,12.8,21.1],[0.451,-13.9,5.9,14],0.522]
+  spine: [0.079,[0.17,-4.2,34.1,-14.3],[0.265,-20.6,22.5,-15],[0.36,-23.7,19.5,-0.6],[0.46,-5.9,14.6,4.3],0.526],
+  keel: [0.085,[0.176,-1.4,17.7,-12],[0.257,-21,16.8,-6],[0.348,6.5,5.9,-12],[0.43,0.8,16.4,-3.4],0.497],
+  portBank: [0.041,[0.157,-8.8,24.5,-21.5],[0.235,-21.1,28.9,-6.9],[0.322,2.1,43,-19.3],[0.405,13.9,28.8,-6.6],0.48],
+  starboardBank: [0.057,[0.165,12.8,26,-14.5],[0.243,18.5,29.9,-12.5],[0.335,-2.3,44,15.7],[0.407,-3.3,20,8.5],0.47],
+  waist: [0.093,[0.195,-12.2,7.2,14.7],[0.29,-11,22.5,19.5],[0.39,9,32.2,11.2],[0.495,5.3,20.4,-9.7],0.57],
+  chest: [0.077,[0.171,10.1,27,7.9],[0.278,25.5,15.7,3.7],[0.383,-0.3,9.9,22.5],[0.482,5.6,9.5,11.8],0.554],
+  reactor: [0.026,[0.15,-10.5,33.7,15.6],[0.24,3,41.5,21.8],[0.354,26,32.6,-3.3],[0.504,7.3,32.2,-5.5],0.64],
+  helmet: [0.036,[0.155,12.6,42.8,-5],[0.265,-4.6,49.4,2.3],[0.375,-7.6,19.1,15.3],[0.51,-8.8,18.7,19.4],0.598],
+  portBoot: [0.06,[0.167,-20.4,9.2,3.9],[0.276,-24.1,32.8,2.1],[0.385,-3.2,47.4,8.8],[0.515,2.7,17.6,17.1],0.627],
+  portHip: [0.102,[0.183,0.9,5.3,6.3],[0.287,-23.6,14.9,7.4],[0.39,1.9,44.5,-14.1],[0.505,12.8,21,-9.6],0.605],
+  portDrive: [0.098,[0.216,-19.3,11,-8.8],[0.283,8.7,4.7,-6.6],[0.368,18.7,6,1.8],[0.443,22.4,7.3,-4.3],0.511],
+  portShell: [0.073,[0.185,-20.4,31.3,-4.4],[0.286,7.5,49.1,-8.4],[0.4,23.5,29.1,-13.7],[0.481,10.8,18,-0.7],0.563],
+  claw: [0.047,[0.159,-23.4,24.8,6.5],[0.238,-19.6,7,17.1],[0.34,1.3,5.2,14.5],[0.451,11.4,8.5,-7.7],0.547],
+  portPod: [0.029,[0.147,-21.5,33.6,2.1],[0.245,-6.7,48.1,11.5],[0.353,2.3,21.4,26.2],[0.442,14.6,10.7,9.3],0.538],
+  starboardBoot: [0.087,[0.195,11.8,8,17.4],[0.266,-7.3,11,23.9],[0.38,-23.2,24.7,10.6],[0.51,-15.2,30.3,10.3],0.636],
+  starboardHip: [0.115,[0.223,24.7,6.7,-5.5],[0.305,17.8,25.6,-7.5],[0.43,-11.7,25.2,-18.4],[0.52,-13.4,21.9,-6.1],0.617],
+  starboardDrive: [0.109,[0.198,3.2,38.7,-15.2],[0.308,17.8,44.7,3.5],[0.409,-18.9,26.8,0.5],[0.456,-16.8,11.4,3.6],0.516],
+  starboardShell: [0.039,[0.157,8.7,34.2,-9.9],[0.298,14.8,36.3,-22.5],[0.372,-11.3,23.7,-18.2],[0.482,-22,16.8,2.9],0.571],
+  drill: [0.065,[0.169,15.2,17.3,18.3],[0.265,3.1,45.8,2.4],[0.385,-3.3,49.5,-1.2],[0.479,-22.7,20.4,-8.9],0.552],
+  starboardPod: [0.052,[0.181,26.4,23.8,-2.1],[0.26,14.3,5,15.7],[0.361,-11.7,18.5,21.6],[0.451,-15,7.7,18.1],0.522]
 };
 
 // Non-uniform cubic Hermite, at rest at either end. The velocity at a
@@ -273,38 +280,58 @@ function torsoTools(t) {
 }
 
 function torso(world) {
-  // The core pitches and turns end over end, leaving the front bay
-  // for the helmet and the back bay for the waist.
   const t=mount(world,0,0,0,-1,1,-1);
   const local=torsoTools(t), {box,beam,light}=local;
-  function roll(offset=0) {
-    t.part((p,m,i)=>{
-      const tilt=quarter*(1-ease(p,.22,.49));
-      const sink=ease(p,.35,.526);
-      const slide=offset*(1-ease(p,.13,.36));
-      hinge(m,i,0,7.89,0,0,mix(19+5.1*ease(p,.08,.23),7.89,sink)+sin(tilt)*slide,
-        -3.8*sin(tilt)-cos(tilt)*slide,tilt,0);
-      yawLocal(m,i,PI*(1-ease(p,.18,.46)));
-    });
+  // All seven castings leave the centre. Their pivots use workshop
+  // coordinates here, including the dropped battery harness at the back.
+  function launch(name,x,y,z,drop=0) {
+    t.part(flight(name,[x,y-drop,z],[-x,11.69+z,y-19],quarter,0,PI));
   }
-  roll();
-  // Central load frame and the two ribbed battery banks at its back.
-  box(0,17.77,-2.96,6.36,12.5,2.69,iron);
-  // Cross-member in the waist carries the last narrow row at the front.
-  box(0,11.64,-3.22,6.90,.58,2.31,iron);
-  for(const s of [-1,1]) {
-    box(1.72*s,11.51,-3.25,3.18,.23,1.12,gun);
-    box(1.72*s,11.38,-3.24,2.41,.04,.19,steel);
+  // The two halves of the backbone expose their couplings during flight.
+  for(const s of [1,-1]) {
+    const y=17.77+s*3.125;
+    launch(s>0?"spine":"keel",0,y,-2.96);
+    box(0,y,-2.96,6.36,6.25,2.69,iron);
+    if(s<0) {
+      box(0,11.64,-3.22,6.90,.58,2.31,iron);
+      for(const d of [-1,1]) {
+        box(1.72*d,11.51,-3.25,3.18,.23,1.12,gun);
+        box(1.72*d,11.38,-3.24,2.41,.04,.19,steel);
+      }
+    }
+    box(0,y,-4.30,4.32,5.39,.19,gun);
+    vent(local,0,y,-4.43,3.31,3.98,8,-1);
+    for(const d of [-1,1]) {
+      piston(local,[d*2.55,y-2.72,-4.21],[d*2.55,y+2.72,-4.21],.36,yellow);
+      box(d*2.76,y,-1.6,.54,5.82,.22,steel);
+      box(d*2.75,y+.96*s,-1.47,.37,1.98,.1,orange);
+      box(d*1.32,y+2.49*s,-4.43,1.78,.23,.08,cyan,true);
+    }
+    spindle(local,[0,y,-1.66],[0,0,1],[[0,1.87],[.21,1.87,gun],
+      [.31,1.66,steel],[.33,1.14,black],[.35,.94,s>0 ? yellow : orange],[.36,0,iron]]);
   }
-  roll(-3.84);
-  box(0,18.98,-7.36,5.87,15.2,6.38,black);
   for(const s of [-1,1]){
     const x=1.68*s;
+    launch(s<0?"portBank":"starboardBank",x,18.98,-7.8,3.84);
+    box(1.53*s,18.98,-7.36,2.8,15.2,6.38,black);
     shell(local,[[11.37,x,-7.86,3.18,6.67,.35],[11.94,x,-7.8,3.37,7.21,.33,steel],
       [12.48,x,-7.8,3.37,7.19,.33,orange],[12.71,x,-7.8,3.37,7.19,.33,black],
       [24.91,x,-7.8,3.31,7.03,.33,gun],[25.49,x,-7.8,3.37,7.23,.34,yellow],
       [26.6,x,-7.8,3.16,6.97,.4,iron]],gun);
     vent(local,x,18.84,-11.34,2.36,9.71,13,-1);
+    // Inward-facing bus bars and three cell covers become visible
+    // when the batteries peel away from one another.
+    for(const z of [-5.01,-10.15])
+      box(.055*s,18.98,z,.1,13.43,.25,steel);
+    for(let k=-1;k<=1;k++) {
+      const row=18.98+4.42*k;
+      box(.065*s,row,-7.58,.12,3.99,4.48,gun);
+      box(.035*s,row,-7.58,.06,3.51,4.01,iron);
+      for(let i=-1;i<=1;i++) box(.015*s,row+i*.7,-7.72,.03,.32,3.01,steel);
+      box(.015*s,row-1.46,-7.35,.03,.25,3.39,k ? orange : cyan,!k);
+      vent(local,x,row,-4.12,2.39,3.25,5);
+      box(x,row+1.9,-4.04,2.84,.23,.17,k ? steel : yellow);
+    }
     for(let k=0;k<3;k++) {
       const y=13.36+4.35*k;
       box(x,y,-11.3,2.97,.53,.27,steel);
@@ -324,8 +351,7 @@ function torso(world) {
       for(let k=-2;k<=2;k++) box(s*3.56,y+.47*k,-7.74,.11,.25,3.81,k===-2 ? orange : black);
     }
   }
-  // The full thickness of the waist housing ends in the front cube face.
-  roll();
+  launch("waist",0,13.6,-.24);
   box(0,13.6,-.68,6.9,3.94,5.44,iron);
   shell(local,[[11.59,0,.04,6.84,6.23,.55],[11.92,0,.12,6.84,6.29,.57,tan],
     [12.3,0,.22,6.84,6.55,.64,chalk],[12.59,0,.19,6.84,6.41,.59,orange],
@@ -342,7 +368,8 @@ function torso(world) {
     [.85,2.18,iron],[1,2.18,yellow],[1.33,2.07,black],[1.58,2.23,steel],[2.4,2.29,gun]],18);
   spindle(local,[0,11.56,.17],[0,-1,0],[[0,1.52],[.08,1.48,steel],[.09,1.19,black],
     [.11,1.07,orange],[.13,.7,gun],[.15,.41,iron],[.17,0,cyan,true]],24);
-  // Shouldered central casting with paired air intakes and optical reactor.
+  // The reactor leaves the intake housing first and locks in last.
+  launch("chest",0,18.96,-.03);
   box(0,18.96,-.51,6.90,6.88,5.25,gun);
   shell(local,[[15.54,0,-.48,5.22,4.25,.63],[16.78,0,-.37,6.16,5.98,.71,gun],
     [17.33,0,-.37,6.84,6.19,.72,steel],[19.84,0,-.29,6.84,6.13,.71,iron],
@@ -359,6 +386,9 @@ function torso(world) {
     beam(0,15.68,2.4,s*1.57,16.8,2.68,.32,orange);
     for(let j=0;j<3;j++) beam(s*(1.83+j*.29),21.46,3.19,s*(1.79+j*.29),22.1,2.52,.14,gun);
   }
+  spindle(local,[0,18.93,2.42],[0,0,1],[[0,1.61],[.28,1.54,steel],
+    [.4,1.47,black],[.41,1.31,orange],[.38,1.18,gun],[.36,0,black]],20);
+  launch("reactor",0,18.93,2.85);
   shell(local,[[16.12,0,1.94,1.49,1.43,.26],[17.72,0,2.44,3.24,1.78,.39,rust],
     [19.81,0,2.41,3.24,1.78,.41,orange],[21.14,0,2.18,2.82,1.43,.38,yellow]],gun);
   lens(local,0,18.93,3.31,1.38,yellow);
@@ -366,7 +396,7 @@ function torso(world) {
     const a=i*PI/6;
     box(1.19*sin(a),18.93+1.19*cos(a),3.51,.13,.13,.08,black);
   }
-  // Retracting helmet. The side radio boxes occupy the ends of its row.
+  // Helmet. The side radio boxes occupy the ends of its row.
   t.part(flight("helmet",[0,25.59,.21],[0,11.9,5.5],quarter,0,PI));
   box(0,24.5,-1.26,6.9,4.3,4.38,iron);
   spindle(t,[0,8.53,-5.5],[0,-1,0],[[0,2.08],[.32,1.97,gun],
@@ -583,10 +613,16 @@ function powerUnit(world,s) {
 // A swivelling engine per casting. The base rides on the casting's pivot,
 // the exit is local (0,4,0). Sample the same path for the exhaust vector,
 // including at a waypoint, so pausing or skipping frames cannot detach it.
-function engine(t,flight) {
+function engine(t,carrier) {
+  const flight=carrier.flight;
   const {name,nodes,start,dock}=flight;
   const before=new Float64Array(3),after=new Float64Array(3),pos=new Float64Array(3);
-  const length=/Boot|Hip/.test(name) ? 5.2 : /Drive|Shell/.test(name) ? 3.7 : 4.45;
+  const core=name==="reactor";
+  const leg=/Boot|Hip/.test(name);
+  const length=core ? 2.87 : leg ? 5.2 : /Drive|Shell/.test(name) ? 3.7 : 4.45;
+  const battery=name.endsWith("Bank") ? new Float32Array(16) : null;
+  // Brake the heavy legs early to swing the bells clear of the finders.
+  const brakeAt=dock-(leg ? .151 : .105);
   function nozzle(p,m,i,reverse=0) {
     const [x,y,z]=trajectory(nodes,p,pos);
     const open=ease(p,start,start+.047)*(1-ease(p,dock-.052,dock));
@@ -600,13 +636,21 @@ function engine(t,flight) {
     trajectory(nodes,p+.014,after);
     const dx=after[0]-before[0],dy=after[1]-before[1],dz=after[2]-before[2];
     // Swing through a downward hover burn into reverse thrust on approach.
-    const braking=mix(ease(p,dock-.105,dock-.036),ease(p,start+.036,start+.105),reverse);
+    const braking=mix(ease(p,brakeAt,dock-.052),ease(p,start+.036,start+.105),reverse);
     const drive=1-2*braking;
     let a=-dx*drive, b=-dy*drive-1.8-3*(1-drive*drive), c=-dz*drive;
     const d=hypot(a,b,c) || 1;
     a/=d; b/=d; c/=d;
     const r=hypot(a,c), u=r ? c/r : 1, v=r ? -a/r : 0;
-    const reach=Math.min(length,b<0 ? (y-1)/-b : length)*open/4;
+    let extension=length;
+    if(battery) {
+      // These packs are four times longer than they are wide. Extend
+      // through the nearest wall in the current engine direction.
+      carrier(p,battery,0);
+      const wall=(k,half)=>half/Math.abs(battery[k]*a+battery[k+1]*b+battery[k+2]*c);
+      extension=1.25+Math.min(wall(0,1.72),wall(4,3.75),wall(8,7.62));
+    }
+    const reach=Math.min(extension,b<0 ? (y-1)/-b : extension)*open/4;
     m[i]=open*u; m[i+1]=0; m[i+2]=open*v;
     m[i+4]=a*reach; m[i+5]=b*reach; m[i+6]=c*reach;
     m[i+8]=-v*b*open; m[i+9]=(v*a-u*c)*open; m[i+10]=u*b*open;
@@ -616,8 +660,8 @@ function engine(t,flight) {
   t.part(nozzle);
   spindle(t,[0,0,0],[0,1,0],[
     [0,.63],[2.26,.8,iron],[2.36,1.02,steel],[2.64,1.02,orange],
-    [2.75,.89,rim],[3.13,.75,gun],[3.25,.79,cyan,true],
-    [3.84,1.04,iron],[4,1.07,steel],[4,.88,cyan,true],[3.9,0,0xedffff,true]
+    [2.75,.89,rim],[3.13,.75,gun],[3.25,.79,core ? orange : cyan,true],
+    [3.84,1.04,iron],[4,1.07,steel],[4,.88,core ? gold : cyan,true],[3.9,0,0xedffff,true]
   ],10);
 }
 
@@ -630,8 +674,9 @@ export function exhaustTrails(ctx,{cx,cy,scale,c,s,side,up,t},rig) {
   ctx.scale(scale,scale);
   ctx.globalCompositeOperation="lighter";
   for(let j=0;j<rig.length;j++) {
-    const {thrust}=rig[j].pose;
+    const {thrust,jet}=rig[j].pose;
     if(!thrust) continue;
+    const core=jet.name==="reactor";
     const i=(j+1)*16, a=m[i+4],b=m[i+5],d=m[i+6];
     const x=m[i+12]+4*a,y=m[i+13]+4*b,z=m[i+14]+4*d;
     const u=c*a-s*d,v=up*(s*a+c*d)-side*b;
@@ -642,7 +687,8 @@ export function exhaustTrails(ctx,{cx,cy,scale,c,s,side,up,t},rig) {
     ctx.rotate(Math.atan2(v,u));
     ctx.globalAlpha=Math.min(1,thrust*1.35);
     const glow=ctx.createRadialGradient(0,0,0,0,0,3.6);
-    glow.addColorStop(0,"#efffff"); glow.addColorStop(.25,"#38cdffbb"); glow.addColorStop(1,"#176cff00");
+    glow.addColorStop(0,"#efffff"); glow.addColorStop(.25,core ? "#ffb328dd" : "#38cdffbb");
+    glow.addColorStop(1,core ? "#ff510000" : "#176cff00");
     ctx.fillStyle=glow;
     ctx.fillRect(-3.6,-3.6,7.2,7.2);
     if(reach>.15) {
@@ -650,13 +696,14 @@ export function exhaustTrails(ctx,{cx,cy,scale,c,s,side,up,t},rig) {
       ctx.save();
       ctx.scale(.66,2.28);
       const haze=ctx.createRadialGradient(.53,0,0,.53,0,1);
-      haze.addColorStop(0,"#40dcff99"); haze.addColorStop(.46,"#266fff55"); haze.addColorStop(1,"#4538ff00");
+      haze.addColorStop(0,core ? "#ffcd5199" : "#40dcff99"); haze.addColorStop(.46,core ? "#ff671155" : "#266fff55");
+      haze.addColorStop(1,core ? "#fe580000" : "#4538ff00");
       ctx.fillStyle=haze;
       ctx.fillRect(-.47,-1,2,2);
       ctx.restore();
       const flame=ctx.createLinearGradient(0,0,1,0);
-      flame.addColorStop(0,"#ffffff"); flame.addColorStop(.18,"#4de8ffd1");
-      flame.addColorStop(.5,"#106dffb5"); flame.addColorStop(1,"#6537f700");
+      flame.addColorStop(0,"#ffffff"); flame.addColorStop(.18,core ? "#ffdc52f0" : "#4de8ffd1");
+      flame.addColorStop(.5,core ? "#ff7510db" : "#106dffb5"); flame.addColorStop(1,core ? "#ff310000" : "#6537f700");
       ctx.fillStyle=flame;
       ctx.beginPath();
       ctx.moveTo(0,-.86);
@@ -680,7 +727,7 @@ export function buildMecha(tools) {
   const flights=[];
   const body={...tools,part(pose){
     tools.part(pose);
-    if(pose.flight) flights.push(pose.flight);
+    if(pose.flight) flights.push(pose);
   }};
   torso(body);
   for(const s of [-1,1]){
@@ -689,7 +736,7 @@ export function buildMecha(tools) {
     powerUnit(body,s);
   }
   // The unprinted engines follow the painted joints in the vertex buffer.
-  for(const flight of flights) engine(tools,flight);
+  for(const pose of flights) engine(tools,pose);
 }
 
 // Fixed guide tracks in the pit, outside the moving assembly.
