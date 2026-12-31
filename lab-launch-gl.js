@@ -74,13 +74,13 @@ uniform sampler2D tiles;
 uniform vec3 paper;
 uniform float light;
 out vec4 pixel;
+uniform vec4 orbit;
 #ifdef MACHINE
 in vec3 surfaceNormal;
 flat in float deck;
 in vec3 world;
 in vec2 brushed;
 in vec2 bend;
-uniform vec4 orbit;
 uniform highp sampler2D metal;
 uniform highp sampler2D shadows;
 uniform vec4 lights[2];
@@ -135,7 +135,51 @@ vec3 illuminate(vec3 base) {
   vec3 ambient=vec3(3.,7.,10.)+vec3(32.,18.,6.)*bounce+vec3(0.,47.,60.)*spill*spill;
   return clamp(lit*damp+ambient/255.,0.,1.);
 }
+
+// The metal is still lit in the final pose. Keep the luminance of
+// dark inlays separate from that of the silver, including along bevels.
+bool isDark(ivec2 p) {
+  if(any(lessThan(p,ivec2(0))) || any(greaterThanEqual(p,ivec2(41)))) return false;
+  return texelFetch(tiles,p,0).g<.5;
+}
+#else
+uniform highp sampler2D relief;
+uniform highp sampler2D swatches;
 #endif
+vec3 inlay(vec3 surface, vec3 tone, ivec2 p) {
+  float amount=1.-smoothstep(.06,.82,orbit.w);
+  if(amount<=0.) return tone;
+  if(all(greaterThanEqual(p,ivec2(0))) && all(lessThan(p,ivec2(41))) &&
+    ((p.x<8 && (p.y<8 || p.y>32)) || (p.x>32 && p.y<8) ||
+      all(lessThanEqual(abs(p-34),ivec2(2))))) return tone;
+#ifdef MACHINE
+  vec2 xz=(address-20.5)*.3;
+  float strip=xz.x+.62*xz.y+orbit.w*5.;
+  float q=(strip+1.7)*.85,w=(strip-4.)*1.8;
+  float glow=.36/(1.+q*q)+.22/(1.+w*w);
+  float l=dot(surface,vec3(.25,.57,.18));
+  bool dark=tone.g<.5;
+  float rim=0.;
+  if(dark) {
+    vec2 uv=fract(address);
+    if(uv.x<.135 && !isDark(p-ivec2(1,0))) rim-=.34-uv.x*2.5;
+    if(uv.y<.135 && !isDark(p-ivec2(0,1))) rim-=.34-uv.y*2.5;
+    if(uv.x>.865 && !isDark(p+ivec2(1,0))) rim+=(uv.x-.865)*4.;
+    if(uv.y>.865 && !isDark(p+ivec2(0,1))) rim+=(uv.y-.865)*4.;
+  }
+  float v=clamp((l-.12)*1.23+(world.y-14.)*.054+glow+rim,0.,1.);
+  vec3 finish=dark ? vec3(3.,15.,27.)+vec3(22.,23.,23.)*v :
+    vec3(201.,235.,253.)+vec3(53.,19.,-9.)*v;
+  return mix(tone,finish/255.,amount);
+#else
+  // Read the shade from the same relief map as the software renderer.
+  int size=textureSize(relief,0).x;
+  ivec2 uv=ivec2(clamp((address+5.)*(float(size)/51.),0.,float(size-1)));
+  int shade=int(texelFetch(relief,uv,0).r*255.+.5);
+  vec3 finish=texelFetch(swatches,ivec2(shade,tone.g<.5 ? 0 : 1),0).rgb;
+  return mix(tone,finish,amount);
+#endif
+}
 void main() {
 #ifdef MACHINE
   vec3 surface=illuminate(color);
@@ -145,7 +189,8 @@ void main() {
   if (ink.x > 0.) {
     ivec2 p=ivec2(floor(address));
     bool inside=all(greaterThanEqual(p,ivec2(0))) && all(lessThan(p,ivec2(41)));
-    pixel=vec4(inside ? mix(surface,texelFetch(tiles,p,0).rgb,ink.x) : mix(surface,paper,ink.y),1.);
+    vec3 tone=inside ? texelFetch(tiles,p,0).rgb : paper;
+    pixel=vec4(mix(surface,inlay(surface,tone,p),inside ? ink.x : ink.y),1.);
   } else if (light == 0.) {
     pixel = vec4(surface,1.);
   } else {
@@ -157,7 +202,7 @@ void main() {
 
 // Pack positions and flat face paint together. Each triangle shares one
 // material, including the risers and clipped treads on the leading edges.
-function pack({xyz,faces,firstFace,lamps,rig}) {
+function pack({xyz,faces,firstFace,lamps,rig,mapped,qr}) {
   const stride=rig ? 9 : 4;
   const floats=new Float32Array((faces.length/5*6+lamps.length)*stride);
   const words=new Uint32Array(floats.buffer);
@@ -183,7 +228,8 @@ function pack({xyz,faces,firstFace,lamps,rig}) {
   }
   for(let i=0;i<faces.length;i+=5) {
     if(i===firstFace) vehicle=n/stride;
-    const a=faces[i],b=faces[i+1],c=faces[i+2],d=faces[i+3],paint=faces[i+4];
+    const a=faces[i],b=faces[i+1],c=faces[i+2],d=faces[i+3],raw=faces[i+4];
+    const paint=!mapped && i>=firstFace && (raw>=0 || raw===qr.paper) ? 0x01ffffff : raw;
     if(rig) { normal=normals[i/5]; centre=3*i/5; }
     put(a,paint); put(b,paint); put(c,paint);
     if(c!==d) { put(a,paint); put(c,paint); put(d,paint); }
@@ -250,21 +296,27 @@ export function createLaunchGL(mesh,onLoss) {
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
     const uniform=name=>gl.getUniformLocation(program,name);
     const exposure=mesh.rig && uniform("exposure");
+    function atlas(unit,name,format,w,h,channels,type,data) {
+      gl.activeTexture(gl.TEXTURE0+unit);
+      gl.bindTexture(gl.TEXTURE_2D,gl.createTexture());
+      gl.texImage2D(gl.TEXTURE_2D,0,format,w,h,0,channels,type,data);
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
+      gl.uniform1i(uniform(name),unit);
+    }
     if(mesh.rig) {
       const {size,lights,texture,shadows}=mesh.rig.metal;
       gl.uniform4fv(uniform("lights[0]"),lights);
-      function atlas(unit,name,format,w,h,channels,type,data) {
-        gl.activeTexture(gl.TEXTURE0+unit);
-        gl.bindTexture(gl.TEXTURE_2D,gl.createTexture());
-        gl.texImage2D(gl.TEXTURE_2D,0,format,w,h,0,channels,type,data);
-        gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);
-        gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
-        gl.uniform1i(uniform(name),unit);
-      }
       atlas(1,"metal",gl.RGBA8,256,256,gl.RGBA,gl.UNSIGNED_BYTE,texture);
       atlas(2,"shadows",gl.R32F,size,size*2,gl.RED,gl.FLOAT,shadows);
-      gl.activeTexture(gl.TEXTURE0);
+    } else {
+      const {size,relief,ink,paper}=mesh.atlas;
+      const swatches=new Uint32Array(512);
+      swatches.set(ink); swatches.set(paper,256);
+      atlas(1,"relief",gl.R8,size,size,gl.RED,gl.UNSIGNED_BYTE,relief);
+      atlas(2,"swatches",gl.RGBA8,256,2,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array(swatches.buffer));
     }
+    gl.activeTexture(gl.TEXTURE0);
     const transforms=mesh.rig && uniform("transforms[0]");
     const orbit=uniform("orbit"),viewport=uniform("viewport"),lift=uniform("lift"),shade=uniform("shade");
     const light=uniform("light"), pixelsPerUnit=uniform("pixelsPerUnit"), strength=uniform("inkStrength");
@@ -300,7 +352,7 @@ export function createLaunchGL(mesh,onLoss) {
           const fade=Math.min(1,Math.max(0,1-(view.t-.022)*8.7));
           gl.uniform2f(exposure,fade*fade*(3-2*fade),Math.min(1,scale*.075));
         }
-        gl.uniform1f(strength,inkStrength);
+        gl.uniform1f(strength,mesh.mapped ? inkStrength : 1);
         gl.uniform1f(shade,dimming);
         gl.uniform1f(light,0);
         gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);

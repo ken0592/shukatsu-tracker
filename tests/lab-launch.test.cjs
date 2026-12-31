@@ -73,7 +73,7 @@ test("GPU motion ends on a native scan, clears it on return and recovers from GP
   draw(1,false);
   assert.equal(cache.frame.w,760);
   assert.ok(Math.abs(movingScale-cache.view.scale)<1e-6);
-  assert.equal(cache.frame.colors[230*760+380],expected(mesh.qr,0,0,0));
+  assertScanPixel(cache.frame.colors[230*760+380],mesh.qr,0,0,0);
 });
 
 // Screen module coordinates are rotated back into the fixed rocket's X/Z plane.
@@ -84,7 +84,28 @@ function expected(qr,x,z,turn,code=sample) {
   return qr.ink[(j+20)*41+i+20];
 }
 
-test("every model carries the exact QR and five modules of quiet border at each quarter turn", () => {
+// Require a wide light/dark gap throughout the textured cells and
+// quiet zone. In the finder and alignment regions also match exact RGB.
+const brightness=c=>((c&255)*54+(c>>>8&255)*183+(c>>>16&255)*19)/256;
+function protectedMark(i,j) {
+  return i>=0 && i<41 && j>=0 && j<41 &&
+    ((i<8 && (j<8 || j>32)) || (i>32 && j<8) ||
+      (Math.abs(i-34)<=2 && Math.abs(j-34)<=2));
+}
+function assertScanPixel(pixel,qr,x,z,turn,code=sample,where="") {
+  let i=x,j=z;
+  for(let k=0;k<turn;k++) {const save=i; i=j; j=-save;}
+  i+=20; j+=20;
+  const dark=i>=0 && i<41 && j>=0 && j<41 && code[j][i];
+  if((pixel>>>24)!==255) assert.fail(where+" transparent scan at "+x+","+z);
+  if(protectedMark(i,j) && pixel!==((dark ? qr.ink[j*41+i] : qr.paper)>>>0))
+    assert.fail(where+" changed protected mark at "+i+","+j);
+  const value=brightness(pixel);
+  if(dark ? value>96 : value<200)
+    assert.fail(where+" wrong QR brightness at "+x+","+z+" value "+value);
+}
+
+test("every model carries the QR and five modules of light quiet border at each quarter turn", () => {
   for(const site of sites) for(const [w,h] of [[561,432],[320,441]]) {
     const source=pads[site], model=source.mesh, f=frame(w,h,source);
     for(let turn=0;turn<4;turn++) {
@@ -93,14 +114,13 @@ test("every model carries the exact QR and five modules of quiet border at each 
       const {scale,cx,cy}=view;
       for(let z=-25;z<=25;z++) for(let x=-25;x<=25;x++) {
         const u=Math.floor(cx+x*unit*scale), v=Math.floor(cy+z*unit*scale);
-        assert.equal(f.colors[v*w+u],expected(model.qr,x,z,turn),
-          site+", turn "+turn+", module "+x+","+z+" at "+w+"x"+h);
+        assertScanPixel(f.colors[v*w+u],model.qr,x,z,turn,sample,site);
       }
     }
   }
 });
 
-test("every pixel of the QR and quiet border uses the correct paint on every model", () => {
+test("every pixel of the QR and quiet border retains its binary class on every model", () => {
   // Include a small fallback surface, integer module sizes and odd-sized viewports.
   const light=sample.map(row=>row.map(()=>false));
   const dark=sample.map(row=>row.map(()=>true));
@@ -113,13 +133,40 @@ test("every pixel of the QR and quiet border uses the correct paint on every mod
       const startY=Math.round(view.cy-25.5*pitch), endY=Math.round(view.cy+25.5*pitch);
       for(const code of [light,dark,sample]) {
         renderPad(mesh,f,view,code);
+        const where=site+" turn "+turn;
         for(let v=startY;v<endY;v++) for(let u=startX;u<endX;u++) {
           const x=Math.round((u+.5-view.cx)/pitch), z=Math.round((v+.5-view.cy)/pitch);
-          assert.equal(f.colors[v*w+u],expected(mesh.qr,x,z,turn,code),
-            site+" turn "+turn+" pixel "+u+","+v);
+          assertScanPixel(f.colors[v*w+u],mesh.qr,x,z,turn,code,where);
         }
       }
     }
+  }
+});
+
+test("scanning retains visible surface variation within light and dark modules",()=>{
+  for(const site of sites) {
+    const source=pads[site], f=frame(640,670,source);
+    const view=camera(f.w,f.h,0,1,0,site);
+    renderPad(source.mesh,f,view,sample);
+    const {cx,cy,scale}=view, pitch=unit*scale;
+    const ranges=[{min:255,max:0,count:0},{min:255,max:0,count:0}];
+    let textured=0;
+    for(let j=0;j<41;j++) for(let i=0;i<41;i++) {
+      if(protectedMark(i,j)) continue;
+      const x=cx+(i-20)*pitch,y=cy+(j-20)*pitch;
+      let lo=255,hi=0;
+      // Avoid the edges where the adjacent module may have another class.
+      for(let dy=-.3;dy<=.31;dy+=.15) for(let dx=-.3;dx<=.31;dx+=.15) {
+        const p=f.colors[Math.floor(y+dy*pitch)*f.w+Math.floor(x+dx*pitch)];
+        const b=brightness(p);
+        lo=Math.min(lo,b); hi=Math.max(hi,b);
+      }
+      const range=ranges[Number(Boolean(sample[j][i]))];
+      range.min=Math.min(range.min,lo); range.max=Math.max(range.max,hi); range.count++;
+      if(hi-lo>=2) textured++;
+    }
+    assert.ok(ranges.every(r=>r.count>100 && r.max-r.min>=5),site+" has flat ink or paper");
+    assert.ok(textured>20,site+" has no visible variation within modules");
   }
 });
 
@@ -149,10 +196,15 @@ function luminance(color) {
   return .2126*channel(0)+.7152*channel(8)+.0722*channel(16);
 }
 
-test("each site has its own high-contrast inks and a uniform quiet zone", () => {
+test("each site has its own high-contrast inks and light paper", () => {
   const papers=new Set(), inks=new Set();
   for(const site of sites) {
-    const {qr}=pads[site].mesh;
+    const {qr,atlas}=pads[site].mesh;
+    if(atlas) {
+      const ground=Math.min(...Array.from(atlas.paper,luminance));
+      const ink=Math.max(...Array.from(atlas.ink,luminance));
+      assert.ok((ground+.05)/(ink+.05)>=7,site+" material contrast");
+    }
     papers.add(qr.paper);
     inks.add(qr.ink[0]);
     const light=luminance(qr.paper);
@@ -279,7 +331,7 @@ test("the robot folds its own volume into a cube before the camera reaches the t
   assert.ok(Math.asin(view.up)<.76, "the cube must be visible from the side before the QR view");
 });
 
-test("hangar lighting stays on the machine, repeats after a flight and leaves scan pixels alone",()=>{
+test("hangar lighting stays on the machine and repeats after a flight",()=>{
   const source=pads.mecha,{mesh}=source,{rig}=mesh,{metal}=rig;
   const f=frame(344,388,source), g=frame(f.w,f.h,source);
   const view=(yaw,t)=>camera(f.w,f.h,yaw,t,0,"mecha");
@@ -301,7 +353,14 @@ test("hangar lighting stays on the machine, repeats after a flight and leaves sc
   assert.deepEqual(g.colors,f.colors,"surface wear must not flicker or drift");
   renderPad(mesh,f,view(0,1),sample);
   renderPad(neutral,g,view(0,1),sample);
-  assert.deepEqual(f.colors,g.colors);
+  // The scan may retain reflections, but both lighting setups must carry
+  // the same readable code at every module centre.
+  const {cx,cy,scale}=view(0,1);
+  for(let z=-25;z<=25;z++) for(let x=-25;x<=25;x++) {
+    const p=Math.floor(cy+z*unit*scale)*f.w+Math.floor(cx+x*unit*scale);
+    assertScanPixel(f.colors[p],mesh.qr,x,z,0);
+    assertScanPixel(g.colors[p],mesh.qr,x,z,0);
+  }
 });
 
 test("curved armour shares unit normals, while seams and scan pixels stay independent",()=>{
@@ -331,7 +390,14 @@ test("curved armour shares unit normals, while seams and scan pixels stay indepe
     let changed=0;
     for(let p=0;p<a.colors.length;p++) if(a.colors[p]!==b.colors[p]) changed++;
     if(t===0) assert.ok(changed>1000,"smooth normals affect visible highlights");
-    else assert.equal(changed,0,"scanning bypasses the metal shader");
+    else {
+      const {cx,cy,scale}=view;
+      for(let z=-25;z<=25;z++) for(let x=-25;x<=25;x++) {
+        const p=Math.floor(cy+z*unit*scale)*a.w+Math.floor(cx+x*unit*scale);
+        assertScanPixel(a.colors[p],mesh.qr,x,z,0);
+        assertScanPixel(b.colors[p],mesh.qr,x,z,0);
+      }
+    }
   }
 });
 
@@ -372,7 +438,7 @@ test("the folded robot alone has four substantial sides and a relief QR",()=>{
   for(let z=-20;z<=20;z++) for(let x=-20;x<=20;x++) {
     const u=Math.floor(view.cx+x*unit*view.scale), v=Math.floor(view.cy+z*unit*view.scale);
     const i=v*w+u;
-    assert.equal(f.colors[i],expected(mesh.qr,x,z,0), "folded body QR "+x+","+z);
+    assertScanPixel(f.colors[i],mesh.qr,x,z,0,sample,"folded body");
     assert.ok(Number.isFinite(f.z[i]), "QR must sit on real body geometry");
     if(Math.abs(x)<=20 && Math.abs(z)<=20) heights.push(f.z[i]);
   }

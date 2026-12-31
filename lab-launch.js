@@ -1,4 +1,5 @@
 import { prepareMetal, shadeMetal } from "./lab-metal.js";
+import { prepareInlay, inlay } from "./lab-inlay.js";
 import { buildPort } from "./lab-port.js";
 import { buildPolar } from "./lab-polar.js";
 import { buildMesa } from "./lab-mesa.js";
@@ -21,9 +22,8 @@ const unit = .3;
 const half = 20, border = 5;
 const amber = 0xffb446, ice = 0xb9efff;
 
-// The 41 x 41 cells are painted on the model itself. Each cell gets one
-// flat color even if several different parts of the model share that cell.
-// The quiet border uses exactly the same light paint as the empty cells.
+// Base colours for all 41 x 41 cells, including the matte finder marks.
+// The inlay adds relief within each light or dark range at reading angles.
 function qrPaint(paper, start, end, center) {
   // The rasterizer writes RGBA byte order through a Uint32Array.
   const packed = rgb => 0xff000000 | (rgb & 255) << 16 | (rgb & 0xff00) | rgb >>> 16;
@@ -377,7 +377,7 @@ export function camera(w,h,yaw,t,lift=0,site="harbor") {
   // noticeably shrink the code. Never crop the five-module quiet zone.
   const size=min(w,h), ideal=size/53.2;
   const modulePixels=min(Math.round(ideal),floor(size/51));
-  const snap=modulePixels>=5 && abs(modulePixels-ideal)<=ideal*.08 ? phase(t,.44,1) : 0;
+  const snap=modulePixels>=3 && abs(modulePixels-ideal)<=ideal*.08 ? phase(t,.44,1) : 0;
   const footprint=unit*(snap ? mix(53.2,size/modulePixels,snap) : 53.2)*span;
   const center=n=>n/2+snap*((n+modulePixels)%2)*.5;
   // Leave room for the lighthouse and antenna in narrow portrait windows.
@@ -439,8 +439,10 @@ function triangle(p,w,h,z,colors,a,b,c,material) {
 // Invert the orthographic projection at the nearest visible surface. This
 // matches the GPU's interpolated X/Z coordinates, even across separate
 // buildings. Grazing light shows the underlying material through the ink.
-function mapInk({qr,rig},{w,colors,z},{cx,cy,s,c,scale,up,side,t},grid) {
-  const strength=inkStrength(t,rig);
+function mapInk(mesh,{w,colors,z},{cx,cy,s,c,scale,up,side,t},grid) {
+  const {rig,mapped}=mesh;
+  const strength=mapped ? inkStrength(t,rig) : 1;
+  const finishMix=1-phase(side,.06,.82);
   const enamel=rig ? mix(.97,.598,phase(up,.118,.252)) : 0;
   const inv=1/scale;
   // All joints are rigid. To find the ink under the moving part, undo
@@ -459,11 +461,11 @@ function mapInk({qr,rig},{w,colors,z},{cx,cy,s,c,scale,up,side,t},grid) {
       x=m[k]*X+m[k+1]*Y+m[k+2]*Z;
       zz=m[k+8]*X+m[k+9]*Y+m[k+10]*Z;
     }
-    const i=floor(x/unit+20.5),j=floor(zz/unit+20.5);
-    const inside=i>=0 && j>=0 && i<41 && j<41;
-    const color=inside && grid[j][i] ? qr.ink[41*j+i] : qr.paper;
+    const a=x/unit+20.5,b=zz/unit+20.5;
+    const color=inlay(mesh,grid,a,b,paint,z[p]*up-v*side,finishMix,side);
     let weight=strength;
     if(rig && t<1 && tag>>5) {
+      const inside=a>=0 && a<41 && b>=0 && b<41;
       const finish=tag>>5;
       const reflectance=finish===7 ? .976 : finish===6 ? enamel : finish*.127;
       weight=1-side*(inside ? reflectance : .97);
@@ -481,7 +483,8 @@ export function renderPad(mesh,frame,view,grid) {
   frame.colors.fill(0);
   project(mesh,frame,view);
   const {faces}=mesh;
-  const metal=mesh.rig && view.t<1;
+  const metal=!!mesh.rig;
+  const coatRocket=!mesh.mapped && view.side<.82;
   // Dim the launch site as the camera approaches the reading angle.
   const shade=phase(view.t,.38,.94)*.88;
   for(let i=0;i<faces.length;i+=5) {
@@ -495,6 +498,9 @@ export function renderPad(mesh,frame,view,grid) {
     // its joint tag through shading and clipping for the inverse mapping.
     const tag=paint>>>24;
     if(tag && tag!==255) color=(color & 0xffffff) | tag<<24;
+    // The rocket already has clipped horizontal tiles. Mark those
+    // surfaces (including the quiet margin) for the same finish pass.
+    if(coatRocket && a>=mesh.vehicle && (tag===0 || paint===mesh.qr.paper)) color=0x01ffffff;
     const id=metal ? i/5+1 : color;
     triangle(frame.vertices,frame.w,frame.h,frame.z,frame.colors,a,b,c,id);
     // The high bit in the temporary face buffer identifies the second
@@ -502,12 +508,13 @@ export function renderPad(mesh,frame,view,grid) {
     if(c!==d) triangle(frame.vertices,frame.w,frame.h,frame.z,frame.colors,a,c,d,metal ? id|0x80000000 : id);
   }
   if(metal) shadeMetal(mesh,frame,view,shade);
-  if(mesh.mapped) mapInk(mesh,frame,view,grid);
+  if(mesh.mapped || coatRocket) mapInk(mesh,frame,view,grid);
 }
 
 export function buildPad(site="harbor") {
   const mesh=geometry(site);
   if(mesh.rig) prepareMetal(mesh,project,triangle);
+  else mesh.atlas=prepareInlay(mesh,site,project,triangle,unit);
   return {
     mesh,
     frame(w,h,image) {
