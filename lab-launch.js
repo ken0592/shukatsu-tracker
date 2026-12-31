@@ -72,10 +72,10 @@ function geometry(site) {
     points.push(x, y, z);
     return points.length - 3;
   }
-  function quad(a, b, c, d, color, nx, ny, nz, unlit = false, ceramic = false) {
+  function quad(a, b, c, d, color, nx, ny, nz, unlit = false, ceramic = false, curved = false) {
     if(rig) {
       const k=unlit ? 0 : 127;
-      normals.push(Math.round(k*nx),Math.round(k*ny),Math.round(k*nz),0);
+      normals.push(Math.round(k*nx),Math.round(k*ny),Math.round(k*nz),curved && !unlit ? 1 : 0);
     }
     // A warm key from port, sky illumination and a cool rim from aft.
     const key = max(0, -.69 * nx + .56 * ny + .45 * nz);
@@ -497,7 +497,9 @@ export function renderPad(mesh,frame,view,grid) {
     if(tag && tag!==255) color=(color & 0xffffff) | tag<<24;
     const id=metal ? i/5+1 : color;
     triangle(frame.vertices,frame.w,frame.h,frame.z,frame.colors,a,b,c,id);
-    if(c!==d) triangle(frame.vertices,frame.w,frame.h,frame.z,frame.colors,a,c,d,id);
+    // The high bit in the temporary face buffer identifies the second
+    // triangle for interpolating curved normals at the visible pixels.
+    if(c!==d) triangle(frame.vertices,frame.w,frame.h,frame.z,frame.colors,a,c,d,metal ? id|0x80000000 : id);
   }
   if(metal) shadeMetal(mesh,frame,view,shade);
   if(mesh.mapped) mapInk(mesh,frame,view,grid);

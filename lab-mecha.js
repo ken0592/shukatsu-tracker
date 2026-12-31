@@ -26,27 +26,146 @@ function hinge(m,i,x,y,z,X,Y,Z,rx,rz) {
   m[i+15]=1;
 }
 
-// A folded sheet-metal shell, defined by successive octagonal cross
-// sections [height, centre x, centre z, width, depth, corner cut, finish].
-function shell({point,quad},rings,cap) {
+// Loft rounded castings through successive sections [height, centre x,
+// centre z, width, depth, fillet size, finish]. The crown of the helmet
+// has almost elliptical sections. The shins retain broad straight flanks.
+function shell({point,quad},rings,cap,steps=4) {
   let prev;
+  const count=4*(steps+1);
   for(const [y,x,z,w,d,r,color] of rings) {
-    const a=w*.5,b=d*.5;
-    const row=[[-a+r,-b],[a-r,-b],[a,-b+r],[a,b-r],[a-r,b],[-a+r,b],[-a,b-r],[-a,-b+r]]
-      .map(([u,v])=>({x:x+u,z:z+v,y,i:point(x+u,y,z+v)}));
-    if(prev) for(let i=0;i<8;i++) {
-      const j=(i+1)%8,p=prev[i],q=prev[j],v=row[i];
-      const dx=q.x-p.x,dz=q.z-p.z,h=v.y-p.y;
-      const nx=dz*h, nz=-dx*h, ny=dx*(v.z-p.z)-dz*(v.x-p.x);
+    const a=w*.5,b=d*.5,rx=min(a*.99,1.66*r),rz=min(b*.99,1.66*r);
+    const row=[];
+    for(let corner=0;corner<4;corner++) {
+      const ox=x+(corner===1 || corner===2 ? 1 : -1)*(a-rx);
+      const oz=z+(corner<2 ? -1 : 1)*(b-rz);
+      for(let j=0;j<=steps;j++) {
+        const angle=(2+corner+j/steps)*PI/2;
+        const X=ox+rx*cos(angle),Z=oz+rz*sin(angle);
+        row.push({x:X,z:Z,y,i:point(X,y,Z)});
+      }
+    }
+    if(prev) for(let i=0;i<count;i++) {
+      const j=(i+1)%count,p=prev[i],q=prev[j],v=row[i],u=row[j];
+      // Use both diagonals so a changing taper has no preferred side.
+      const dx=u.x-p.x,dz=u.z-p.z,h=v.y-p.y;
+      const ex=v.x-q.x,ez=v.z-q.z;
+      const nx=(dz-ez)*h,nz=(ex-dx)*h,ny=dx*ez-dz*ex;
       const n=hypot(nx,ny,nz);
-      if(n) quad(p.i,q.i,row[j].i,v.i,color,nx/n,ny/n,nz/n);
+      if(n) quad(p.i,q.i,u.i,v.i,color,nx/n,ny/n,nz/n,false,false,true);
     }
     prev=row;
   }
-  for(let i=1;i<7;i++) quad(prev[0].i,prev[i].i,prev[i+1].i,prev[i+1].i,cap,0,1,0);
+  for(let i=1;i<count-1;i++) quad(prev[0].i,prev[i].i,prev[i+1].i,prev[i+1].i,cap,0,1,0);
 }
 
-// Build a faceted armour panel with a raised ridge and a closed edge.
+// A continuous skin over a curved frame. Both the stripes and the recessed
+// channels follow the same sections as the casting instead of clipping
+// through it at oblique angles. Adjacent cells share their actual vertices.
+function fairing(t,s,columns,rows,section,closed=false) {
+  let prev;
+  for(const v of rows) {
+    const row=columns.map(u=>{
+      const [x,y,z,paint,lit]=section(u,v);
+      return {x:s*x,y,z,paint,lit,i:t.point(s*x,y,z)};
+    });
+    if(closed) row.push(row[0]);
+    if(prev) for(let i=1;i<row.length;i++) {
+      const a=prev[i-1],b=prev[i],c=row[i],d=row[i-1];
+      const X=c.x-a.x,Y=c.y-a.y,Z=c.z-a.z,U=d.x-b.x,V=d.y-b.y,W=d.z-b.z;
+      const nx=Y*W-Z*V,ny=Z*U-X*W,nz=X*V-Y*U;
+      const k=s/hypot(nx,ny,nz);
+      t.quad(a.i,b.i,c.i,d.i,c.paint,nx*k,ny*k,nz*k,c.lit,false,true);
+    }
+    prev=row;
+  }
+}
+
+function brow(t,s) {
+  fairing(t,s,[0,.13,.15,.25,.36,.47,.58,.69,.76,.78,.84,.92,1],
+    [0,.028,.047,.067,.11,.2,.29,.39,.5,.61,.71,.81,.91,1],(u,v)=>{
+      // Run a narrowing spine from the visor up over the dome.
+      const tip=.012+.105*Math.max(0,1-abs(v-.24)/.38);
+      const angle=(u+min(1,u/.15)*(1-u)*(tip-.13))*1.39;
+      const a=v*1.48,r=cos(a),l=sin(angle);
+      const x=2.23*l*(.13+.87*r);
+      const y0=24.46+.65*l;
+      const y=y0+(26.81-y0)*sin(a);
+      const groove=u===.78 || v===.047;
+      const z=-.33+(2.11+1.73*cos(angle))*r-(groove ? .055 : 0);
+      const paint=v<=.028 ? tungsten : groove ? carbon : v<=.067 ? nickel :
+        u<=.13 && v<=.61 ? scarlet : u<=.15 && v<=.61 ? crimson : u>.78 ? alloy : pearl;
+      return [x,y,z,paint];
+    });
+}
+
+function pauldron(t,s) {
+  // Sweep all the way over the top and around the back. Concentrate
+  // sections along the edge of the chevron to keep the paint continuous.
+  fairing(t,s,[-2,-1.83,-1.66,-1.49,-1.32,-1.16,-1,-.84,-.72,-.59,-.48,-.37,-.27,-.16,
+    0,.13,.24,.34,.43,.51,.59,.67,.7,.78,.88,1,1.16,1.32,1.49,1.66,1.83],
+    [0,.022,.045,.07,.116,.16,.205,.23,.27,.39,.48,.57,.64,.67,.74,.82,.89,.95,1],(u,v)=>{
+      const angle=u*PI/2;
+      const width=min(.86,Math.max(.03,abs(u)))*.4;
+      const dist=v<=.23 || v>=.64 ? v : v<=.39 ? .23+(v-.23)*width/.16 :
+        .23+width+(v-.39)*(.41-width)/.25;
+      const a=dist*PI/2,r=cos(a),h=sin(a);
+      const side=sin(angle),depth=cos(angle);
+      const x=flank+.17*h+2.13*side*r*(1+.24*h*h+.13*depth*depth);
+      const y0=12.64+.28*side*side-.11*side;
+      const y=y0+(15.84+.25*side*r-y0)*h;
+      const bevel=v===.022 ? -.085 : v===.045 ? -.045 : 0;
+      const seam=u===.7 || v===.67;
+      const port=u>=.34 && u<=.67 && (v===.48 || v===.57);
+      const screw=(u===.34 || u===-.37) && v===.16;
+      const z=.15-.46*h+depth*(2.85-.16*h+.3*side*side)*r+bevel;
+      const stripe=u>0 && u<=.88 && v>.23 && v<=.39;
+      const paint=v<=.022 ? carbon : v<=.045 ? nickel : v<=.07 ? tungsten : seam || screw ? iron :
+        port ? (v===.57 ? gun : seal) :
+        stripe ? (v<=.27 ? crimson : scarlet) : v>.67 || abs(u)>1.16 ? alloy : pearl;
+      return [x,y,z,paint];
+    },true);
+}
+
+function breastplate(t,s) {
+  fairing(t,s,[0,.027,.052,.11,.15,.23,.29,.33,.42,.5,.58,.66,.75,.85,.89,.95,.974,1],
+    [0,.07,.14,.17,.19,.23,.27,.32,.37,.42,.46,.56,.66,.74,.83,.87,.91,.94,1],(u,v)=>{
+      const stripe=v>.46 && v<=.66 && u>.33 && u<=.95;
+      const height=Math.max(.012,(u-.33)*.4);
+      const f=v<=.46 || v>=.91 ? v : v<=.66 ? .46+(v-.46)*height/.2 :
+        .46+height+(v-.66)*(.45-height)/.25;
+      const edge=u<=.027 || u===1 || v<=.14 || v===1;
+      const seam=u===.052 || u===.974 || v===.17 || v===.94;
+      const mark=(u===.23 || u===.29 || u===.33) && v===.37;
+      const bolt=(u===.15 || u===.89) && (v===.23 || v===.87);
+      const x=.035+3.4*u;
+      const y=19.23+1.07*u+f*(2.26-.24*u);
+      const z=3.63-.77*u-f*(1.47+.26*u)+sin(PI*f)*.43+sin(PI*u)*.196-
+        (u===0 || u===1 || v===0 || v===1 ? .095 : 0);
+      const paint=seam || bolt ? seal : edge ? alloy : stripe ? scarlet :
+        mark ? (u===.23 ? scarlet : gun) : pearl;
+      return [x,y,z,paint];
+    });
+}
+
+// Wrap the forearm around the wrist. The recessed vent follows the same
+// swept V as the metal and the ceramic strip below it.
+function gauntlet(t,s) {
+  fairing(t,s,[-1,-.86,-.72,-.66,-.62,-.53,-.44,-.34,-.24,-.13,0,.14,.24,.33,.44,.53,.61,.65,.68,.79,.91,1],
+    [0,.028,.06,.1,.21,.25,.34,.42,.445,.49,.52,.56,.59,.64,.71,.79,.87,.93,.96,1],(u,v)=>{
+      const a=u*1.67,h=sin(a),r=cos(a),b=abs(h);
+      const x=flank+(.18*v)+h*(1.43+.48*sin(PI*v)+.22*v);
+      const y=10.55+v*4.68+b*(1.24-1.1*v)-.24*h;
+      const groove=v===.445 || v===.59 || u===.68 || u===-.66;
+      const z=4.98-.52*v+r*(2.32+.43*sin(v*PI)+.19*h)-
+        (v===1 || v===0 ? .24 : groove ? .056 : 0);
+      const lamp=u>.14 && u<=.61 && v===.52;
+      const paint=v<=.028 || v===1 ? iron : groove || v>.445 && v<.59 ? (lamp ? aqua : carbon) :
+        v<=.06 || v>.93 || b>.89 ? tungsten : v<=.21 ? scarlet : pearl;
+      return [x,y,z,paint,lamp];
+    });
+}
+
+// Pressed armour, with rolled shoulders and a separate recessed seam.
 // Profiles are given from the centreline out, shared by both sides.
 function panels(t,s=1,x=0,y=0,z=0) {
   return (color,outline,rise=.12,depth=.18,lit=false)=>{
@@ -62,17 +181,26 @@ function panels(t,s=1,x=0,y=0,z=0) {
     // Cut a shallow bevel and a recessed seam into substantial panels.
     // The exposed edge catches the overhead lights independently.
     const cut=!lit && depth>=.12 && area>1.1;
+    const curved=!lit && area>.48 && (depth>=.12 || color===scarlet || color===alloy);
+    // Carry a soft crown from the high point to the seam with
+    // a quadratic arch instead of a pyramid. The fasteners sample the same
+    // height as the metal underneath, even on an inclined breastplate.
+    const relief=peak[2]-centre[2];
+    const bow=curved ? Math.max(-.24,min(.64,relief*.74)) : 0;
+    const height=t=>bow*t*(1-t);
     const edge=outline.map(([X,Y,Z])=>vertex([X,Y,Z-(cut ? .075 : 0)]));
-    const ring=(fraction,sink)=>outline.map(p=>vertex(p.map((value,k)=>
-      value+(peak[k]-value)*fraction-(k===2?sink:0))));
-    const lip=cut && ring(.063,.008), seam=cut && ring(.124,0);
+    const ring=(fraction,sink=0)=>outline.map(p=>vertex(p.map((value,k)=>
+      value+(peak[k]-value)*fraction+(k===2 ? height(fraction)-sink : 0))));
+    const lip=cut && ring(.063,.008), seam=cut && ring(.124);
+    const rows=[cut ? seam : edge];
+    if(curved && area>1.1) rows.push(ring(.42),ring(.735));
     const back=outline.map(([X,Y,Z])=>vertex([X,Y,Z-depth]));
     const base=vertex([centre[0],centre[1],centre[2]-depth]);
-    function face(a,b,c,d,paint,glow) {
+    function face(a,b,c,d,paint,glow,round=false) {
       const X=b.x-a.x,Y=b.y-a.y,Z=b.z-a.z,U=c.x-a.x,V=c.y-a.y,W=c.z-a.z;
       const nx=Y*W-Z*V,ny=Z*U-X*W,nz=X*V-Y*U;
       const len=hypot(nx,ny,nz);
-      if(len>1e-7) t.quad(a.i,b.i,c.i,d.i,paint,nx/len,ny/len,nz/len,glow);
+      if(len>1e-7) t.quad(a.i,b.i,c.i,d.i,paint,nx/len,ny/len,nz/len,glow,false,round);
     }
     const ccw=edge.reduce((a,p,i)=>a+p.x*edge[(i+1)%n].y-p.y*edge[(i+1)%n].x,0)>0;
     for(let i=0;i<n;i++) {
@@ -80,13 +208,12 @@ function panels(t,s=1,x=0,y=0,z=0) {
       if(cut) {
         face(edge[i],edge[j],lip[j],lip[i],color===pearl ? nickel : steel,false);
         face(lip[i],lip[j],seam[j],seam[i],seal,false);
-        face(front,seam[i],seam[j],seam[j],color,false);
         if(area>3 && (color===pearl || color===slate)) {
           // Rivets, scoring and inspection marks use barycentric coordinates
           // on the inclined panel, so the fittings sit flush even on a wing.
           const point=(u,v,dz)=>{
             const p=outline[i],q=outline[j];
-            return vertex(p.map((value,k)=>value+(peak[k]-value)*u+(q[k]-value)*v+(k===2?dz:0)));
+            return vertex(p.map((value,k)=>value+(peak[k]-value)*u+(q[k]-value)*v+(k===2?height(u)+dz:0)));
           };
           const length=hypot(...outline[j].map((v,k)=>v-outline[i][k]));
           const span=hypot(...peak.map((v,k)=>v-outline[i][k]));
@@ -111,7 +238,13 @@ function panels(t,s=1,x=0,y=0,z=0) {
             }
           }
         }
-      } else face(front,edge[i],edge[j],edge[j],color,lit);
+      }
+      for(let k=1;k<rows.length;k++) {
+        const outer=rows[k-1],inner=rows[k];
+        face(outer[i],outer[j],inner[j],inner[i],color,lit,true);
+      }
+      const inner=rows[rows.length-1];
+      face(front,inner[i],inner[j],inner[j],color,lit,curved);
       face(base,back[j],back[i],back[i],color,lit);
       face(edge[j],edge[i],back[i],back[j],lit ? color : tungsten,lit);
     }
@@ -135,7 +268,7 @@ function spindle({point,quad},start,axis,bands,n=12) {
       for(let i=0;i<n;i++) {
         const j=(i+1)%n;
         const nx=(dirs[i][0]+dirs[j][0])*.5, ny=(dirs[i][1]+dirs[j][1])*.5, nz=(dirs[i][2]+dirs[j][2])*.5;
-        quad(last[i],last[j],row[j],row[i],color,(dh*nx+dr*a)/len,(dh*ny+dr*b)/len,(dh*nz+dr*c)/len,lit);
+        quad(last[i],last[j],row[j],row[i],color,(dh*nx+dr*a)/len,(dh*ny+dr*b)/len,(dh*nz+dr*c)/len,lit,false,abs(dh)>abs(dr));
       }
     }
     last=row;prev=band;
@@ -339,7 +472,7 @@ function legs(world,s) {
   const at=(X,Y,Z)=>[-X,11.7-Z,7.47-Y];
   const thigh={
     point:(X,Y,Z)=>world.point(...at(X,Y,Z)),
-    quad:(a,b,c,d,color,nx,ny,nz,lit)=>world.quad(a,b,c,d,color,-nx,-nz,-ny,lit),
+    quad:(a,b,c,d,color,nx,ny,nz,...args)=>world.quad(a,b,c,d,color,-nx,-nz,-ny,...args),
     box:(X,Y,Z,w,h,d,...args)=>world.box(...at(X,Y,Z),w,d,h,...args)
   };
   const skirt=panels(thigh,s,x);
@@ -364,7 +497,7 @@ function legs(world,s) {
   skirt(carbon,[[-1.94,14.53,2.14],[.91,15.04,1.79],[2.01,13.12,2.22],[1.06,11.63,3.01],[-1.36,12.81,2.49]],
     [.65,13.55,3.32],.42);
   skirt(slate,[[-1.83,14.59,2.25],[1.47,14.71,2.2],[2,13.29,2.3],[.92,12.21,3.16]],.44);
-  skirt(scarlet,[[-1.32,14.53,2.72],[1.71,13.94,2.89],[.91,12.84,3.54]],.08);
+  skirt(scarlet,[[-1.32,14.53,2.87],[1.71,13.94,3.16],[.91,12.84,3.66]],.19);
   skirt(aqua,[[-1.27,13.52,2.93],[.39,12.57,3.33],[-.97,13.06,3.06]],.1,.06,true);
 }
 
@@ -374,7 +507,7 @@ function torsoTools(t) {
   const at=(x,y,z)=>[x,11.69+z,19-y];
   return {
     point:(x,y,z)=>t.point(...at(x,y,z)),
-    quad:(a,b,c,d,color,nx,ny,nz,lit)=>t.quad(a,b,c,d,color,nx,nz,-ny,lit),
+    quad:(a,b,c,d,color,nx,ny,nz,...args)=>t.quad(a,b,c,d,color,nx,nz,-ny,...args),
     light:(x,y,z,...args)=>t.light(...at(x,y,z),...args),
     box:(x,y,z,w,h,d,...args)=>t.box(...at(x,y,z),w,d,h,...args),
     beam:(x,y,z,X,Y,Z,...args)=>t.beam(...at(x,y,z),...at(X,Y,Z),...args)
@@ -543,9 +676,7 @@ function torso(world) {
       plate(i===3 ? aqua : gun,[[1.53,y+.19,3.33],[3.21,y+.63,2.75],
         [3.2,y+.76,2.76],[1.58,y+.32,3.34]],.06,.08,i===3);
     }
-    plate(pearl,[[0,19.33,3.56],[3.42,20.35,2.86],[3.44,22.27,1.15],[.12,21.39,2.23]],[1.66,20.97,3.42],.38);
-    plate(alloy,[[0,19.19,3.62],[3.38,20.28,2.81],[3.4,20.65,2.97],[.02,19.61,3.68]],.05,.1);
-    plate(scarlet,[[1.01,20.33,3.47],[3.4,21.17,2.52],[3.39,21.85,1.92]],.08,.1);
+    breastplate(local,s);
     plate(gun,[[.22,21.51,2.24],[3.42,22.35,1.16],[2.74,22.37,-1.24],[.62,21.78,-1.52]],.06);
     plate(black,[[0,18.4,2.94],[.8,17.6,2.94],[.05,16.11,2.61]],.1);
   }
@@ -575,10 +706,14 @@ function torso(world) {
   }
   t.part(helmet);
   shell(local,[[22.44,0,1.04,1.68,2.47,.37],[23.18,0,.5,3.25,3.62,.52,carbon],
-    [24.67,0,.45,4.46,4.14,.86,black],[25.57,0,.19,4.19,4.11,1,slate],
-    [26.13,0,-.13,3.28,3.38,.88,pearl],[26.61,0,-.54,1.23,2.34,.43,alloy]],pearl);
+    [24.29,0,.48,4.41,4.24,1.18,black],[24.87,0,.43,4.49,4.38,1.28,slate],
+    [25.26,0,.29,4.39,4.32,1.29,slate],[25.61,0,.11,4.16,4.09,1.27,pearl],
+    [25.96,0,-.02,3.74,3.77,1.16,pearl],[26.24,0,-.18,3.14,3.34,1.06,pearl],
+    [26.48,0,-.27,2.42,2.82,.89,pearl],[26.63,0,-.31,1.56,2.12,.71,pearl],
+    [26.72,0,-.34,.78,1.14,.36,pearl],[26.74,0,-.34,.29,.43,.14,pearl]],pearl,7);
   for(const s of [-1,1]) {
     const plate=panels(local,s);
+    brow(local,s);
     bearing(local,s*1.93,24.4,.32,s,.92);
     plate(slate,[[1.18,24.89,1.03],[2.48,24.02,.77],[3.36,26.59,-1.32],[2.17,25.66,-.87]],.28,.38);
     plate(scarlet,[[2.19,24.43,.94],[2.53,24.52,.62],[3.34,26.64,-.95]],.02,.08);
@@ -587,15 +722,11 @@ function torso(world) {
     plate(aqua,[[.05,23.98,3.32],[.05,24.35,3.33],[2.04,24.79,2.21],[1.46,24.33,2.64]],.025,.08,true);
     plate(whiteHot,[[.25,24.17,3.38],[.28,24.31,3.37],[1.64,24.61,2.56]],.02,.04,true);
     light(.87*s,24.34,3.12,aqua,.92);
-    plate(pearl,[[0,24.42,3.43],[2.16,24.95,2.05],[1.81,25.83,.88],[.12,26.6,.63]],[.88,25.31,2.78],.35);
-    plate(alloy,[[.47,25.42,2.98],[1.61,25.71,1.54],[2.18,25.05,2.15]],.035,.09);
     plate(slate,[[.02,23.9,3.39],[1.18,23.63,2.85],[.62,22.57,2.84],[0,22.38,3.09]],[.57,23.18,3.23]);
     plate(pearl,[[0,23.79,3.56],[.62,23.38,3.26],[.25,22.48,3.19],[0,22.35,3.34]],.09);
     for(let j=0;j<2;j++) beam(.75*s,23.07+.2*j,3.01,1*s,23.24+.2*j,2.92,.08,black);
   }
-  const crest=panels(local);
-  crest(scarlet,[[0,24.54,3.59],[-.47,25.4,2.96],[0,26.64,.73],[.47,25.4,2.96]],[0,25.48,3.22]);
-  crest(aqua,[[-.11,25.28,3.39],[.11,25.28,3.39],[0,24.89,3.56]],.01,.02,true);
+
 }
 
 // Keep the visor and running lights bright in profile. The high-gloss
@@ -645,16 +776,13 @@ function arm(world,s) {
 
   // Swept shoulder guards with a recessed line of running lights.
   t.part(flight(s<0?"portShell":"starboardShell",[5.46*s,23.83,.27],[-x,5.9,0],.04,-.22*s,PI));
-  box(x,13.03,-1.54,4.17,3.48,1.99,carbon);
+  box(x,12.61,-1.19,3.44,2.43,1.99,carbon);
   shell(t,[[11.24,x,-.11,3.89,4.31,.61],[12.21,x,.01,4.18,4.94,.53,carbon],
-    [13.93,x,.04,4.14,4.86,.54,slate],[15.46,x+.19*s,-.42,3.72,4.12,.49,pearl]],alloy);
-  plate(pearl,[[-2.08,12.89,2.16],[-2.03,14.24,1.91],[1.98,15.5,.91],
-    [2.04,13.46,2.18],[1.13,12.61,2.49]],[-.06,14.09,2.86],.41);
+    [13.34,x,.01,3.86,4.56,.81,slate],[14.41,x,-.13,3.07,3.69,.85,iron]],iron);
+  pauldron(t,s);
   plate(black,[[-2,12.7,2.37],[1.92,12.73,2.59],[1.83,11.73,2.43],[-1.12,11.41,2.39]],.1);
   plate(aqua,[[-1.37,12.37,2.59],[1.48,12.42,2.79],[1.12,12.17,2.8]],.03,.04,true);
-  plate(scarlet,[[.05,14.56,2.61],[1.98,15.47,1.11],[2.07,14.53,1.94]],.05);
   t.light(x-.36*s,12.38,2.74,aqua,.8);
-  for(let i=0;i<3;i++) beam(x+s*(.39+i*.44),13.27,2.73,x+s*(.58+i*.44),13.67,2.63,.16,slate);
   for(let i=0;i<3;i++) {
     box(x+s*2.037,13.02+i*.38,-.17,.097,.24,2.88,black);
     box(x+s*2.09,13.1+i*.38,-.17,.051,.076,2.85,steel);
@@ -663,19 +791,13 @@ function arm(world,s) {
   // Sabre-like forearm guard and an articulated, clenched manipulator.
   t.part(flight(s<0?"claw":"drill",[s<0?-7.81:6.68,s<0?14.47:15.51,s<0 ? .98 : 2.14],[-x,4.1,-5.1],
     s<0?-.23:-.72,s<0?-.27:.07,PI-s*.18));
-  const guard=panels(t,s,x,0,4.81);
   spindle(t,[x,10.03,5.1],[0,1,0],[[0,1.23],[.36,1.32,gun],[.49,1.47,iron],
     [.71,1.37,steel],[.87,1.39,scarlet],[1.03,1.59,black]],12);
   shell(t,[[10.77,x,5.1,2.86,3.41,.44],[11.28,x,4.87,3.51,3.43,.59,slate],
-    [13.03,x,4.65,4.18,4.17,.53,carbon],[14.52,x,4.65,4.17,4.13,.6,gun],
+    [13.03,x,4.65,4.18,4.17,.84,carbon],[14.22,x,4.65,4.17,4.13,.86,gun],
+    [14.91,x+.09*s,4.56,3.95,3.98,.91,gun],
     [15.43,x+.21*s,4.39,3.29,3.42,.41,carbon]],slate);
-  guard(pearl,[[-1.7,13.6,1.77],[-1.14,14.94,1.57],[1.96,15.47,.7],
-    [1.91,11.79,2.03],[.58,10.59,2.04],[-1.55,11.68,1.59]],[.34,13.57,2.59],.44);
-  guard(slate,[[-.66,14.82,1.94],[.19,13.77,2.74],[1.91,14.79,1.41],[1.86,15.44,.97]],.12);
-  guard(carbon,[[-1.35,13.57,2.21],[.21,12.98,2.72],[1.71,14.06,2.12],
-    [1.51,13.16,2.26],[.29,12.25,2.64]],.05);
-  guard(scarlet,[[-1.39,11.99,2.03],[.38,11.74,2.52],[1.83,12.53,2.19],[.55,10.54,2.3]],.09);
-  guard(aqua,[[.29,12.63,2.83],[1.44,13.45,2.49],[.61,12.63,2.81]],.03,.08,true);
+  gauntlet(t,s);
   for(const d of [-1,1]) {
     piston(t,[x+1.3*d,11.24,3.94],[x+1.53*d,14.74,3.91],.25);
     box(x+1.61*d,13.74,3.14,.33,3.25,.93,alloy);
@@ -687,12 +809,12 @@ function arm(world,s) {
   box(x+1.29*s,9.5,5.09,.59,1.96,3.14,slate);
   for(let k=0;k<4;k++) {
     const u=x+s*(k-1.5)*.7,y=8.61+.15*Math.abs(k-1.5);
-    box(u,y,6.57,.62,1.46,1.03,carbon);
-    box(u,y+.3,7.06,.56,.66,.28,gun);
-    box(u,y-.35,6.89,.56,.37,.46,slate);
+    shell(t,[[y-.73,u,6.43,.52,.91,.1],[y-.62,u,6.52,.64,1.04,.12,iron],
+      [y-.04,u,6.55,.64,1.09,.14,carbon],[y+.08,u,6.6,.62,1.13,.11,iron],
+      [y+.58,u,6.57,.63,1.21,.13,gun],[y+.72,u,6.51,.56,1,.11,slate]],carbon,2);
     box(u,y-.56,5.49,.61,.61,2.29,iron);
     box(u,y+.33,7.21,.42,.16,.08,tungsten);
-    box(u,y-.32,7.13,.38,.09,.11,steel);
+    box(u,y-.32,7.096,.38,.09,.11,steel);
   }
   beam(x-s*1.42,10.39,5.54,x-s*1.61,9.46,6.64,.96,gun);
   beam(x-s*1.61,9.46,6.64,x-s*.91,9.22,6.88,.8,carbon);

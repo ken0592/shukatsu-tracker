@@ -9,7 +9,7 @@ layout(location=2) in uint joint;
 layout(location=3) in vec3 normal;
 layout(location=4) in vec3 crown;
 uniform mat4 transforms[JOINTS];
-flat out vec3 surfaceNormal;
+out vec3 surfaceNormal;
 flat out float deck;
 out vec3 world;
 out vec2 brushed;
@@ -75,7 +75,7 @@ uniform vec3 paper;
 uniform float light;
 out vec4 pixel;
 #ifdef MACHINE
-flat in vec3 surfaceNormal;
+in vec3 surfaceNormal;
 flat in float deck;
 in vec3 world;
 in vec2 brushed;
@@ -104,6 +104,7 @@ float visibility(vec3 p, vec4 l, int index) {
 vec3 illuminate(vec3 base) {
   vec3 n=surfaceNormal;
   if(dot(n,n)<.1 || (deck>0. && exposure.x==0.)) return base;
+  n=normalize(n);
   vec3 eye=vec3(orbit.y*orbit.w,orbit.z,orbit.x*orbit.w);
   vec3 r=reflect(-eye,n);
   float grazing=1.-min(1.,abs(dot(n,eye)));
@@ -111,7 +112,7 @@ vec3 illuminate(vec3 base) {
   float polish=base.r>base.g*1.45 ? .43 : base.g>150./255. ? .83 : base.g<37./255. ? .41 : .72;
   float level=.33+.13*n.y+.53*max(0.,dot(n,vec3(-.48,.71,.52)))+.25*max(0.,dot(n,vec3(.77,.4,-.51)));
   vec2 finish=texelFetch(metal,ivec2(floor(brushed)) & ivec2(255),0).ba-.5;
-  float grain=finish.x*exposure.y, patina=finish.y;
+  float grain=finish.x*exposure.y*.64, patina=finish.y;
   vec2 uv=128.+88.*r.xy+9.*bend+(world.xy-vec2(0.,16.))*vec2(1.73,1.65)+vec2(patina*4.,grain*3.);
   vec2 lightMap=texelFetch(metal,ivec2(clamp(uv,0.,255.)),0).rg;
   float occ=1.;
@@ -123,8 +124,8 @@ vec3 illuminate(vec3 base) {
   float damp=occ*(.76+.24*clamp((world.y+1.5)/15.,0.,1.));
   float diffuse=level*(.84+.10*grain+.16*patina);
   float glint=(polish+.35*edge)*(.94+.21*grain);
-  float cool=(lightMap.r*184.+edge*87.+grain*26.)*glint;
-  float amber=lightMap.g*182.*glint;
+  float cool=(lightMap.r*157.+edge*71.+grain*26.)*glint;
+  float amber=lightMap.g*168.*glint;
   vec3 lit=base*(diffuse+vec3(0.,.043,.066))+(vec3(.69,.91,1.)*cool+vec3(1.,.59,.25)*amber)/255.;
   bool face=world.y>25.5;
   vec3 delta=world-(face ? vec3(0.,28.14,3.39) : vec3(0.,22.44,3.93));
@@ -161,6 +162,7 @@ function pack({xyz,faces,firstFace,lamps,rig}) {
   const floats=new Float32Array((faces.length/5*6+lamps.length)*stride);
   const words=new Uint32Array(floats.buffer);
   const normals=rig && new Uint32Array(rig.normals.buffer);
+  const smooth=rig && new Uint32Array(rig.metal.smooth.buffer);
   const centres=rig?.metal.centres;
   let n=0, vehicle=0, normal=0, centre=0;
   function put(i,color) {
@@ -168,8 +170,15 @@ function pack({xyz,faces,firstFace,lamps,rig}) {
     words[n++]=color;
     if(rig) {
       words[n++]=rig.joints[i/3];
-      words[n++]=normal;
-      for(let k=0;k<3;k++) floats[n++]=xyz[i+k]-centres[centre+k];
+      if(normal>>>24) {
+        // True curvature uses interpolated vertex normals. Do not add
+        // a separate optical crown to each little patch.
+        words[n++]=smooth[i/3];
+        n+=3;
+      } else {
+        words[n++]=normal;
+        for(let k=0;k<3;k++) floats[n++]=xyz[i+k]-centres[centre+k];
+      }
     }
   }
   for(let i=0;i<faces.length;i+=5) {

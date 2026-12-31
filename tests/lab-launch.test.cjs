@@ -304,6 +304,37 @@ test("hangar lighting stays on the machine, repeats after a flight and leaves sc
   assert.deepEqual(f.colors,g.colors);
 });
 
+test("curved armour shares unit normals, while seams and scan pixels stay independent",()=>{
+  const source=pads.mecha,{mesh}=source,{rig,faces}=mesh;
+  const normals=rig.normals.slice(),smooth=rig.metal.smooth;
+  const rounded=new Set();
+  for(let i=0,k=0;i<faces.length;i+=5,k+=4) {
+    if(!normals[k+3]) continue;
+    normals[k+3]=0;
+    const joint=rig.joints[faces[i]/3];
+    assert.ok(joint>0,"dock stays flat");
+    rounded.add(rig[joint-1].pose.flight?.name);
+    for(let j=0;j<4;j++) {
+      const p=faces[i+j]/3*4;
+      assert.ok(Math.abs(Math.hypot(smooth[p],smooth[p+1],smooth[p+2])-127)<1);
+    }
+  }
+  for(const name of ["helmet","chest","portShell","starboardShell","claw","drill"])
+    assert.ok(rounded.has(name),name);
+  const flat={...mesh,rig:{...rig,normals}};
+  const a=frame(320,360,source), b=frame(a.w,a.h,source);
+  for(const t of [0,1]) {
+    const view=camera(a.w,a.h,t ? 0 : -.48,t,0,"mecha");
+    renderPad(mesh,a,view,sample);
+    renderPad(flat,b,view,sample);
+    assert.deepEqual(a.z,b.z);
+    let changed=0;
+    for(let p=0;p<a.colors.length;p++) if(a.colors[p]!==b.colors[p]) changed++;
+    if(t===0) assert.ok(changed>1000,"smooth normals affect visible highlights");
+    else assert.equal(changed,0,"scanning bypasses the metal shader");
+  }
+});
+
 test("all four swept wings fold inside the battery bays",()=>{
   const mesh=pads.mecha.mesh, standing=posedPositions(mesh,0), folded=posedPositions(mesh,.65);
   for(const side of [-1,1]) {
