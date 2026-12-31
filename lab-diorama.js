@@ -8,13 +8,25 @@ const mix = (a,b,t)=>a+(b-a)*t;
 // A short braking distance lets a second tap reverse even in mid-flight.
 function travel(from,goal,speed,start,dragged,folding) {
   const distance=Math.abs(goal-from);
-  // Give the interlocking plates time to seat. A direct scrub remains
-  // finger-driven, with the same short settle as the other miniatures.
-  const duration=distance ? (dragged ? 100+590*distance : 220+(folding?2020:1380)*distance) : 0;
+  const sequence=folding && !dragged && distance===1;
+  const duration=sequence ? 2900 : distance ? (dragged ? 100+590*distance : 220+(folding?2020:1380)*distance) : 0;
   const room=speed<0 ? from : 1-from;
   const tangent=Math.sign(speed)*Math.min(Math.abs(speed)*duration,room*2.6,
     speed*(goal-from)<0 ? .22 : distance*2.6);
-  return {from,goal,start,duration,tangent};
+  return {from,goal,start,duration,tangent,sequence};
+}
+
+// Slow down through the three-quarter view of the locked cube. The
+// slopes match the middle interval so the camera never halts or jerks.
+function assembly(t) {
+  const rate=.07/.18;
+  if(t<.52) {
+    const u=t/.52;
+    return .64*smooth(u)-rate*.52*u*u*(1-u);
+  }
+  if(t<.7) return .64+rate*(t-.52);
+  const u=(t-.7)/.3;
+  return .71+.29*smooth(u)+rate*.3*u*(1-u)**2;
 }
 
 export function createRoom(canvas, onFace = () => {}, onTilt = () => {}, site = "harbor") {
@@ -89,7 +101,8 @@ export function createRoom(canvas, onFace = () => {}, onTilt = () => {}, site = 
     if(transition) {
       const {start,duration,from,goal,tangent}=transition;
       const t=still || !duration ? 1 : clamp((now-start)/duration);
-      progress=clamp(mix(from,goal,smooth(t))+t*(1-t)**2*tangent);
+      progress=transition.sequence ? assembly(goal ? t : 1-t) :
+        clamp(mix(from,goal,smooth(t))+t*(1-t)**2*tangent);
       if(t===1) {
         progress=transition.goal;
         if(transition.clearOnReturn) matrix=preview;

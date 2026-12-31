@@ -274,6 +274,27 @@ test("the assigned launch site stays fixed through rotation, tilt and QR display
   }
 });
 
+test("robot shows the folded cube before scanning, then reverses through the same poses",()=>{
+  const h=setup(false,"mecha");
+  h.tick(10);
+  h.room.view(true,qr,false);
+  const forward=[];
+  for(let i=1;i<=29;i++) {
+    h.tick(100);
+    forward.push(h.scenes.at(-1).progress);
+  }
+  assert.ok(forward.filter(t=>t>=.64 && t<=.71).length>=5);
+  assert.equal(forward.at(-1),1);
+  h.room.view(false,null,false);
+  for(let i=1;i<=29;i++) {
+    h.tick(100);
+    const scene=h.scenes.at(-1);
+    assert.ok(Math.abs(scene.progress-(forward[28-i]??0))<1e-7);
+    assert.notEqual(scene.grid,qr);
+  }
+  h.room.destroy();
+});
+
 test("motion off skips the flight and keeps no background drawing timer", () => {
   const h = setup(true);
   h.tick(16);

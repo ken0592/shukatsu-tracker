@@ -23,16 +23,6 @@ function hinge(m,i,x,y,z,X,Y,Z,rx,rz) {
   m[i+15]=1;
 }
 
-function joint(t,pivot,delta,start,end,rx=0,rz=0,raise=0) {
-  const [x,y,z]=pivot, [dx,dy,dz]=delta;
-  return t.part((p,m,i)=>{
-    const f=ease(p,start,end);
-    // Clear the heel before swinging a foot underneath the torso.
-    const clearance=raise*sin(PI*f);
-    hinge(m,i,x,y,z,x+dx*f,y+dy*f+clearance,z+dz*f,rx*f,rz*f);
-  });
-}
-
 // A folded sheet-metal shell, defined by successive octagonal cross
 // sections [height, centre x, centre z, width, depth, corner cut, finish].
 function shell({point,quad},rings,cap) {
@@ -112,221 +102,333 @@ function vent({box},x,y,z,w,h,n,dir=1) {
   for(let i=0;i<n;i++) box(x,y+h*((i+.5)/n-.5),z+dir*.09,w*.86,h*.34/n,.14,i ? gun : steel);
 }
 
-function legs(t,s,mounts) {
+
+// Build the machine in its packed pose. The coded surfaces are the actual
+// castings, lenses, cylinders and tools. No detachable covers move over it.
+// Three columns are 4.2 + 6.9 + 4.2 wide, on a 15.3-unit square footprint.
+const flank=5.55, shoulder=11.72, elbow=8.08;
+const quarter=PI/2;
+const mix=(a,b,f)=>a+(b-a)*f;
+
+// The legs run on two lateral rails. Each thigh rotates around its own
+// knee, from a vertical strut to the lower rear corner of the cube.
+function legs(t,s) {
   const {box,beam}=t;
-  const x=s*3.05,k=s*2.74,f=s<0?-.85:1.2;
-  const bend=1.45+f*.7;
-  const shin=joint(t,[k,5.8,bend],[s*.49,2.12,s<0 ? .62 : -.98],.19,.51,-1.29,-s*.13,1.39);
-  mounts.shin=[shin,x,4.37,bend];
-  // One foot advances, the other braces; both heels contact the floor.
-  shell(t,[
-    [.24,x,f,4.42,6.94,.65],[.64,x,f,4.42,6.94,.65,black],
-    [.75,x,f,4.34,6.83,.6,steel],[1.28,x,f-.24,4.09,6.14,.48,iron],
-    [1.97,x,f-.76,3.47,4.36,.55,orange],[2.32,x,f-.93,3.12,3.61,.57,yellow]],gun);
-  for(let i=-1;i<=1;i++){
-    box(x+1.12*i,.76,f+3.1,1.01,.86,1.04,gun);
-    box(x+1.12*i,1.2,f+3.04,.97,.19,1.12,tan);
-    box(x+1.12*i,.91,f+3.64,.68,.16,.07,black);
+  const x=s*flank;
+  const step=p=>ease(p,.07,.37);
+  const track=p=>s*mix(3.19,flank,step(p));
+  const advance=p=>(1-step(p))*(s<0 ? -3.21 : -1.65);
+  t.part((p,m,i)=>hinge(m,i,x,0,0,track(p),0,advance(p),0,0));
+  // Foot, segmented sole and three independent shock pads.
+  box(x,.71,3.94,4.18,.94,7.41,black);
+  box(x,1.24,3.94,4.18,.17,7.37,steel);
+  shell(t,[[1.31,x,3.94,4.12,7.4,.33],[1.84,x,3.76,4.08,7.02,.42,gun],
+    [2.34,x,3.11,3.76,5.63,.56,orange],[2.61,x,2.8,3.4,5.1,.5,yellow]],iron);
+  for(const j of [-1,0,1]) {
+    box(x+1.21*j,1.24,7.03,1.12,1.18,1.18,gun);
+    box(x+1.21*j,1.85,6.86,1.02,.16,1.36,tan);
+    box(x+1.21*j,1.29,7.63,.68,.18,.035,black);
   }
-  for(let j=-2;j<=2;j++) box(x+2.17*s,.63,f+1.04*j,.17,.47,.76,gun);
-  bearing(t,x+1.5*s,1.94,f-.96,s,.79);
+  for(let j=-2;j<=2;j++) box(x+2.01*s,.69,3.94+1.27*j,.16,.66,.94,gun);
+  // Shin housing and recessed ankle rods.
+  box(x,4.5,2.39,3.81,5.95,4.3,iron);
+  shell(t,[[2.32,x,3.32,3.2,4.38,.62],[2.76,x,3.61,3.3,4.94,.62,gun],
+    [5.3,x,4.18,3.88,5.85,.69,chalk],[5.66,x,4.29,3.84,5.84,.56,tan],
+    [6.02,x,4.32,3.4,5.96,.56,iron]],steel);
   for(const d of [-1,1]) {
-    piston(t,[x+d*1.19,1.95,f-.94],[k+d*1.12,5.88,bend-.63],.29,yellow);
+    piston(t,[x+d*1.74,1.71,2.5],[x+d*1.74,5.94,4.65],.26,yellow);
+    beam(x+.92*d,2.72,6.1,x+.71*d,5.37,7.14,.17,gun);
   }
-  // Swept greaves and raised knee pads, split at the hinge.
-  shell(t,[
-    [2.1,x,f-.18,2.19,2.36,.4],[2.65,x,f+.22,2.67,2.25,.53,gun],
-    [4.82,k,bend+.21,3.05,2.72,.6,chalk],[5.1,k,bend+.23,2.93,2.58,.54,tan],
-    [5.3,k,bend,2.77,2.46,.41,iron]],gun);
-  beam(x,2.54,f+1.39,k,4.92,bend+1.59,.33,orange);
-  shell(t,[
-    [4.96,k,bend,2.55,2.74,.57],[5.54,k,bend+.35,3.14,3.4,.64,orange],
-    [6.28,k,bend+.36,2.88,3.28,.63,yellow],[6.87,k,bend,2.35,2.73,.45,tan]],gun);
-  box(k,5.87,bend+2.05,1.26,.33,.15,black);
-  box(k,5.9,bend+2.14,.77,.11,.045,gold,true);
-  bearing(t,k+s*1.49,5.77,bend,s,1.04);
-  joint(t,[s*1.88,10.31,-.8],[s*.86,-4.98,-1.19],.15,.52,-1.43);
-  for(const d of [-1,1]) piston(t,[k+d*1.01,6.1,bend],[s*1.8+d*.96,10.41,-.91],.31);
-  shell(t,[
-    [6.39,k,bend-.29,2.12,2.19,.49],[6.98,k,bend-.42,2.5,2.82,.55,iron],
-    [8.93,s*2.09,-.25,2.81,2.82,.6,gun],[9.38,s*1.94,-.55,2.71,2.36,.5,steel],
-    [10.63,s*1.86,-.7,2.22,2.3,.4,black]],iron);
-  for(let i=0;i<3;i++) box(k-s*.23,7.13+i*.44,bend+.96-i*.29,1.5,.21,.3,steel);
-  bearing(t,s*3.22,9.92,-.73,s,1.03);
+  beam(x,2.66,6.06,x,5.39,7.15,.47,orange);
+  shell(t,[[5.47,x,4.39,3.49,5.52,.44],[6.01,x,4.58,4.08,6.11,.42,orange],
+    [7.16,x,4.47,4.08,6.14,.42,yellow],[7.71,x,4.09,3.76,5.36,.47,tan]],gun);
+  box(x,6.49,7.56,2.31,.62,.16,iron);
+  box(x,6.55,7.62,1.47,.16,.04,gold,true);
+  for(const z of [1.62,5.49]) {
+    const X=x+s*2.02;
+    box(X,3.07,z,.15,1.84,.37,gun);
+    box(X,3.55,z,.16,.74,.16,gold);
+  }
+  const knee=4.48, jointZ=.21;
+  bearing(t,x+s*1.64,5.06,1.68,s,1.43);
+  // Both sides share this pivot throughout the crouch.
+  t.part((p,m,i)=>hinge(m,i,x,knee,jointZ,track(p),knee,jointZ+advance(p),
+    quarter*(1-ease(p,.09,.48)),0));
+  box(x,4.06,-3.68,3.39,6.37,7.56,iron);
+  box(x,4.26,-6.92,3.93,6.59,1.39,gun);
+  shell(t,[[.34,x,-3.83,3.85,7.46,.54],[.87,x,-3.83,4.06,7.58,.52,steel],
+    [1.19,x,-3.83,4.06,7.58,.52,orange],[1.36,x,-3.83,3.92,7.12,.55,gun]],iron);
+  shell(t,[[6.93,x,-3.68,3.81,6.82,.48],[7.29,x,-3.69,3.83,6.89,.52,steel],
+    [7.67,x,-3.65,2.88,6.26,.44,chalk]],tan);
+  box(x,7.68,-3.6,1.72,.17,4.8,iron);
+  box(x,7.79,-3.6,.37,.09,4.18,orange);
+  for(const z of [-5.88,-1.29]) box(x,7.77,z,1.51,.14,.28,steel);
+  spindle(t,[x-s*1.25,knee,-5.87],[-s,0,0],[[0,1.46],[.62,1.46,steel],
+    [.91,1.22,black],[1.26,1.22,gun]],14);
+  for(const d of [-1,1]) {
+    box(x+s*1.82,4.47,-3.47+d*1.39,.46,5.84,1.32,chalk);
+    piston(t,[x+s*1.87,1.42,-3.47+d*.43],[x+s*1.87,7.02,-3.47+d*.43],.21,orange);
+  }
+  bearing(t,x+s*1.64,knee,-5.87,s,1.44);
+  vent(t,x,3.95,-7.49,2.59,3.56,7,-1);
 }
 
-function chassis(t,mounts) {
-  const {box,beam,lathe,light}=t;
-  const pelvis=joint(t,[0,10,0],[0,-5.4,-1.4],.21,.5);
-  for(const s of [-1,1]) mounts[s].hip=[pelvis,s*1.74,9.97,-1.3];
-  shell(t,[
-    [9.52,0,-.48,5.45,3.1,.66],[10.04,0,-.54,6.84,3.97,.74,gun],
-    [10.84,0,-.53,6.76,3.89,.68,steel],[11.27,0,-.55,5.52,3.36,.63,iron]],black);
-  for(const s of [-1,1]) {
-    const x=s*2.64;
-    shell(t,[[8.79,x,.86,2.21,1.67,.38],[9.11,x,.85,2.34,1.83,.41,tan],
-      [10.84,x*.89,.79,2.52,1.72,.41,chalk],[11.12,x*.87,.67,2.31,1.53,.37,orange]],gun);
-    vent(t,x,9.53,1.78,1.17,.57,2);
-    piston(t,[s*1.39,10.6,1.01],[s*2.35,14.43,1.1],.41,orange);
-    hose(t,[s*2.97,10.67,-.55],[s*4.83,11.04,-2.63],[s*2.27,15.68,-2.54],.28,black);
+// The chest is built in an upright workshop frame. Its forward direction
+// becomes world +Y in the cube. The same optic moves from chest to roof.
+function torsoTools(t) {
+  const at=(x,y,z)=>[x,11.69+z,19-y];
+  return {
+    point:(x,y,z)=>t.point(...at(x,y,z)),
+    quad:(a,b,c,d,color,nx,ny,nz,lit)=>t.quad(a,b,c,d,color,nx,nz,-ny,lit),
+    light:(x,y,z,...args)=>t.light(...at(x,y,z),...args),
+    box:(x,y,z,w,h,d,...args)=>t.box(...at(x,y,z),w,d,h,...args),
+    beam:(x,y,z,X,Y,Z,...args)=>t.beam(...at(x,y,z),...at(X,Y,Z),...args)
+  };
+}
+
+function torso(t) {
+  const local=torsoTools(t), {box,beam,light}=local;
+  // The batteries slide down the spine to counterbalance the rolling torso.
+  // The helmet retracts first for clearance between the shoulder bearings.
+  function roll(offset=0) {
+    t.part((p,m,i)=>{
+      const tilt=quarter*(1-ease(p,.14,.55));
+      const sink=ease(p,.215,.555);
+      const slide=offset*(1-ease(p,0,offset<0 ? .36 : .15));
+      hinge(m,i,0,7.89,0,0,mix(19,7.89,sink)+sin(tilt)*slide,
+        -3.8*sin(tilt)-cos(tilt)*slide,tilt,0);
+    });
   }
-  lathe(0,-.58,[[10.81,1.68],[11.2,1.81,black],[11.42,1.94,steel],
-    [11.72,1.84,iron],[11.83,1.84,yellow],[12.05,1.71,black],[12.22,1.69,steel],
-    [12.63,1.82,gun],[12.76,1.82,steel],[13.6,2.13,black]],18);
-  joint(t,[0,13,0],[0,-6.42,.22],.22,.55);
-  // Tapering ceramic breastplate over a ribbed pressurized core.
-  shell(t,[[12.93,0,-.39,4.04,3.43,.81],[13.87,0,-.51,5.03,4.26,.8,gun],
-    [14.08,0,-.46,5.21,4.34,.78,steel],[16.26,0,-.48,7.52,5.58,.94,iron],
-    [17.77,0,-.38,7.66,5.29,.78,chalk],[18.58,0,-.68,6.92,4.11,.79,tan],
-    [18.86,0,-.74,6.26,3.91,.8,gun]],black);
+  roll();
+  // Central load frame and the two ribbed battery banks at its back.
+  box(0,17.77,-2.96,6.36,12.5,2.69,iron);
+  // Cross-member in the waist carries the last narrow row at the front.
+  box(0,11.64,-3.22,6.90,.58,2.31,iron);
   for(const s of [-1,1]) {
-    const x=s*2.52;
-    shell(t,[[13.7,x*.8,1.23,1.28,1.45,.29],[14.3,x*.87,1.46,1.81,1.64,.33,tan],
-      [16.42,x,1.86,2.39,2.2,.45,chalk],[16.63,x,1.87,2.43,2.15,.45,iron],
-      [17.56,x,1.74,2.48,1.91,.45,chalk],[18.15,x*.92,1.11,2.16,1.78,.39,rim]],steel);
-    vent(t,x,15.9,2.93,1.34,1.15,4);
-    box(x,17.05,2.89,1.68,.54,.17,black);
-    box(x,17.1,2.99,1.37,.17,.08,mint,true);
-    light(x,17.16,3.09,cyan,.94);
-    beam(0,13.22,1.57,s*1.42,14.04,2.01,.28,orange);
-    for(let i=0;i<3;i++) {
-      const u=s*(1.72+.23*i);
-      beam(u,17.7,2.7,u,18.27,1.82,.12,gun);
+    box(1.72*s,11.51,-3.25,3.18,.23,1.12,gun);
+    box(1.72*s,11.38,-3.24,2.41,.04,.19,steel);
+  }
+  roll(-3.84);
+  box(0,18.98,-7.36,5.87,15.2,6.38,black);
+  for(const s of [-1,1]){
+    const x=1.68*s;
+    shell(local,[[11.37,x,-7.86,3.18,6.67,.35],[11.94,x,-7.8,3.37,7.21,.33,steel],
+      [12.48,x,-7.8,3.37,7.19,.33,orange],[12.71,x,-7.8,3.37,7.19,.33,black],
+      [24.91,x,-7.8,3.31,7.03,.33,gun],[25.49,x,-7.8,3.37,7.23,.34,yellow],
+      [26.6,x,-7.8,3.16,6.97,.4,iron]],gun);
+    vent(local,x,18.84,-11.34,2.36,9.71,13,-1);
+    for(let k=0;k<3;k++) {
+      const y=13.36+4.35*k;
+      box(x,y,-11.3,2.97,.53,.27,steel);
+      box(x,y,-11.43,2.25,.21,.03,k===1 ? cyan : orange,true);
+    }
+    box(x,11.58,-7.56,2.74,.24,5.2,gun);
+    box(x,11.51,-7.56,2.25,.1,3.8,black);
+    for(let i=-2;i<=2;i++) box(x,11.43,-7.56+i*.66,1.99,.13,.24,steel);
+    // Intake plumbing is on the flanks. The outer packs close over it.
+    piston(local,[s*3.1,12.08,-6.23],[s*3.1,25.3,-6.23],.29,yellow);
+    piston(local,[s*3.1,12.08,-8.02],[s*3.1,25.3,-8.02],.27);
+    for(let j=0;j<3;j++) {
+      const y=14.36+4.34*j;
+      box(s*3.34,y,-7.6,.17,3.68,5.83,iron);
+      box(s*3.44,y,-7.6,.07,3.38,5.18,j===1 ? gun : steel);
+      box(s*3.5,y,-7.6,.09,2.98,4.75,gun);
+      for(let k=-2;k<=2;k++) box(s*3.56,y+.47*k,-7.74,.11,.25,3.81,k===-2 ? orange : black);
     }
   }
-  shell(t,[[13.57,0,1.62,1.32,1.33,.21],[15.03,0,2.11,2.87,1.57,.4,rust],
-    [16.77,0,2.08,3.11,1.52,.4,orange],[17.94,0,1.78,2.64,1.39,.33,yellow]],gun);
-  lens(t,0,15.97,2.89,1.21,yellow);
+  // The full thickness of the waist housing ends in the front cube face.
+  roll();
+  box(0,13.6,-.68,6.9,3.94,5.44,iron);
+  shell(local,[[11.59,0,.04,6.84,6.23,.55],[11.92,0,.12,6.84,6.29,.57,tan],
+    [12.3,0,.22,6.84,6.55,.64,chalk],[12.59,0,.19,6.84,6.41,.59,orange],
+    [13.01,0,-.02,6.55,5.71,.72,steel],[13.86,0,-.39,5.45,4.65,.7,gun]],iron);
+  for(const s of [-1,1]) {
+    piston(local,[s*2.22,12.85,1.63],[s*2.69,16.6,1.09],.43,orange);
+    box(s*2.47,11.54,.08,1.04,.11,4.64,steel);
+    box(s*2.47,11.44,.69,.34,.05,2.9,yellow);
+    for(let j=0;j<3;j++) box(s*2.48,11.42,-1.86+j*.41,.73,.09,.18,black);
+    box(s*1.16,11.53,-2.17,1.82,.14,.3,gun);
+    box(s*1.16,11.44,-2.17,1.24,.09,.11,cyan,true);
+  }
+  spindle(local,[0,13.42,0],[0,1,0],[[0,1.98],[.36,2.05,black],[.62,2.19,steel],
+    [.85,2.18,iron],[1,2.18,yellow],[1.33,2.07,black],[1.58,2.23,steel],[2.4,2.29,gun]],18);
+  spindle(local,[0,11.56,.17],[0,-1,0],[[0,1.52],[.08,1.48,steel],[.09,1.19,black],
+    [.11,1.07,orange],[.13,.7,gun],[.15,.41,iron],[.17,0,cyan,true]],24);
+  // Shouldered central casting with paired air intakes and optical reactor.
+  box(0,18.96,-.51,6.90,6.88,5.25,gun);
+  shell(local,[[15.54,0,-.48,5.22,4.25,.63],[16.78,0,-.37,6.16,5.98,.71,gun],
+    [17.33,0,-.37,6.84,6.19,.72,steel],[19.84,0,-.29,6.84,6.13,.71,iron],
+    [21.52,0,-.26,6.84,6.2,.69,chalk],[22.39,0,-.32,6.28,5.39,.68,tan]],steel);
+  for(const s of [-1,1]) {
+    const x=2.46*s;
+    shell(local,[[16.35,x*.85,1.88,1.39,1.27,.24],[17.81,x,2.44,1.89,1.74,.31,tan],
+      [20.15,x,2.39,1.92,1.97,.32,chalk],[20.31,x,2.39,1.92,1.94,.32,gun],
+      [21.68,x*.96,2.08,1.91,1.98,.33,chalk],[22.18,x*.91,1.72,1.79,1.44,.27,rim]],steel);
+    vent(local,x,19.03,3.37,1.25,1.69,5);
+    box(x,20.84,3.31,1.59,.59,.26,black);
+    box(x,20.88,3.45,1.18,.16,.08,mint,true);
+    light(x,20.88,3.52,cyan,1.1);
+    beam(0,15.68,2.4,s*1.57,16.8,2.68,.32,orange);
+    for(let j=0;j<3;j++) beam(s*(1.83+j*.29),21.46,3.19,s*(1.79+j*.29),22.1,2.52,.14,gun);
+  }
+  shell(local,[[16.12,0,1.94,1.49,1.43,.26],[17.72,0,2.44,3.24,1.78,.39,rust],
+    [19.81,0,2.41,3.24,1.78,.41,orange],[21.14,0,2.18,2.82,1.43,.38,yellow]],gun);
+  lens(local,0,18.93,3.31,1.38,yellow);
   for(let i=0;i<12;i++) {
     const a=i*PI/6;
-    box(1.01*sin(a),15.97+1.01*cos(a),3.13,.115,.115,.09,black);
+    box(1.19*sin(a),18.93+1.19*cos(a),3.51,.13,.13,.08,black);
   }
-  // The head sits low between the shoulders. The lower face is set back
-  // from the lens hood; the jaw and ear cups have their own moving axes.
-  joint(t,[0,19.35,0],[0,-8.97,1.14],.08,.48,.97);
-  lathe(0,.18,[[18.61,1.24],[19.26,1.37,steel],[19.54,1.25,black]],18);
-  shell(t,[[18.94,0,.82,2.55,2.45,.51],[19.77,0,.75,3.54,3.14,.67,gun],
-    [21.47,0,.64,3.78,3.65,.7,black],[21.66,0,.71,4.21,4.14,.78,yellow],
-    [22.36,0,.37,3.45,3.78,.77,chalk],[22.7,0,.21,2.42,3.11,.69,tan]],steel);
-  vent(t,0,19.57,2.34,1.42,.55,3);
-  box(0,20.69,2.37,2.97,1.32,.32,black);
-  lens(t,0,20.76,2.54,.92,steel);
-  for(const s of [-1,1]) {
-    box(s*1.04,20.84,2.56,.46,.16,.1,cyan,true);
-    bearing(t,s*1.78,20.68,.21,s,1.07);
-    beam(s*1.45,19.54,2.06,s*1.67,20.25,2.35,.37,chalk);
-    beam(s*.86,22.44,1.92,s*.86,22.71,-.7,.15,steel);
+  // Retracting helmet. The side radio boxes occupy the ends of its row.
+  roll(1.09);
+  box(0,24.5,-1.26,6.9,4.3,4.38,iron);
+  for(const s of [-1,1]){
+    box(s*2.82,24.41,.24,1.15,4.1,2.71,gun);
+    vent(local,s*2.86,24.55,1.61,.76,2.42,6);
+    box(s*2.83,26.33,-.34,.93,.45,3.85,yellow);
+    box(s*2.83,26.57,-.31,.63,.15,2.47,black);
+    box(s*3.41,24.54,-.65,.16,3.44,3.1,steel);
+    box(s*3.5,24.46,-.65,.08,2.91,2.54,gun);
+    bearing(local,s*3.13,24.5,-.59,s,1.16);
+    for(const j of [-1,1]) box(s*2.79,24.95+j*.68,1.68,.49,.17,.12,gold,true);
   }
-  beam(1.71,20.83,-.6,2.16,24.32,-1.17,.12,iron);
-  beam(1.75,20.84,-.6,1.98,22.83,-.9,.24,steel);
-  box(2.16,24.3,-1.17,.24,.37,.24,gold,true);
-  light(2.16,24.3,-1.17,orange,.71);
+  shell(local,[[22.35,0,.35,3.19,3.94,.63],[23.19,0,.29,4.07,4.69,.71,gun],
+    [24.93,0,.37,4.28,4.98,.79,black],[25.18,0,.51,4.68,5.41,.71,yellow],
+    [26.13,0,.12,4.14,4.93,.83,chalk],[26.65,0,-.05,3.09,4.35,.74,tan]],steel);
+  box(0,24.16,2.74,3.7,1.51,.49,black);
+  lens(local,0,24.17,3,1.02,rim);
+  for(const s of [-1,1]){
+    box(s*1.29,24.23,3.01,.64,.18,.11,cyan,true);
+    bearing(local,s*1.98,24.26,.63,s,1.34);
+    beam(s*1.22,22.77,2.25,s*1.83,23.54,2.69,.38,chalk);
+    beam(s*.92,26.41,2.27,s*.92,26.57,-.75,.16,gun);
+  }
+  vent(local,0,22.97,2.74,1.47,.67,3);
 }
 
-// Radiators are cantilevered from two different heights. Looking between
-// them from the flank reveals the feed hoses and the opposite shoulder.
-function pack(t,mounts) {
-  const {box,beam,lathe,light}=t;
-  const back=joint(t,[0,16,-3],[0,-6.76,-1.29],.15,.49,-.28);
-  mounts.back=[back,0,14.38,-4.6];
-  box(0,15.62,-3.01,6.84,5.69,2.4,iron);
-  box(0,15.65,-4.94,4.82,4.37,1.52,gun);
-  vent(t,0,15.43,-5.73,3.65,3.12,8,-1);
-  for(const s of [-1,1]) {
-    const h=s<0 ? 21.6 : 15.4;
-    const fan=joint(t,[s*4.2,h,-5],[-s*.07,11.42-h,.27],.18,.52,-.09);
-    mounts[s].fan=[fan,s*5.32,h,-5.55];
-    beam(s*1.9,15.39,-3.41,s*4.17,h,-5.74,.74,steel);
-    piston(t,[s*2.46,13.2,-3.03],[s*6.41,h-.57,-6.42],.34,orange);
-    hose(t,[s*1.13,16.92,-5.69],[s*2.1,8.35,-6.79],[s*5.99,h,-6.51],.23,orange);
-    for(let j=0;j<3;j++) {
-      const x=s*(3.275+j*1.75), y=h+j*(s<0 ? .66 : -.78);
-      box(x,y,-5.925,1.75,.65,3.45,gun);
-      box(x,y+.32,-5.94,1.58,.16,3.26,steel);
-      box(x,y+.51,-5.92,1.29,.24,3.44,j===0?orange:iron);
-      box(x,y-.14,-7.63,1.25,.19,.04,cyan,true);
-      beam(x,y-.32,-4.51,x,h-1.55,-4.51,.36,iron);
-    }
-    box(s*4.92,h-1.55,-4.57,5.14,.47,.61,rust);
-    // Paired vertical pressure bottles and asymmetrical exhaust stacks.
-    joint(t,[s*2.85,17,-3.04],[0,-8.55,-1.89],.16,.48,-.33);
-    const x=s*2.85, y=s<0 ? 20.62:22.73;
-    lathe(x,-3.04,[[12.94,.61],[13.46,.99,steel],[15.94,.99,orange],
-      [16.31,1.08,black],[18.23,1.08,steel],[18.44,1.09,iron],[19,.89,yellow],
-      [y-.72,.83,gun],[y-.44,.86,steel],[y-.15,.86,iron],[y,.79,orange],[y,.57,steel],[y-.24,.56,black],[y-.24,0,black]],14);
-    light(x,y+.05,-3.04,gold,.6);
-  }
-}
-
-function arms(t,s,mounts) {
+// Forearm and upper arm share an elbow axle. Rotate the tools upright
+// first, then slide both arms inward to latch against the central casting.
+function arm(t,s) {
   const {box,beam,light}=t;
-  const x=5.49*s, y=s<0 ? 18.09 : 17.35;
-  const elbow=5.98*s, z=s<0 ? .4 : -1.43;
-  const shoulder=joint(t,[x,y,0],[-s*.22,12.57-y,-.5],.21,.56,.09,-s*.06);
-  mounts.pauldron=[shoulder,x,y-1,-.28];
-  mounts.hood=[shoulder,s*3.76,y,-.63];
-  // Shoulder armor and hinged rear heat shields. Each side has a
-  // different pitch and a clear view under the plate from the side.
-  box(x,y-.49,-.11,4.32,1.31,3.93,gun);
-  box(s*5.525,y-.76,-3.13,4.25,.43,2.14,iron);
-  for(let i=0;i<4;i++) box(s*5.46,y-.47,-2.42-i*.46,3.93,.22,.31,i===3 ? orange : steel);
-  shell(t,[[y-1.21,x,-.09,3.99,3.85,.56],[y-.44,x,-.02,4.32,4.55,.62,orange],
-    [y+.46,x,-.19,4.32,4.92,.81,yellow],[y+1.45,x-s*.37,-.41,3.33,4.11,.68,chalk],
-    [y+1.61,x-s*.43,-.39,3.11,3.95,.61,tan]],gun);
-  for(let i=0;i<3;i++) beam(x+.64*(i-1)-s*.19,y-.39,2.26,x+.64*(i-1)+s*.22,y+.45,2.3,.31,iron);
-  box(x-s*.33,y+1.64,-.6,2.51,.12,2.23,black);
-  for(let i=-2;i<=2;i++) box(x-s*.33,y+1.72,-.6+i*.38,2.11,.18,.16,steel);
-  for(const d of [-1,1]) {
-    piston(t,[x+d*.77,y-.88,0],[elbow+d*.86,12.97,z],.34,steel);
-    hose(t,[x+s*1.48,y-.82,-1.46],[elbow+1.39*s,14.42,z-2.58+d*.63],[elbow+s*1.21,12.37,z-.16],.24,d<0?orange:black);
+  const x=s*flank;
+  function pivot(p,m,i,angle) {
+    const close=ease(p,.32,.64);
+    const y=elbow+6.65*(1-ease(p,.22,.585));
+    const X=x+s*(1.18+.85*sin(PI*ease(p,.085,.52)))*(1-close);
+    const Z=2.55-2.36*(1-ease(p,.19,.56));
+    hinge(m,i,x,elbow,2.55,X,y,Z,angle,0);
   }
-  shell(t,[[12.4,elbow,z,2.27,1.96,.52],[13.67,elbow,z,2.24,2.39,.44,gun],
-    [y-1.26,x,0,2.76,2.83,.54,iron]],steel);
-  bearing(t,elbow+s*1.16,12.67,z,s,1.21);
-  const forearm=joint(t,[elbow,12.67,z],[-s*.39,-5.64,s<0 ? -1.36 : -2.14],.11,.54,s<0 ? .86 : -.35);
-  mounts.tool=[forearm,elbow,s<0 ? 12.65 : 8.78,s<0 ? 3.74 : 2.6];
+  t.part((p,m,i)=>pivot(p,m,i,.26*(1-ease(p,.23,.56))));
+  // The inboard bearing remains in the torso socket while the outer
+  // castings move apart to let the wrists pass the knees.
+  spindle(t,[x-s*1.11,13.37,-.12],[-s,0,0],[[0,1.62],[.94,1.62,iron],
+    [1.21,1.43,orange],[1.55,1.39,steel],[2.79,1.23,gun],[3.51,1.03,black]],16);
+  box(x,11.13,-.36,3.49,6.32,3.99,iron);
+  for(const d of [-1,1]) {
+    piston(t,[x+1.39*d,8.52,1.35],[x+1.39*d,13.16,.64],.31,yellow);
+    hose(t,[x+s*1.33,8.62,-.49],[x+s*2.21,10.67,d*1.26],[x+s*1.31,13.31,-.73],.24,d<0?orange:black);
+  }
+  // The top rim of the shoulder is the wall of the intake plenum.
+  box(x,11.11,0,4.2,.92,5.1,gun);
+  shell(t,[[11.29,x,0,3.88,4.69,.43],[11.64,x,0,4.19,5.08,.44,orange],
+    [12.71,x,0,4.19,5.08,.44,yellow],[13.16,x,0,3.97,4.98,.48,iron],
+    [14.5,x,0,4.18,5.09,.51,chalk],[15.25,x-s*.24,-.25,3.35,4.13,.47,tan]],steel);
+  box(x,12.2,2.54,3.02,1.04,.05,yellow);
+  for(let j=-1;j<=1;j++) beam(x+j*.78-s*.24,11.71,2.54,x+j*.78+s*.24,12.68,2.54,.35,iron);
+  box(x,15.3,-.12,2.53,.12,3.27,black);
+  for(let i=-2;i<=2;i++) box(x,15.42,-.12+i*.59,2.37,.22,.29,i===-2?orange:gun);
+  bearing(t,x+s*1.65,13.44,-.19,s,1.6);
+  bearing(t,x+s*1.64,9.28,1.13,s,1.15);
+  for(const z of [-1.49,-.76,-.03]) box(x+s*1.78,9.48,z,.21,1.94,.28,steel);
+  box(x,9.2,1.63,3.52,2.42,1.84,gun);
+  vent(t,x,9.39,2.39,2.5,1.16,3);
+
+  const wrist=p=>(s<0 ? 1.03 : 2.37)*(1-ease(p,s<0 ? .18 : .075,s<0 ? .553 : .505));
+  t.part((p,m,i)=>pivot(p,m,i,wrist(p)));
+  box(x,8.55,5.1,4.2,.94,5.1,gun);
+  shell(t,[[8.14,x,5.1,3.57,4.81,.51],[8.93,x,5.1,4.13,5.08,.53,steel],
+    [9.35,x,5.1,4.13,5.08,.53,orange],[10.9,x,5.1,4.2,5.09,.51,chalk],
+    [11.82,x,5.1,3.89,4.87,.53,tan],[12.58,x,5.1,3.87,4.68,.39,iron]],gun);
+  vent(t,x,10.35,7.49,2.47,1.64,5);
+  box(x,11.51,7.55,2.21,.26,.13,orange);
+  box(x+s*2.05,10.41,5.08,.09,2.69,2.09,gun);
+  for(let i=-2;i<=2;i++) box(x+s*2.04,10.43+i*.43,5.08,.11,.21,1.57,i===2 ? cyan : black,i===2);
+  for(const d of [-1,1]) {
+    box(x+1.62*d,10.61,7.5,.54,3.74,.28,steel);
+    box(x+1.63*d,10.1,7.62,.22,1.83,.05,orange);
+    piston(t,[x+s*1.78,8.44,5.1+d*1.41],[x+s*1.78,12.68,5.1+d*1.41],.29,orange);
+  }
+  spindle(t,[x,12.44,5.1],[0,1,0],[[0,1.94],[.38,1.94,steel],[.57,2.04,black],
+    [.71,2.04,orange],[.95,1.95,gun],[1.04,1.95,steel],[1.09,0,iron]],24);
   if(s<0) {
-    // Forward arm and open two-jaw lifting claw.
-    box(-5.95,12.85,3.22,3.4,1.92,3.61,iron);
-    for(const d of [-1,1]) piston(t,[-5.91+.99*d,13.47,.94],[-5.91+.99*d,14.42,5.23],.31,yellow);
-    shell(t,[[11.59,-5.87,3.69,2.5,3.61,.51],[12.13,-5.91,3.68,3.47,4.72,.48,gun],
-      [13.68,-5.91,3.47,3.47,4.48,.5,chalk],[14.18,-5.91,3.65,2.95,3.98,.55,tan]],orange);
-    box(-5.95,13.8,6.29,3.4,1.27,2.72,gun);
-    vent(t,-5.96,13.71,7.59,1.88,.83,3);
+    box(x,13.78,5.09,3.86,.61,4.59,iron);
+    box(x,13.83,7.39,2.57,.39,.09,orange);
+    box(x,13.86,7.48,1.66,.17,.11,mint,true);
+    light(x,13.86,7.52,cyan,.91);
     for(const d of [-1,1]) {
-      const u=-5.91+d*.96;
-      const hinge=-5.91+d*1.37;
-      beam(u,14,6.12,hinge,15.88,6.63,.58,orange);
-      beam(hinge,15.88,6.63,u,17.23,6.97,.48,yellow);
-      beam(u,17.23,6.97,u-.46*d,17.61,7.01,.36,steel);
-      spindle(t,[hinge,15.88,6.69],[0,0,1],[[0,.39],[.22,.39,gun],[.26,.29,steel],[.29,0,black]],10);
-      spindle(t,[u,14.32,7.01],[0,0,1],[[0,.56],[.29,.56,steel],[.33,.43,black],[.37,0,orange]],10);
+      const u=x+d*1.37;
+      // Close the claw in its local frame before the forearm turns.
+      t.part((p,m,i)=>{
+        pivot(p,m,i,wrist(p));
+        const open=1-ease(p,0,.18);
+        const turn=-d*open*.49, c=cos(turn), b=sin(turn);
+        for(let j=i;j<i+3;j++) {
+          const a=m[j],v=m[j+4];
+          m[j]=c*a+b*v; m[j+4]=-b*a+c*v;
+          m[j+12]+=(a-m[j])*u+(v-m[j+4])*13.91+v*open*1.05;
+        }
+      });
+      box(u,14.4,5.08,.89,1.2,3.98,gun);
+      beam(u,14.36,3.5,u,14.91,6.66,.72,orange);
+      beam(u,14.96,6.66,u-d*.84,15.21,6.61,.48,yellow);
+      beam(u-d*.84,15.21,6.61,u-d*.88,15.21,5.72,.46,steel);
+      spindle(t,[u,14.57,6.68],[0,0,1],[[0,.56],[.53,.56,gun],[.59,.45,steel],[.63,.26,orange],[.67,0,black]]);
     }
-    box(-5.91,14.26,7.65,1.14,.14,.045,mint,true);
-    light(-5.91,14.26,7.68,cyan,.91);
   } else {
-    // Opposite arm carries a heavy circular socket at knee height.
-    shell(t,[[7.88,5.89,2.07,2.91,2.56,.58],[8.67,5.89,1.69,3.08,3.26,.53,orange],
-      [10.74,6.04,.39,3.21,3.72,.62,chalk],[11.12,6.04,.22,3.21,3.71,.61,steel],
-      [11.42,6.04,0,3.19,3.62,.57,orange],[12.65,6.03,-.92,2.73,2.58,.44,gun]],iron);
-    piston(t,[7.34,12.42,-1.43],[7.21,8.1,2.69],.28,yellow);
-    box(5.95,7.89,2.32,3.4,1.21,3.17,iron);
-    box(5.95,7.32,4.52,3.4,1.32,3.48,orange);
-    // The fork under the socket protects it when the wrist is parked.
-    box(5.95,5.66,6.41,3.4,.32,2.48,gun);
-    for(const side of [-1,1]) {
-      const u=5.95+side*1.53;
-      box(u,6.11,5.97,.33,1.34,.53,orange);
-      box(u,5.89,6.96,.33,.36,1.38,yellow);
+    spindle(t,[x,13.32,5.1],[0,1,0],[[0,1.91],[.39,2.04,yellow],[.78,2.04,gun],
+      [.91,1.98,steel],[1.22,1.83,iron],[1.45,1.74,rim],[1.52,1.36,gun],
+      [1.54,1.23,cyan,true],[1.57,.87,black],[2,.81,steel],[2.1,.67,tan],[2.1,0,iron]],24);
+    for(let i=0;i<12;i++) {
+      const a=i*PI/6;
+      box(x+1.58*cos(a),14.84,5.1+1.58*sin(a),.24,.19,.22,black);
     }
-    spindle(t,[5.94,7.24,3.89],[0,0,1],[[0,1.54],[1.18,1.69,gun],[1.44,1.69,yellow],
-      [1.65,1.69,iron],[2.42,1.46,steel],[2.57,1.46,black],[2.78,1.32,rim],
-      [2.89,.97,gun],[2.89,.86,cyan,true],[3,.7,black],[3.57,.68,steel],[3.65,0,iron]],16);
-    for(let j=0;j<10;j++) {
-      const a=tau*j/10;
-      box(5.94+1.08*cos(a),7.24+1.08*sin(a),6.85,.22,.22,.21,iron);
-    }
-    light(5.94,7.24,7.23,cyan,1.28);
+    light(x,15.47,5.1,cyan,1.5);
+  }
+}
+
+// The dorsal power units travel down their guides into the rear corners.
+function powerUnit(t,s) {
+  const {box,beam,light,lathe}=t;
+  const x=s*flank;
+  t.part((p,m,i)=>{
+    const slide=1-ease(p,.21,.6);
+    hinge(m,i,x,shoulder,-5.1,x+s*.23*slide,shoulder+(s<0?10.45:8.86)*slide,
+      -5.1-1.41*slide,-.11*slide,s*.08*slide);
+  });
+  box(x,11.4,-5.1,3.08,6.87,4.72,iron);
+  box(x,11.68,-5.1,4.2,1.06,5.1,gun);
+  lathe(x,-5.1,[[7.99,1.94],[8.34,2.04,steel],[8.73,1.99,black],[9.86,2.04,tan],[10.21,2.04,iron],
+    [10.84,2.09,yellow],[11.19,2.08,black],[13.87,2.04,gun],[14.7,1.98,chalk],
+    [15.31,1.64,steel],[15.34,1.43,black],[15.36,1.24,gold,true],[15.38,0,iron]],18);
+  for(let j=0;j<6;j++) box(x,15.42,-6.12+j*.39,1.55,.15,.21,steel);
+  for(const d of [-1,1]){
+    piston(t,[x+s*1.81,8.11,-5.1+1.63*d],[x+s*1.81,14.41,-5.1+1.63*d],.27,steel);
+    beam(x+1.56*d,8.22,-7.39,x+1.56*d,14.52,-7.39,.29,orange);
+  }
+  vent(t,x,10.97,-7.49,2.6,4.55,8,-1);
+  box(x,13.73,-7.49,2.72,.32,.1,orange);
+  for(const d of [-1,1]) {
+    box(x+1.36*d,12.95,-7.47,.24,3.43,.21,steel);
+    box(x+1.36*d,8.88,-7.47,.24,1.36,.21,steel);
+  }
+  light(x,15.54,-5.1,gold,1.22);
+}
+
+export function buildMecha(tools) {
+  torso(tools);
+  for(const s of [-1,1]){
+    legs(tools,s);
+    arm(tools,s);
+    powerUnit(tools,s);
   }
 }
 
@@ -346,103 +448,20 @@ function tracks({box,beam,light}) {
     }
     beam(s*1.02,.04,2.9,s*1.02,.04,5.68,.08,yellow);
     light(s*3.02,.08,7.23,gold,.74);
+    // Travelling heels stay on the two recessed guides all the way out.
+    box(s*6.6,-1.49,0,3.41,2.08,15.87,black);
+    box(s*6.19,-.23,.01,4.23,.57,15.96,gun);
+    for(const z of [-5.74,-1.63,2.51,6.69]) {
+      box(s*6.14,.13,z,4.16,.21,1.84,steel);
+      box(s*6.11,.16,z,4.09,.16,1.22,iron);
+      box(s*8.18,-.28,z,.31,.76,1.76,orange);
+    }
+    for(let i=0;i<6;i++) box(s*(3.27+.82*i),-.73,7.99,.48,.34,.11,i%2 ? black : yellow);
   }
   box(0,-.13,-6.61,1.93,.43,2.08,iron);
   box(0,-.64,4.18,2,.53,4.19,iron);
   box(0,-1.21,6.91,2.04,.37,1.48,gun);
   for(let i=0;i<9;i++) box(0,-.34,2.56+i*.43,1.32,.11,.15,steel);
-}
-
-// The sleeve follows a socket on the limb, the rod follows its shield.
-// Scale only the cylinder's length, keeping the bearings round.
-function linkage(t,base,tip) {
-  const at=(m,[i,x,y,z],axis)=>{
-    i+=axis;
-    return m[i]*x+m[i+4]*y+m[i+8]*z+m[i+12];
-  };
-  t.part((_,m,i)=>{
-    const x=at(m,base,0),y=at(m,base,1),z=at(m,base,2);
-    const a=at(m,tip,0)-x,b=at(m,tip,1)-y,c=at(m,tip,2)-z;
-    const d=hypot(a,b,c)||1, r=hypot(a,b)||1;
-    m[i]=-b/r;      m[i+1]=a/r;      m[i+2]=0;
-    m[i+4]=a;       m[i+5]=b;        m[i+6]=c;
-    m[i+8]=a*c/r/d; m[i+9]=b*c/r/d; m[i+10]=-r/d;
-    m[i+12]=x;      m[i+13]=y;       m[i+14]=z;   m[i+15]=1;
-  });
-  spindle(t,[0,0,0],[0,1,0],[[0,.42],[.38,.42,gun],[.42,.44,yellow],[.48,.44,iron],
-    [.49,.28,steel],[.84,.28,rim],[.87,.37,black],[1,.37,orange]],8);
-}
-
-// The scanner is the outer skin of the machine. Mill the eleven shells
-// in their locked position, then hinge them back to their service pose.
-// Each module is assigned once and stays with the same moving part.
-function shields(t,mounts) {
-  const roof=15.45;
-  function shield(left,back,nx,nz,home,rx,rz,start,end,reach,finish,mount) {
-    const x=(left+(nx-1)*.5)*.3,z=(back+(nz-1)*.5)*.3;
-    const [u,v,w]=home;
-    const plate=t.part((p,m,i)=>{
-      const travel=ease(p,start,end);
-      const rotate=ease(p,start+.04,end-.035);
-      const lock=ease(p,end-.14,end+.03);
-      const arch=sin(PI*travel);
-      const lift=ease(p,start,end-.17);
-      const X=u+(x-u)*travel+arch*reach[0];
-      const Y=v+(roof+reach[1]-v)*lift-reach[1]*lock;
-      const Z=w+(z-w)*travel+arch*reach[2];
-      hinge(m,i,x,roof,z,X,Y,Z,rx*(1-rotate),rz*(1-rotate));
-    });
-    const a=.3*nx,b=.3*nz;
-    t.box(x,roof-.62,z,a-.55,.69,b-.5,iron);
-    t.box(x,roof-.37,z,a-.23,.21,b-.23,finish);
-    t.box(x,roof-.16,z,a-.06,.31,b-.06,gun);
-    for(const d of [-1,1]) {
-      t.box(x+d*(a*.5-.19),roof-.53,z,.28,.21,b*.64,steel);
-      t.box(x,roof-.17,z+d*(b*.5-.031),a*.45,.088,.033,cyan,true);
-      for(let j=-1;j<=1;j++) t.box(x+d*.22*a,roof-.96,z+j*.44,a*.37,.18,.18,steel);
-    }
-    for(let i=0;i<nx;i++) for(let j=0;j<nz;j++) {
-      const dx=Math.min(i,nx-i-1), dz=Math.min(j,nz-j-1);
-      const edge=Math.min(dx,dz);
-      const paint=!edge ? iron : dx===1&&dz===1 ? rim :
-        edge===1 ? steel : dz===2 ? finish : dx===2 ? gun :
-        dz===3 || dz===4 ? ((i+j)%5<2 ? black : finish) :
-        dx===3 ? iron : j%3===0 ? gun : black;
-      t.enamel(left+i,back+j,roof,paint);
-    }
-    linkage(t,mount,[plate,x,roof-.79,z]);
-  }
-  // A rear hatch, two radiator fans, two pauldrons and their shutters,
-  // two tool guards, and the two lower-leg guards. The last left latch
-  // stays high until the right half is seated.
-  shield(-8,-25,17,17,[0,15.43,-6.49],-PI/2,0,.11,.65,[0,2.1,-2],yellow,mounts.back);
-  for(const s of [-1,1]) {
-    const col=s<0 ? -25 : 9, mid=s<0 ? -8 : 0, width=s<0 ? 8 : 9;
-    const offset=s<0 ? .025 : 0;
-    shield(col,-25,17,17,[s*5.32,s<0 ? 23.45 : 16.22,-5.55],-.13,s<0 ? -.38 : -.42,
-      .14,.69+offset,[s*1.7,2.97,-.8],orange,mounts[s].fan);
-    shield(col,-8,17,17,[s*8.19,s<0 ? 16.74 : 16.08,-.36],0,-s*1.47,
-      .21,.74+offset,[s*1.54,2.32,0],yellow,mounts[s].pauldron);
-    shield(mid,-8,width,17,[s*5.15,s<0 ? 20.49 : 19.75,-.55],-.08,-s*.21,
-      .15,.56+offset,[0,1.25,-.6],chalk,mounts[s].hood);
-    shield(col,9,17,17,[s*8.23,s<0 ? 12.38 : 8.92,s<0 ? 3.89 : 3.13],.03,-s*1.53,
-      .23,.79+offset,[s*1.39,2.35,1.98],orange,mounts[s].tool);
-    shield(mid,9,width,17,[s*4.57,3.49,s<0 ? .24 : 1.85],-.26,-s*1.59,
-      .29,.87+offset,[s*.53,1.83,4.75],yellow,mounts[s].shin);
-  }
-}
-
-export function buildMecha(tools) {
-  const mounts={[-1]:{},1:{}};
-  pack(tools,mounts);
-  chassis(tools,mounts);
-  for(const sign of [-1,1]) {
-    legs(tools,sign,mounts[sign]);
-    arms(tools,sign,mounts[sign]);
-    // A fixed cradle takes the weight as soon as the heels leave the rails.
-    linkage(tools,[0,sign*2.43,.03,-4.3],mounts[sign].hip);
-  }
-  shields(tools,mounts);
 }
 
 // Split pit with two hydraulic lifts, not part of the invitation.
@@ -466,20 +485,20 @@ export function mechaBay(t) {
       beam(u,-1.11,-5.83,u,-1.11,7.27,.11,gun);
     }
     // A slim spot-welding column at the matching sweep of the sparks.
-    const x=13.45*s,z=2.4*s;
+    const x=12.59*s,z=-6.12;
     box(x,-2.11,z,3.32,.86,4.06,gun);
     box(x,-1.58,z,3.17,.25,3.77,yellow);
     lathe(x,z,[[-1.5,1.09],[1.12,1.09,iron],[1.4,.82,steel],[1.91,.82,orange],
-      [2.3,.67,gun],[15.36,.47,iron],[15.74,.66,yellow],[16.02,.65,steel],[16.21,0,black]],12);
+      [2.3,.67,gun],[11.36,.47,iron],[11.74,.66,yellow],[12.02,.65,steel],[12.21,0,black]],12);
     for(const k of [-1,1]){
-      beam(x+.54*k,2.15,z,x+.48*k,15.44,z,.14,steel);
-      beam(x,1.88,z+1.43*k,x,13.58,z+.39*k,.19,gun);
-      for(let j=0;j<6;j++) box(x,2.62+j*2.18,z+.51*k,1.32,.23,.35,j===4 ? yellow : gun);
+      beam(x+.54*k,2.15,z,x+.48*k,11.44,z,.14,steel);
+      beam(x,1.88,z+1.43*k,x,9.58,z+.39*k,.19,gun);
+      for(let j=0;j<4;j++) box(x,2.62+j*2.18,z+.51*k,1.32,.23,.35,j===3 ? yellow : gun);
     }
-    hose(t,[x-1.43*s,-1.52,z],[x-3.67*s,3.37,z+1.25],[x-.58*s,12.17,z],.19,orange);
-    box(x,16.25,z,1.21,.91,1.54,iron);
-    box(x,16.7,z,.93,.16,1.48,gold,true);
-    light(x,16.79,z,gold,.85);
+    hose(t,[x-1.43*s,-1.52,z],[x-3.67*s,3.37,z+1.25],[x-.58*s,9.17,z],.19,orange);
+    box(x,12.25,z,1.21,.91,1.54,iron);
+    box(x,12.7,z,.93,.16,1.48,gold,true);
+    light(x,12.79,z,gold,.85);
     for(let j=0;j<4;j++) {
       const X=s*(9.37+j*.75),Z=-6.19*s;
       box(X,-1.87,Z,.66,1.23,4.07,iron);

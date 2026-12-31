@@ -241,7 +241,9 @@ export function drawSky(ctx,w,h,request,id="harbor") {
   });
   return {
     paint(target,view,time,lamps=[],mesh) {
-      const {w,h,s,c,up,t}=view;
+      const {w,h,s,c,up}=view;
+      // The robot finishes folding in the hangar before the camera climbs.
+      const t=id==="mecha" ? max(0,(view.t-.51)*1.7) : view.t;
       const height=h*(site.sky ? .938 : max(.92,.75/site.edge));
       // Fit both landmarks on compact phones. Limit horizontal compression
       // so domes and the hangar doors still read as round when panning.

@@ -98,10 +98,10 @@ function weld(ctx,{cx,cy,scale,c,s,side,up},time) {
   ctx.save();
   ctx.globalCompositeOperation="lighter";
   for(const sign of [-1,1]) {
-    const x=sign*13.45, z=sign*2.4;
+    const x=sign*12.59, z=-6.12;
     const d=s*x+c*z;
     if(d<0) continue;
-    const u=cx+scale*(x*c-z*s),v=cy+scale*(up*d-side*16.25);
+    const u=cx+scale*(x*c-z*s),v=cy+scale*(up*d-side*12.25);
     const pulse=max(0,sin(time*1.37+sign*1.7))**8;
     if(pulse<.01) continue;
     const r=scale*(1.75+.58*sin(13*time));

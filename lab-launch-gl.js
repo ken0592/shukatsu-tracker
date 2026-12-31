@@ -8,7 +8,6 @@ layout(location=1) in uint paint;
 layout(location=2) in uint joint;
 layout(location=3) in vec3 normal;
 uniform mat4 transforms[JOINTS];
-uniform vec3 paper;
 #endif
 uniform vec4 orbit;    // heading cos/sin, pitch sin/cos
 uniform vec4 viewport; // world-to-clip scale and origin
@@ -29,20 +28,12 @@ void main() {
   vec2 xy = vec2(dot(p.xz,vec2(orbit.x,-orbit.y)), orbit.w*y-orbit.z*d);
   gl_Position = vec4(viewport.zw + viewport.xy*xy, -(orbit.w*d+orbit.z*y)/80., 1.);
   address = position.xz/.3+20.5;
-  ink = rocket && (paint>>24)==1u ? inkStrength : 0.;
+  uint tag=paint>>24;
+  ink = rocket && tag>0u && tag<255u ? inkStrength : 0.;
   if (light > 0.) {
     gl_Position.z -= 1.2/80.;
     gl_PointSize = float(paint>>24) * pixelsPerUnit/16.;
   }
-#ifdef MACHINE
-  if (rocket && (paint>>24)==2u) {
-    uint i=paint&4095u;
-    vec3 dye=i<1681u ? texelFetch(tiles,ivec2(i%41u,i/41u),0).rgb : paper;
-    vec3 enamel=vec3(uvec3(paint>>20,paint>>16,paint>>12)&15u)/15.;
-    color=mix(enamel,dye,inkStrength);
-    return;
-  }
-#endif
   if (paint < 1681u) {
     color = texelFetch(tiles,ivec2(paint%41u,paint/41u),0).rgb;
   } else {

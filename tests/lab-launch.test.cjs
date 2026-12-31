@@ -249,39 +249,66 @@ function posedPositions({xyz,rig},t) {
   return out;
 }
 
-test("eleven separate robot shields carry one QR through a reversible fold",()=>{
-  const {mesh}=pads.mecha,{faces,rig}=mesh,marks=new Set(),panels=new Set();
-  const start=posedPositions(mesh,0), half=posedPositions(mesh,.51), end=posedPositions(mesh,1);
-  assert.deepEqual(rig.transforms.slice(0,16),Float32Array.of(1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1));
-  let modules=0,flat=0;
-  for(let i=mesh.firstFace;i<faces.length;i+=5) {
-    const paint=faces[i+4];
-    if(paint>>>24!==2) continue;
-    const j=paint&4095;
-    if(j!==1681) marks.add(j);
-    modules++;
-    const a=faces[i],c=faces[i+2];
-    panels.add(rig.joints[a/3]);
-    assert.ok(Math.abs(end[a+1]-15.45)<.0001);
-    if(Math.abs(start[a+1]-start[c+1])<.05) flat++;
-    for(const p of [start,half,end]) {
-      const diagonal=Math.hypot(p[a]-p[c],p[a+1]-p[c+1],p[a+2]-p[c+2]);
-      assert.ok(Math.abs(diagonal-.3*Math.SQRT2)<1e-5);
-    }
-  }
-  assert.equal(modules,51*51);
-  assert.equal(marks.size,41*41);
-  assert.equal(panels.size,11);
-  assert.ok(flat<modules*.25);
+test("the robot folds its own volume into a cube before the camera reaches the top",()=>{
+  const {mesh}=pads.mecha,{rig,vehicle}=mesh;
+  assert.ok(rig);
+  const start=posedPositions(mesh,0), half=posedPositions(mesh,.35);
+  const folded=posedPositions(mesh,.65), end=posedPositions(mesh,1);
+  assert.deepEqual(folded,end);
   assert.notDeepEqual(start,half);
   assert.notDeepEqual(half,end);
-  assert.deepEqual(half,posedPositions(mesh,.51));
+  assert.deepEqual(half,posedPositions(mesh,.35));
   assert.deepEqual(start,posedPositions(mesh,0));
-  const body={...mesh,faces:faces.slice(mesh.firstFace)};
-  const f=frame(318,318,pads.mecha);
-  renderPad(body,f,camera(318,318,0,1,0,"mecha"),sample);
-  for(let y=0;y<41;y++) for(let x=0;x<41;x++)
-    assert.equal(f.colors[(39+y*6)*318+39+x*6],expected(mesh.qr,x-20,y-20,0));
+  assert.deepEqual(rig.transforms.slice(0,16),Float32Array.of(1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1));
+  function bounds(p) {
+    const lo=[Infinity,Infinity,Infinity], hi=[-Infinity,-Infinity,-Infinity];
+    for(let i=vehicle;i<p.length;i+=3) for(let axis=0;axis<3;axis++) {
+      lo[axis]=Math.min(lo[axis],p[i+axis]); hi[axis]=Math.max(hi[axis],p[i+axis]);
+    }
+    return {lo,hi};
+  }
+  const {lo,hi}=bounds(end), original=bounds(start);
+  assert.ok(original.hi[1]-original.lo[1]>23);
+  for(const axis of [0,2]) {
+    assert.ok(Math.abs(lo[axis]+7.65)<.3, "minimum on axis "+axis);
+    assert.ok(Math.abs(hi[axis]-7.65)<.3, "maximum on axis "+axis);
+  }
+  assert.ok(hi[1]-lo[1]>14.5 && hi[1]-lo[1]<16.5);
+  assert.ok(Math.abs((hi[1]+lo[1])/2-7.9)<.6);
+  const view=camera(318,318,0,.65,0,"mecha");
+  assert.ok(Math.asin(view.up)<.76, "the cube must be visible from the side before the QR view");
+});
+
+test("the folded robot alone has four substantial sides and a relief QR",()=>{
+  const source=pads.mecha,{mesh}=source, body={...mesh,faces:mesh.faces.slice(mesh.firstFace)};
+  const w=320,h=320,f=frame(w,h,source), scale=16;
+  // A true side-on projection of the folded geometry, with the dock omitted.
+  // The production camera deliberately stops slightly above the horizon.
+  for(let turn=0;turn<4;turn++) {
+    const yaw=turn*Math.PI/2, c=Math.cos(yaw), s=Math.sin(yaw);
+    const view={w,h,c,s,up:0,side:1,scale,cx:w/2,cy:286,t:1,lift:0};
+    renderPad(body,f,view,sample);
+    let filled=0, total=0;
+    for(let y=.15;y<15.4;y+=.15) for(let x=-7.5;x<7.6;x+=.15) {
+      const u=Math.floor(view.cx+scale*x), v=Math.floor(view.cy-scale*y);
+      total++;
+      if(Number.isFinite(f.z[v*w+u])) filled++;
+    }
+    assert.ok(filled/total>.80, "side "+turn+" occupancy "+filled/total);
+  }
+  const view=camera(w,h,0,1,0,"mecha");
+  renderPad(body,f,view,sample);
+  const heights=[];
+  for(let z=-20;z<=20;z++) for(let x=-20;x<=20;x++) {
+    const u=Math.floor(view.cx+x*unit*view.scale), v=Math.floor(view.cy+z*unit*view.scale);
+    const i=v*w+u;
+    assert.equal(f.colors[i],expected(mesh.qr,x,z,0), "folded body QR "+x+","+z);
+    assert.ok(Number.isFinite(f.z[i]), "QR must sit on real body geometry");
+    if(Math.abs(x)<=20 && Math.abs(z)<=20) heights.push(f.z[i]);
+  }
+  heights.sort((a,b)=>a-b);
+  const q=p=>heights[Math.floor((heights.length-1)*p)];
+  assert.ok(q(.9)-q(.1)>.4, "the code should follow raised and recessed body surfaces");
 });
 
 test("every model stays in frame throughout orbit, pitch and liftoff", () => {

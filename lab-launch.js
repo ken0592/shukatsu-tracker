@@ -54,7 +54,7 @@ const stations = {
     qr:qrPaint(0xfff5f5,0x491335,0x8a2141,0x941c13) },
   clock: { build:clockQuay, model:buildClock, height:33.2,
     qr:qrPaint(0xfff7e5,0x102b3a,0x075650,0x703c08) },
-  mecha: { build:mechaBay, model:buildMecha, height:26,
+  mecha: { build:mechaBay, model:buildMecha, height:28,
     qr:qrPaint(0xf1fff7,0x102337,0x105062,0x872016) },
   jelly: { build:coralLagoon, model:buildJelly, height:25,
     qr:qrPaint(0xf9f5ff,0x291859,0x633088,0x004f78) }
@@ -95,11 +95,14 @@ function geometry(site) {
     // Keep vertical facades in their original enamel. Mark all surfaces
     // with an X/Z footprint for world-space ink, including narrow bevels.
     // This avoids splitting thousands of roof tiles into smaller triangles.
-    if(mapped && !rig) {
+    if(mapped) {
       const area=(i,j)=>(points[i]-points[a])*(points[j+2]-points[a+2])-
         (points[j]-points[a])*(points[i+2]-points[a+2]);
       if(abs(area(b,c))+abs(area(c,d))>1e-10) {
-        faces.push(a,b,c,d,(material & 0xffffff) | 0x1000000);
+        // A mapped face retains the joint that owns its bind coordinates.
+        // 1 denotes the stationary model, 2 and up denote movable parts.
+        const tag=rig ? rig.length+1 : 1;
+        faces.push(a,b,c,d,(material & 0xffffff) | tag<<24);
         return;
       }
     }
@@ -215,19 +218,9 @@ function geometry(site) {
   // Rigid components share one local coordinate system. The dock remains
   // on joint zero. Only this machine pays for a joint index or a pose.
   function part(pose) {
-    return rig.push({start:points.length,firstLamp:lamps.length,pose})*16;
+    rig.push({start:points.length,firstLamp:lamps.length,pose});
   }
-  // Each square belongs to exactly one movable piece of armour. Store its
-  // 12-bit QR address beside its original 4:4:4 enamel in the face word.
-  function enamel(i,j,y,rgb) {
-    const x=i*unit,z=j*unit,d=unit*.5;
-    const a=point(x-d,y,z-d), b=point(x+d,y,z-d), c=point(x+d,y,z+d), e=point(x-d,y,z+d);
-    const color=(rgb>>12&0xf00)|(rgb>>8&0xf0)|(rgb>>4&0xf);
-    const address=max(abs(i),abs(j))>half ? 1681 : tile(i,j);
-    normals.push(0,0,0,0);
-    faces.push(a,b,c,e,0x2000000|color<<12|address);
-  }
-  const tools={box,beam,light,lathe,point,quad,part,enamel};
+  const tools={box,beam,light,lathe,point,quad,part};
   if(paint.model) {
     paint.build(tools);
     const vehicle=points.length, firstFace=faces.length;
@@ -354,10 +347,12 @@ const softMax=(a,b,r)=>max(a,b)+(r ? max(0,r-abs(a-b))**2/(4*r) : 0);
 // the zenith. Match the lens to the subject while keeping the final QR size.
 export function camera(w,h,yaw,t,lift=0,site="harbor") {
   const folding=site==="mecha";
-  const pitch=folding ? .117+(PI/2-.117)*(.21*t+.79*phase(t,.32,.99)) :
+  // Keep the folding motion in profile. Let the closed machine turn
+  // through a three-quarter view before climbing to the reading angle.
+  const pitch=folding ? .117+.32*phase(t,.19,.72)+(PI/2-.437)*phase(t,.694,1) :
     PI/2-(PI/2-.117)*(1-t)*(1-.87*t);
   const facing=site==="pagoda" || site==="clock" ? .36 : folding ? .35 : .116;
-  const heading=yaw+facing*(1-smooth(t))+(folding ? .41*sin(PI*t)**2 : 0);
+  const heading=yaw+(folding ? (facing+.57*phase(t,.02,.49))*(1-.32*phase(t,.59,.744)-.68*phase(t,.71,1)) : facing*(1-smooth(t)));
   const c=cos(heading),s=sin(heading),up=sin(pitch),side=cos(pitch);
   // Keep the lens fixed during side-on rotation. Once aloft, smoothly
   // frame the square silhouette as it aligns with the viewport.
@@ -372,13 +367,14 @@ export function camera(w,h,yaw,t,lift=0,site="harbor") {
   const center=n=>n/2+snap*((n+modulePixels)%2)*.5;
   // Leave room for the lighthouse and antenna in narrow portrait windows.
   // This extra framing tapers away before the overhead reading angle.
-  const height=folding ? 25-9.5*phase(t,.31,.75) : stations[site].height;
-  const spanX=folding ? softMax(footprint+11*side,31*side,4*side) :
+  const height=folding ? mix(stations[site].height,15.6,phase(t,.25,.62)) : stations[site].height;
+  const framing=folding ? phase(t,.39,.61) : 0;
+  const spanX=folding ? softMax(footprint+(7-3*framing)*side,(33-7*framing)*side,4*side) :
     height ? softMax(footprint+9*side,35*side,4*side) :
     softMax(footprint+24*side,52.5*side,4*side);
-  const spanY=footprint*up+((height ? height+10 : 52)+lift)*side;
+  const spanY=footprint*up+((height ? height+10-5*framing : 52)+lift)*side;
   const scale=h/softMax(spanX*h/w,spanY,3.2*(1-t));
-  const target=(folding ? height/2-.65*side+7.75*phase(t,.5,.98) :
+  const target=(folding ? height/2+(.14*framing-.5)*side :
     height ? height/2-1.25*side : 24-3*side)+lift*(1-.5*side);
   return {w,h,c,s,up,side,scale,cx:center(w),cy:center(h)+target*side*scale,t,lift,facing};
 }
@@ -428,15 +424,26 @@ function triangle(p,w,h,z,colors,a,b,c,material) {
 // Invert the orthographic projection at the nearest visible surface. This
 // matches the GPU's interpolated X/Z coordinates, even across separate
 // buildings. Grazing light shows the underlying material through the ink.
-function mapInk({qr},{w,colors,z},{cx,cy,s,c,scale,up,side,t},grid) {
-  const weight=inkStrength(t);
+function mapInk({qr,rig},{w,colors,z},{cx,cy,s,c,scale,up,side,t},grid) {
+  const weight=inkStrength(t,rig);
   const inv=1/scale;
+  // All joints are rigid. To find the ink under the moving part, undo
+  // its translation and dot the hit point with its two local axes.
+  const m=rig && t<1 ? rig.transforms : null;
   for(let p=0;p<colors.length;p++) {
     const paint=colors[p];
-    if(paint>>>24!==1) continue;
+    const tag=paint>>>24;
+    if(!tag || tag===255) continue;
     const u=(p%w+.5-cx)*inv;
-    const d=(floor(p/w)+.5-cy)*inv*up+z[p]*side;
-    const i=floor((c*u+s*d)/unit+20.5),j=floor((c*d-s*u)/unit+20.5);
+    const v=(floor(p/w)+.5-cy)*inv;
+    const d=v*up+z[p]*side;
+    let x=c*u+s*d, zz=c*d-s*u;
+    if(m && tag>1) {
+      const k=(tag-1)*16, X=x-m[k+12], Y=z[p]*up-v*side-m[k+13], Z=zz-m[k+14];
+      x=m[k]*X+m[k+1]*Y+m[k+2]*Z;
+      zz=m[k+8]*X+m[k+9]*Y+m[k+10]*Z;
+    }
+    const i=floor(x/unit+20.5),j=floor(zz/unit+20.5);
     const color=i>=0 && j>=0 && i<41 && j<41 && grid[j][i] ? qr.ink[41*j+i] : qr.paper;
     if(weight===1) colors[p]=color;
     else colors[p]=0xff000000 | (mix(paint&255,color&255,weight)|0) |
@@ -444,17 +451,9 @@ function mapInk({qr},{w,colors,z},{cx,cy,s,c,scale,up,side,t},grid) {
   }
 }
 
-const inkStrength=(t,rig)=>rig ? .09+.35*phase(t,.09,.43)+.56*phase(t,.48,.84) :
+const inkStrength=(t,rig)=>rig ? .03+.21*phase(t,.08,.46)+.18*phase(t,.46,.64)+
+  .43*phase(t,.64,.83)+.15*phase(t,.83,.95) :
   .06+.94*phase(t,.08,.71);
-
-function enamelColor(paint,grid,qr,weight) {
-  const i=paint&4095;
-  const dye=i<1681 && grid[floor(i/41)][i%41] ? qr.ink[i] : qr.paper;
-  if(weight===1) return dye;
-  return 0xff000000 | (mix((paint>>20&15)*17,dye&255,weight)|0) |
-    mix((paint>>16&15)*17,dye>>8&255,weight)<<8 |
-    mix((paint>>12&15)*17,dye>>16&255,weight)<<16;
-}
 
 // The moving armour reflects two broad light strips on the ceiling.
 // Lighting is constant over each facet, even in the software renderer.
@@ -485,21 +484,23 @@ export function renderPad(mesh,frame,view,grid) {
   const {faces}=mesh;
   // Dim the launch site as the camera approaches the reading angle.
   const shade=phase(view.t,.38,.94)*.88;
-  const enamel=inkStrength(view.t,mesh.rig);
   for(let i=0;i<faces.length;i+=5) {
     const a=faces[i],b=faces[i+1],c=faces[i+2],d=faces[i+3],paint=faces[i+4];
     let color=paint<0 || paint>=1681 ? paint : grid[floor(paint/41)][paint%41] ? mesh.qr.ink[paint] : mesh.qr.paper;
-    if(paint>>>24===2) color=enamelColor(paint,grid,mesh.qr,enamel);
-    else if(mesh.rig && a>=mesh.vehicle && view.t<1)
+    if(mesh.rig && a>=mesh.vehicle && view.t<1)
       color=reflection(mesh.rig,view,i/5,a,color);
     if(shade && a<mesh.vehicle) {
       const red=mix(color&255,4,shade), green=mix(color>>8&255,12,shade), blue=mix(color>>16&255,27,shade);
       color=0xff000000 | blue<<16 | green<<8 | red;
     }
+    // The depth buffer and color buffer share the winning facet. Preserve
+    // its joint tag through shading and clipping for the inverse mapping.
+    const tag=paint>>>24;
+    if(tag && tag!==255) color=(color & 0xffffff) | tag<<24;
     triangle(frame.vertices,frame.w,frame.h,frame.z,frame.colors,a,b,c,color);
     if(c!==d) triangle(frame.vertices,frame.w,frame.h,frame.z,frame.colors,a,c,d,color);
   }
-  if(mesh.mapped && !mesh.rig) mapInk(mesh,frame,view,grid);
+  if(mesh.mapped) mapInk(mesh,frame,view,grid);
 }
 
 export function buildPad(site="harbor") {
@@ -647,8 +648,8 @@ function welcomeEffects(ctx,view,site,time,arrival,visible,glow) {
   if(site==="mecha") {
     const front=clamp((c-.36)*3);
     const energy=arrival*front*(1-phase(view.t,0,.11));
-    glow(...screen(0,20.76,2.96),scale*2.7,0x21caff,(1-phase(view.t,0,.11))*(.12*front+energy*.8));
-    glow(...screen(0,15.97,3.31),scale*(2.5+wave*2),0x33ffce,energy*(.86+.11*cos(time*3)));
+    glow(...screen(0,25.26,3.37),scale*2.7,0x21caff,(1-phase(view.t,0,.11))*(.12*front+energy*.8));
+    glow(...screen(0,18.93,3.68),scale*(2.5+wave*2),0x33ffce,energy*(.86+.11*cos(time*3)));
     if(wave>0) {
       const [x,y]=screen(0,1+24*arrival,0);
       ctx.globalAlpha=visible*wave*.78;
