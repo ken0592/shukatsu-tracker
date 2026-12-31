@@ -34,8 +34,12 @@ void main() {
 #ifdef MACHINE
   // Match the metal and edge reflections in mapInk. Finder sockets
   // have a matte finish and keep their full contrast at every angle.
-  if (printed && (tag>>5)>0u)
-    ink = 1.-orbit.w*vec2(float(tag>>5)*.127,.92);
+  if (printed && (tag>>5)>0u) {
+    uint finish=tag>>5;
+    float enamel=mix(.97,.598,smoothstep(.118,.252,orbit.z));
+    float reflectance=finish==7u ? .976 : finish==6u ? enamel : float(finish)*.127;
+    ink = 1.-orbit.w*vec2(reflectance,.97);
+  }
 #endif
   if (light > 0.) {
     gl_Position.z -= 1.2/80.;
@@ -53,9 +57,11 @@ void main() {
       float facing=clamp(dot(eye,n),0.,1.);
       float top=2.*facing*n.y-eye.y;
       float strip=max(0.,1.-9.*abs(top-.68));
-      float gloss=(45.*strip*strip+26.*pow(1.-facing,4.))/255.;
-      float brightness=.77+.24*max(0.,n.y)+.2*max(0.,-n.x+n.z*.26);
-      color=color*brightness+vec3(.6,.93,1.)*gloss;
+      float gloss=(61.*strip*strip+37.*pow(1.-facing,4.))/255.;
+      float key=max(0.,dot(n,vec3(-.51,.69,.51)));
+      float rim=max(0.,dot(n,vec3(.79,.42,-.45)));
+      vec3 lightLevel=vec3(.36+.13*n.y+.76*key)+vec3(0.,.05,.12)+vec3(.21,.34,.47)*rim;
+      color=min(vec3(1.),color*lightLevel+vec3(.62,.86,1.)*gloss);
     }
 #endif
   }

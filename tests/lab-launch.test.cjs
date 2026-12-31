@@ -279,6 +279,20 @@ test("the robot folds its own volume into a cube before the camera reaches the t
   assert.ok(Math.asin(view.up)<.76, "the cube must be visible from the side before the QR view");
 });
 
+test("all four swept wings fold inside the battery bays",()=>{
+  const mesh=pads.mecha.mesh, standing=posedPositions(mesh,0), folded=posedPositions(mesh,.65);
+  for(const side of [-1,1]) {
+    const tips=new Set();
+    for(let i=mesh.vehicle;i<standing.length;i+=3) {
+      const x=side*standing[i],y=standing[i+1];
+      if(!((x>11 && y>31) || (x>14 && y<16))) continue;
+      tips.add(mesh.rig.joints[i/3]);
+      assert.ok(Math.abs(folded[i])<3.46 && folded[i+1]<3 && Math.abs(folded[i+2])<=7.65);
+    }
+    assert.equal(tips.size,2,"two separately hinged stabilisers on each side");
+  }
+});
+
 test("the folded robot alone has four substantial sides and a relief QR",()=>{
   const source=pads.mecha,{mesh}=source, body={...mesh,faces:mesh.faces.slice(mesh.firstFace)};
   const w=320,h=320,f=frame(w,h,source), scale=16;
@@ -386,7 +400,8 @@ test("limbs fly independently and dock in different bays across the chassis",()=
     const [X,Y,Z]=at(0);
     if(name==="helmet") assert.ok(z-Z>5 && Y-y>12);
     else assert.ok(X*x<0 && Math.abs(x-X)>8,name+" crosses to the other side");
-    if(/Boot|Hip/.test(name)) assert.ok(y>11 && Y<9,"legs form the roof");
+    if(name.endsWith("Boot")) assert.ok(y>11 && Y<9,"boots form the roof");
+    else if(name.endsWith("Hip")) assert.ok(y>Y && y>11 && Y<12,"thighs turn over onto the roof");
     else if(name!=="helmet") assert.ok(y<7 && Y>10,"upper limbs and turbines form the base");
     let far=0;
     for(let step=1;step<=64;step++) {

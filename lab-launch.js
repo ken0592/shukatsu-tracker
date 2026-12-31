@@ -54,7 +54,7 @@ const stations = {
     qr:qrPaint(0xfff5f5,0x491335,0x8a2141,0x941c13) },
   clock: { build:clockQuay, model:buildClock, height:33.2,
     qr:qrPaint(0xfff7e5,0x102b3a,0x075650,0x703c08) },
-  mecha: { build:mechaBay, model:buildMecha, height:28,
+  mecha: { build:mechaBay, model:buildMecha, height:32.8,
     qr:qrPaint(0xf1fff7,0x102337,0x105062,0x9e200d) },
   jelly: { build:coralLagoon, model:buildJelly, height:25,
     qr:qrPaint(0xf9f5ff,0x291859,0x633088,0x004f78) }
@@ -87,7 +87,8 @@ function geometry(site) {
     const falloff=rig ? (.78+.18*clamp(y*.05)+.14*ny) :
       site==="jelly" ? .64+.42*clamp(y*.053) :
       paint.model ? .76+.19*clamp(y*.058)+.1*ny : 1;
-    const tone = (v, f, k, r) => unlit ? v : min(255, v * (f + key * k + rim * r)*falloff + shine);
+    // Moving panels are lit in world space after the joint transform.
+    const tone = (v, f, k, r) => unlit || (rig && mapped) ? v : min(255, v * (f + key * k + rim * r)*falloff + shine);
     const red = tone(color >> 16, warm ? .48 : vacuum ? .21 : .32, cold ? .71 : .96, warm ? .75 : .24);
     const green = tone(color >> 8 & 255, cold ? .51 : vacuum ? .27 : .42, .76, cold ? .65 : .38);
     const blue = tone(color & 255, warm ? .41 : vacuum ? .4 : .59, warm ? .39 : .54, .57);
@@ -360,8 +361,12 @@ export function camera(w,h,yaw,t,lift=0,site="harbor") {
   const orbit=folding ? phase(t,.018,.161)*(1-phase(t,.468,.65)) : 0;
   const pitch=folding ? .117+.59*phase(t,.105,.69)+(PI/2-.707)*phase(t,.67,1) :
     PI/2-(PI/2-.117)*(1-t)*(1-.87*t);
-  const facing=site==="pagoda" || site==="clock" ? .36 : folding ? .235 : .116;
-  const heading=yaw+(folding ? (facing+.55*phase(t,.11,.56))*(1-.32*phase(t,.59,.744)-.68*phase(t,.71,1)) : facing*(1-smooth(t)));
+  const facing=site==="pagoda" || site==="clock" ? .36 : folding ? -.095 : .116;
+  // Start nearly head-on so all four swept wings are visible, then
+  // move around the shoulders while the wing roots retract.
+  const heading=yaw+(folding ?
+    (mix(facing,.235,phase(t,.018,.22))+.55*phase(t,.11,.56))*
+    (1-.32*phase(t,.59,.744)-.68*phase(t,.71,1)) : facing*(1-smooth(t)));
   const c=cos(heading),s=sin(heading),up=sin(pitch),side=cos(pitch);
   // Keep the lens fixed during side-on rotation. Once aloft, smoothly
   // frame the square silhouette as it aligns with the viewport.
@@ -378,7 +383,7 @@ export function camera(w,h,yaw,t,lift=0,site="harbor") {
   // This extra framing tapers away before the overhead reading angle.
   const height=folding ? mix(stations[site].height,15.6,phase(t,.25,.62)) : stations[site].height;
   const framing=folding ? phase(t,.39,.61) : 0;
-  const spanX=folding ? softMax(footprint+(7-3*framing)*side,(33-7*framing)*side,4*side) :
+  const spanX=folding ? softMax(footprint+(7-3*framing)*side,(37-11*framing)*side,4*side) :
     height ? softMax(footprint+9*side,35*side,4*side) :
     softMax(footprint+24*side,52.5*side,4*side);
   const spanY=footprint*up+((height ? height+10-5*framing : 52)+lift)*side;
@@ -435,6 +440,7 @@ function triangle(p,w,h,z,colors,a,b,c,material) {
 // buildings. Grazing light shows the underlying material through the ink.
 function mapInk({qr,rig},{w,colors,z},{cx,cy,s,c,scale,up,side,t},grid) {
   const strength=inkStrength(t,rig);
+  const enamel=rig ? mix(.97,.598,phase(up,.118,.252)) : 0;
   const inv=1/scale;
   // All joints are rigid. To find the ink under the moving part, undo
   // its translation and dot the hit point with its two local axes.
@@ -456,8 +462,11 @@ function mapInk({qr,rig},{w,colors,z},{cx,cy,s,c,scale,up,side,t},grid) {
     const inside=i>=0 && j>=0 && i<41 && j<41;
     const color=inside && grid[j][i] ? qr.ink[41*j+i] : qr.paper;
     let weight=strength;
-    if(rig && t<1 && tag>>5)
-      weight=1-side*(inside ? (tag>>5)*.127 : .92);
+    if(rig && t<1 && tag>>5) {
+      const finish=tag>>5;
+      const reflectance=finish===7 ? .976 : finish===6 ? enamel : finish*.127;
+      weight=1-side*(inside ? reflectance : .97);
+    }
     if(weight===1) colors[p]=color;
     else colors[p]=0xff000000 | (mix(paint&255,color&255,weight)|0) |
       mix(paint>>8&255,color>>8&255,weight)<<8 | mix(paint>>16&255,color>>16&255,weight)<<16;
@@ -481,11 +490,12 @@ function reflection(rig,view,face,index,color) {
   const facing=clamp((x*view.s+z*view.c)*view.side+y*view.up);
   const top=2*facing*y-view.up;
   const strip=max(0,1-9*abs(top-.68));
-  const gloss=45*strip*strip+26*(1-facing)**4;
-  const brightness=.77+.24*max(0,y)+.2*max(0,-x+z*.26);
-  return 0xff000000 | (min(255,(color&255)*brightness+gloss*.6)|0) |
-    min(255,(color>>8&255)*brightness+gloss*.93)<<8 |
-    min(255,(color>>16&255)*brightness+gloss)<<16;
+  const gloss=61*strip*strip+37*(1-facing)**4;
+  const key=max(0,-.51*x+.69*y+.51*z), rim=max(0,.79*x+.42*y-.45*z);
+  const light=.36+.13*y+.76*key;
+  return 0xff000000 | (min(255,(color&255)*(light+.21*rim)+gloss*.62)|0) |
+    min(255,(color>>8&255)*(light+.05+.34*rim)+gloss*.86)<<8 |
+    min(255,(color>>16&255)*(light+.12+.47*rim)+gloss)<<16;
 }
 
 export function renderPad(mesh,frame,view,grid) {
@@ -668,10 +678,10 @@ function welcomeEffects(ctx,view,site,time,arrival,visible,glow) {
   if(site==="mecha") {
     const front=clamp((c-.36)*3);
     const energy=arrival*front*(1-phase(view.t,0,.11));
-    glow(...screen(0,25.26,3.37),scale*2.7,0x21caff,(1-phase(view.t,0,.11))*(.12*front+energy*.8));
-    glow(...screen(0,18.93,3.68),scale*(2.5+wave*2),0x33ffce,energy*(.86+.11*cos(time*3)));
+    glow(...screen(0,28.03,3.37),scale*2.7,0x21caff,(1-phase(view.t,0,.11))*(.12*front+energy*.8));
+    glow(...screen(0,22.44,3.93),scale*(2.5+wave*2),0x33ffce,energy*(.86+.11*cos(time*3)));
     if(wave>0) {
-      const [x,y]=screen(0,1+24*arrival,0);
+      const [x,y]=screen(0,1+27*arrival,0);
       ctx.globalAlpha=visible*wave*.78;
       ctx.strokeStyle="#67ffdc";ctx.lineWidth=scale*.1;
       ctx.beginPath();ctx.ellipse(x,y,7.9*scale,7.9*scale*up,0,0,2*PI);ctx.stroke();
