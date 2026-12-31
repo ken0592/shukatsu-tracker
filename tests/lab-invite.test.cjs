@@ -354,7 +354,7 @@ test("each fresh opening randomly selects a site and passes it to the scene", as
     [0,"harbor","海上発射基地"], [.125,"polar","極光の雪原"],
     [.25,"mesa","夕陽の峡谷"], [.375,"lunar","月面基地"],
     [.5,"pagoda","桜の五重塔"], [.625,"clock","港の天文時計塔"],
-    [.75,"mecha","月面の整備ロボット"], [.875,"jelly","極光の発光クラゲ"]
+    [.75,"mecha","月面の整備ロボット"], [.875,"jelly","珊瑚の海のクラゲ"]
   ]) {
     const s = setup({ random: () => value });
     s.api.setScope("member"); s.api.open(); await settle();

@@ -8,7 +8,7 @@ import { createLaunchGL } from "./lab-launch-gl.js";
 import { buildPagoda, pagodaGarden } from "./lab-pagoda.js";
 import { buildClock, clockQuay } from "./lab-clock.js";
 import { buildMecha, mechaBay } from "./lab-mecha.js";
-import { buildJelly, iceLagoon } from "./lab-jelly.js";
+import { buildJelly, coralLagoon } from "./lab-jelly.js";
 
 // +Y points up, +Z faces the viewer. Only the central model carries the code.
 const { sin, cos, hypot, PI, min, max, abs, floor, sqrt } = Math;
@@ -56,7 +56,7 @@ const stations = {
     qr:qrPaint(0xfff7e5,0x102b3a,0x075650,0x703c08) },
   mecha: { build:mechaBay, model:buildMecha, height:26,
     qr:qrPaint(0xf1fff7,0x102337,0x105062,0x872016) },
-  jelly: { build:iceLagoon, model:buildJelly, height:25,
+  jelly: { build:coralLagoon, model:buildJelly, height:25,
     qr:qrPaint(0xf9f5ff,0x291859,0x633088,0x004f78) }
 };
 

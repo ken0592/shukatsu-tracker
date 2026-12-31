@@ -165,6 +165,16 @@ export function pagodaGarden(tools) {
       light(15.7*x,-.16,15.7*z,glow,.28);
     }
   }
+  // Floating paper lanterns sit at water level beyond the garden wall.
+  for(let i=0;i<20;i++) {
+    const a=i*2.4,r=18.5+6.6*(.5+.5*Math.sin(i*6.97));
+    const x=r*Math.sin(a),z=r*Math.cos(a),w=.44+.21*Math.cos(i*2.48);
+    const tint=i%3===0 ? 0xffad63 : 0xff7841;
+    box(x,-2.96,z,w*1.5,.14,w*1.5,timber);
+    box(x,-2.89+w*.59,z,w,w*1.18,w,tint,true);
+    box(x,-2.88+w*1.18,z,w*1.06,.042,w*1.06,darkRed);
+    light(x,-2.89+w*.78,z,0xffb355,w*2.2,"floating");
+  }
   // Granite approach stones leading from the outer bank to the plinth.
   for(let side=0;side<4;side++) {
     for(let j=0;j<5;j++) {

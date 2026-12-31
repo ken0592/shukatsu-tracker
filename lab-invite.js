@@ -39,7 +39,7 @@
       icon:"M22 10a8 8 0 1 1-16 0 8 8 0 1 1 16 0ZM14 4v6l4 2" },
     mecha:{ name:"月面の整備ロボット", subject:"ロボット", welcome:"ロボットの動力炉が点灯しました",
       icon:"M14 1v4M6 5h16v12H6zM10 9v3m8-3v3m-6 2h4M3 8v6m22-6v6" },
-    jelly:{ name:"極光の発光クラゲ", subject:"クラゲ", welcome:"クラゲの周りに光の泡が浮かびます",
+    jelly:{ name:"珊瑚の海のクラゲ", subject:"クラゲ", welcome:"クラゲの周りに光の泡が浮かびます",
       icon:"M5 11a9 9 0 0 1 18 0q-2 2-5 0-4 2-8 0-3 2-5 0Zm5 1q2 2 0 6m4-6q-2 3 0 7m4-7q2 2 0 5" }
   };
 

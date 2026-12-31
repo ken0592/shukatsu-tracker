@@ -1,3 +1,5 @@
+import { paintSurface, paintLandscape } from "./lab-landscape.js";
+
 // Build one continuous cylinder once per room, independent of the QR.
 const { sin, cos, atan2, PI, min, max, abs } = Math;
 const tau = 2*PI;
@@ -13,12 +15,20 @@ const sites={
   mesa:{paths:["./assets/lab-mesa.webp","./assets/lab-mesa-back.webp"],
     ratio:3, edge:.836, anchor:.642, far:"#973e2d", near:"#4f2831"},
   lunar:{paths:["./assets/lab-lunar.webp","./assets/lab-lunar-back.webp"],
-    ratio:3, edge:.866, anchor:.644, far:"#615773", near:"#353347"}
+    ratio:3, edge:.866, anchor:.644, far:"#615773", near:"#353347"},
+  pagoda:{paths:["./assets/lab-pagoda.webp","./assets/lab-pagoda-back.webp"],
+    ratio:3, edge:.72, far:"#462d51", near:"#1e142f", sky:"#332757"},
+  clock:{paths:["./assets/lab-clock.webp","./assets/lab-clock-back.webp"],
+    ratio:3, edge:.748, far:"#103443", near:"#041821", sky:"#093145"},
+  mecha:{paths:["./assets/lab-mecha.webp","./assets/lab-mecha-back.webp"],
+    ratio:3, edge:.758, far:"#1b3244", near:"#0b1728", sky:"#0c1925"},
+  jelly:{paths:["./assets/lab-jelly.webp","./assets/lab-jelly-back.webp"],
+    ratio:3, edge:.778, far:"#0b4372", near:"#031b43", sky:"#02618e"}
 };
 
 function panorama(ctx, left, right, height,site) {
   const strip=ctx.canvas;
-  const w=Math.round(height*site.ratio), fade=Math.round(w*.105);
+  const w=Math.round(height*site.ratio), fade=Math.round(w*(site.sky ? .062 : .105));
   strip.width=2*(w-fade); strip.height=height;
   ctx.drawImage(left,0,0,w,height);
   const other=document.createElement("canvas");
@@ -27,7 +37,7 @@ function panorama(ctx, left, right, height,site) {
   edge.drawImage(right,0,0,w,height);
   const mask=edge.createLinearGradient(0,0,w,0);
   // Narrow the blend where the sharp cliff silhouettes meet.
-  const inset=site===sites.mesa ? .34 : 0;
+  const inset=site===sites.mesa || site===sites.mecha ? .34 : site.sky ? .18 : 0;
   mask.addColorStop(inset*fade/w,"#0000"); mask.addColorStop((1-inset)*fade/w,"#000");
   mask.addColorStop(1-(1-inset)*fade/w,"#000"); mask.addColorStop(1-inset*fade/w,"#0000");
   edge.globalCompositeOperation="destination-in";
@@ -36,14 +46,22 @@ function panorama(ctx, left, right, height,site) {
   ctx.drawImage(other,fade-w,0);
   other.width=other.height=1;
   // Blend into the nearer, projected ground below the horizon.
-  const sea=ctx.createLinearGradient(0,height*(site.edge+.025),0,height-1);
+  const sea=ctx.createLinearGradient(0,height*(site.edge+(site.sky ? .115 : .025)),0,height-1);
   sea.addColorStop(0,site.far+"00"); sea.addColorStop(1,site.far);
   ctx.fillStyle=sea; ctx.fillRect(0,0,strip.width,height);
 }
 
-function twilight(ctx) {
+function twilight(ctx,site) {
   const w=ctx.canvas.width=1520, h=ctx.canvas.height=320;
   const sky=ctx.createLinearGradient(0,0,0,h);
+  if(site.sky) {
+    sky.addColorStop(0,site.sky);
+    sky.addColorStop(.65,site.far);
+    sky.addColorStop(1,site.near);
+    ctx.fillStyle=sky;
+    ctx.fillRect(0,0,w,h);
+    return;
+  }
   for(const [y,color] of [[0,"#030d2a"],[.42,"#083b70"],[.68,"#9676a0"],
       [.77,"#ffb379"],[.8,"#1e385d"],[.82,"#142a47"],[1,"#062346"]]) sky.addColorStop(y,color);
   ctx.fillStyle=sky; ctx.fillRect(0,0,w,h);
@@ -191,37 +209,45 @@ function land(ctx,view,time,site,map,horizon) {
   ctx.restore();
 }
 
-const landscapes={pagoda:"mesa",clock:"harbor",mecha:"lunar",jelly:"polar"};
-export function drawSky(ctx,w,h,request,scene="harbor") {
-  const id=landscapes[scene] || scene;
+export function drawSky(ctx,w,h,request,id="harbor") {
   const site=sites[id];
   const strip=ctx.canvas;
-  twilight(ctx);
+  twilight(ctx,site);
   let ground=id==="harbor" ? surface() : null;
   const images=[];
-  let ready=0;
+  let settled=0;
   function detach() {
     for(const image of images) image.onload=image.onerror=null;
     images.length=0;
   }
-  for(const path of site.paths) {
+  // A partial offline cache can still supply one side of the scene.
+  const loaded=[];
+  site.paths.forEach((path,i)=>{
     const image=new Image();
     images.push(image);
-    image.onload=()=>{
-      if(++ready!==2) return;
-      const height=Math.round(min(770,max(512,h*1.6,w*.76)));
-      panorama(ctx,images[0],images[1],height,site);
+    function finish() {
+      if(++settled!==site.paths.length) return;
+      const [front,back]=loaded;
       detach();
+      if(!front && !back) return;
+      const height=Math.round(min(770,max(512,h*1.6,w*.76)));
+      panorama(ctx,front || back,back || front,height,site);
+      loaded.length=0;
       request();
-    };
-    image.onerror=detach;
+    }
+    image.onload=()=>{ loaded[i]=image; finish(); };
+    image.onerror=finish;
     image.src=path;
-  }
+  });
   return {
     paint(target,view,time,lamps=[],mesh) {
       const {w,h,s,c,up,t}=view;
-      const height=h*max(.92,.75/site.edge), period=height*strip.width/strip.height;
-      const horizon=h*(.746-1.32*(up-.117));
+      const height=h*(site.sky ? .938 : max(.92,.75/site.edge));
+      // Fit both landmarks on compact phones. Limit horizontal compression
+      // so domes and the hangar doors still read as round when panning.
+      const spread=site.sky ? max(.735,min(1,w/h*.715)) : 1;
+      const period=height*strip.width/strip.height*spread;
+      const horizon=(site.sky ? height*site.edge-h*.009 : .746*h)-1.32*h*(up-.117);
       const top=horizon-site.edge*height;
       if(t>=.6) {
         target.fillStyle="#040c1b";
@@ -235,14 +261,22 @@ export function drawSky(ctx,w,h,request,scene="harbor") {
       if(top+height>0) {
         // Keep the moon, Earth or sun clear of the rocket on a narrow display.
         const anchor=id==="mesa" ? .155 : id==="lunar" ? .195 : .21;
-        const offset=(atan2(s,c)-view.facing)/tau*period+anchor*w-height*site.anchor;
+        const focus=site.sky ? w/2-height*site.ratio*spread/2 : anchor*w-height*site.anchor;
+        const offset=(atan2(s,c)-view.facing)/tau*period+focus;
         const start=offset-Math.ceil(offset/period)*period;
         for(let x=start;x<w;x+=period) {
           const a=Math.round(x), b=Math.round(x+period);
           target.drawImage(strip,a,top,b-a,height);
         }
       }
-      if(id==="harbor") {
+      if(site.sky) {
+        if(!ground) {
+          ground=document.createElement("canvas");
+          ground.width=ground.height=1024;
+          paintSurface(ground.getContext("2d"),id);
+        }
+        paintLandscape(target,id,view,time,horizon,period,ground,lamps);
+      } else if(id==="harbor") {
         seaLights(target,view,time,lamps,horizon,ground);
       } else {
         ground ||= terrain(id,mesh);
@@ -255,6 +289,7 @@ export function drawSky(ctx,w,h,request,scene="harbor") {
     },
     destroy() {
       detach();
+      loaded.length=0;
       strip.width=strip.height=1;
       if(ground) ground.width=ground.height=1;
     }

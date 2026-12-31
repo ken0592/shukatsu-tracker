@@ -48,8 +48,8 @@ function setup(site) {
     assert.equal(name, "canvas");
     return canvas();
   } };
-  const env = { Image, document, Math };
-  vm.runInNewContext(source.replace(/^export function /gm, "function "), env);
+  const env = { Image, document, Math, ...require('../lab-landscape.js') };
+  vm.runInNewContext(source.replace(/^import .*;$/gm,"").replace(/^export function /gm, "function "), env);
   const strip = canvas();
   const target = canvas();
   target.width = 640; target.height = 400;
@@ -139,16 +139,59 @@ test("failed images still allow painting, and late loads after disposal are igno
 });
 
 test("each miniature loads only its matching landscape and leaves no background under the QR", () => {
-  for(const [model,sky] of Object.entries({pagoda:"mesa",clock:"harbor",mecha:"lunar",jelly:"polar"})) {
+  for(const model of ["pagoda","clock","mecha","jelly"]) {
     const h=setup(model);
     assert.equal(h.images.length,2);
-    assert.equal(h.images[0].src,"./assets/lab-"+sky+".webp");
+    assert.deepEqual(h.images.map(image=>image.src),[
+      "./assets/lab-"+model+".webp","./assets/lab-"+model+"-back.webp"
+    ]);
     h.images.forEach(i=>i.fire("load"));
     h.sky.paint(h.ctx,camera(380,315,0,0,0,model),2);
     assert.ok(h.calls.some(c=>c.key==="drawImage" && c.args[0]===h.strip));
+    const count=h.canvases.length;
+    function pan(yaw) {
+      h.calls.length=0;
+      h.sky.paint(h.ctx,camera(380,315,yaw,0,0,model),2);
+      return h.calls.filter(c=>c.key==="drawImage" && c.args[0]===h.strip).map(c=>c.args.slice(1));
+    }
+    const front=pan(0);
+    assert.notDeepEqual(front,pan(Math.PI));
+    assert.deepEqual(front,pan(2*Math.PI));
+    for(const tilt of [.08,.19,.41,.66]) h.sky.paint(h.ctx,camera(380,315,.7,tilt,0,model),2);
+    assert.equal(h.canvases.length,count);
     h.calls.length=0;
     h.sky.paint(h.ctx,camera(380,315,0,1,0,model),2);
     assert.ok(!h.calls.some(c=>c.key==="drawImage"));
     h.sky.destroy();
   }
+});
+
+test("an interrupted download keeps the available panorama and never substitutes a launch site", () => {
+  for (const missing of [0,1]) {
+    const h=setup("jelly");
+    h.images[missing].fire("error");
+    h.images[1-missing].fire("load");
+    assert.equal(h.requests(),1);
+    assert.ok(h.calls.some(c=>c.key==="drawImage" && c.args[0]===h.images[1-missing]));
+    assert.ok(!h.calls.some(c=>c.key==="drawImage" && c.args[0]===h.images[missing]));
+    h.sky.destroy();
+    assert.equal(h.strip.width,1);
+  }
+});
+
+test("every dedicated backdrop is local WebP art, unique and fetched on demand", () => {
+  const worker=fs.readFileSync(require.resolve("../service-worker.js"),"utf8");
+  const files=new Set();
+  for(const model of ["pagoda","clock","mecha","jelly"]) {
+    const h=setup(model);
+    for(const image of h.images) {
+      assert.ok(!worker.includes('"'+image.src+'"'),image.src+" should load only with its scene");
+      const data=fs.readFileSync(require.resolve("."+image.src));
+      assert.equal(data.toString("ascii",8,12),"WEBP");
+      assert.ok(!files.has(data.toString("hex",0,256)));
+      files.add(data.toString("hex",0,256));
+    }
+    h.sky.destroy();
+  }
+  assert.equal(files.size,8);
 });

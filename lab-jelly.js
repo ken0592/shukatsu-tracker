@@ -1,4 +1,4 @@
-// An ice lagoon under the aurora. Ring coordinates are shared at the
+// A luminous shoal above submerged corals. Ring coordinates are shared at the
 // scalloped margin so each radial stripe follows the curve of the bell.
 const {sin,cos,PI,sqrt}=Math, tau=PI*2;
 const ice=0xb8ffff, aqua=0x52ebff, pink=0xffa5ef, indigo=0x4748d0;
@@ -73,7 +73,7 @@ function medusa({point,quad,beam,light},x,y,z,size,tint,detail) {
 }
 
 export function buildJelly(tools) {
-  // A ring of ice around a pool. Only the corners missing from the bell
+  // A collar of nacre around a reef. Only the corners missing from the bell
   // need support, so there is no second QR on the water below the animal.
   const {point,quad}=tools;
   const bank=(a,inside)=>{
@@ -82,21 +82,55 @@ export function buildJelly(tools) {
   };
   for(let i=0;i<64;i++) {
     const a=i*tau/64,b=(i+1)*tau/64;
-    quad(bank(a,true),bank(b,true),bank(b,false),bank(a,false),0x2e679b,0,1,0);
+    quad(bank(a,true),bank(b,true),bank(b,false),bank(a,false),0x21517d,0,1,0);
   }
   medusa(tools,0,18.1,0,1,pink,true);
 }
 
-export function iceLagoon(tools) {
-  const {lathe,light}=tools;
-  lathe(0,0,[[-3.14,16.2],[-1.3,16.5,0x183b72],[-.36,16.3,0x276691],
-    [-.23,16,aqua,true],[-.21,15.1,0x4290c8],[-.2,0,0x123565]],48);
-  for(let i=0;i<32;i++) {
-    const a=i*tau/32, r=13.45+1.4*sin(i*4.89);
-    const x=r*sin(a), z=r*cos(a), h=.62+3.53*(.5+.5*sin(9*i))**2;
-    const s=.46+sqrt(h)*.57;
-    lathe(x,z,[[-.32,s],[h*.45,.73*s,0x3681c7],[h*.7,.55*s,0x7dd2ff],[h,0,ice]],5);
-    if(i%2===0) light(x,h*.79,z,0x63cdff,1.75);
+export function coralLagoon(tools) {
+  const {lathe,light,beam,point,quad}=tools;
+  // Uneven shelves of dark basalt and branching sea fans. Keep the reef
+  // outside the square occupied by the bell and its nacre collar.
+  lathe(0,0,[[-3.24,16.77],[-2.86,16.9,0x0c1c46],[-1.38,15.87,0x182557],
+    [-.28,13.47,0x183163],[-.2,10.2,0x114268],[-.2,0,0x0b2c50]],48);
+  for(let i=0;i<36;i++) {
+    const a=i*tau/36, x=sin(a), z=cos(a);
+    const d=13.94+sin(4*i)*.73, h=.47+1.14*(.5+.5*cos(15*i));
+    const r=1.52+.5*sin(4.5*i);
+    lathe(d*x,d*z,[[-2.94,r*1.48],[-1.26,r*1.33,0x16204c],
+      [h*.42,r,i%2 ? 0x224879 : 0x1b305d],[h,r*.68,0x286086],[h+.18,0,0x2e6792]],7);
+    if(i%3===0) {
+      // Ruffled plates of overlapping lavender and blue coral.
+      for(let j=0;j<4;j++) {
+        const b=a+j*2.43, X=d*x+cos(b)*.93,Z=d*z+sin(b)*.93,y=h-.32+j*.26;
+        const s=1.01-.105*j;
+        lathe(X,Z,[[y,.13],[y+.36,s,0x374389],[y+.45,s*1.06,0x9771e2],
+          [y+.49,s*.94,0xffbaf7,true],[y+.55,0,0x734dbc]],9);
+      }
+    } else if(i%3===1) {
+      const tint=i%2 ? 0xff657e : 0xf49559;
+      // Antler-like gorgonian fronds growing in a plane tangent to the reef.
+      const p=(u,v)=>[d*x+u*z,h+v,d*z-u*x];
+      for(const k of [-2,-1,0,1,2]) {
+        const w=k*.49, v=(2.55-.25*Math.abs(k))*(1+.29*cos(7*i+k));
+        beam(...p(0,-.16),...p(w,v*.56),.19,0xab3862);
+        beam(...p(w,v*.56),...p(w*1.32,v),.13,tint,true);
+        for(const sign of [-1,1]) {
+          const u=w*1.32+sign*.24;
+          beam(...p(w*1.18,v*.82),...p(u,v+.16*sign),.085,tint,true);
+          beam(...p(u,v+.16*sign),...p(u,v+.28+.16*sign),.077,0xffc78f,true);
+        }
+      }
+      light(x*d,h+1.85,z*d,tint,1.14);
+    } else {
+      for(let k=0;k<7;k++) {
+        const u=sin(k*4.15), end=h+1.2+.96*cos(k*3.65+i);
+        const tip=(x1,y)=>point(d*x+z*x1,y,d*z-x*x1);
+        const lo=tip(u*.74-.13,h),hi=tip(u*.74+.13,h),mid=tip(u,end);
+        quad(lo,hi,mid,mid,k%2 ? 0x08a6ae : 0x126f97,x,.14,z);
+      }
+      light(d*x,h+1,d*z,aqua,.9);
+    }
   }
   for(let i=0;i<5;i++) {
     const a=i*2.4-1.54,r=13.9+i%2*3;
