@@ -4,16 +4,17 @@ import { drawSky } from "./lab-sky.js";
 const clamp = v=>Math.max(0,Math.min(1,v));
 const smooth = t=>t*t*(3-2*t);
 const mix = (a,b,t)=>a+(b-a)*t;
-// Keep the mechanical fold brisk and leave time to follow the three
-// coloured centres as the camera lines up the final seams.
-const foldMs=1500, lockMs=500, alignMs=1400;
-const assemblyMs=foldMs+lockMs+alignMs;
+// Release, two counter-rotating flights and a staggered docking, then
+// hold the closed machine in profile before aligning the QR.
+const flightMs=2600, lockMs=400, alignMs=1300;
+const assemblyMs=flightMs+lockMs+alignMs;
 // A Hermite curve starts at the current velocity and parks at zero velocity.
 // A short braking distance lets a second tap reverse even in mid-flight.
 function travel(from,goal,speed,start,dragged,folding) {
   const distance=Math.abs(goal-from);
   const sequence=folding && !dragged && distance===1;
-  const duration=sequence ? assemblyMs : distance ? (dragged ? 100+590*distance : 220+(folding?2020:1380)*distance) : 0;
+  const duration=sequence ? assemblyMs : !distance ? 0 : folding ?
+    140+(dragged ? 2250 : 3450)*distance : dragged ? 100+590*distance : 220+1380*distance;
   const room=speed<0 ? from : 1-from;
   const tangent=Math.sign(speed)*Math.min(Math.abs(speed)*duration,room*2.6,
     speed*(goal-from)<0 ? .22 : distance*2.6);
@@ -24,12 +25,17 @@ function travel(from,goal,speed,start,dragged,folding) {
 // slopes match the middle interval so the camera never halts or jerks.
 function assembly(t) {
   const ms=t*assemblyMs, rate=.07/lockMs;
-  if(ms<foldMs) {
-    const u=ms/foldMs;
-    return .64*smooth(u)-rate*foldMs*u*u*(1-u);
+  if(ms<flightMs) {
+    // Ramp to cruising speed over the first 12% so the fast orbit
+    // occupies enough frames to distinguish individual components.
+    const u=ms/flightMs, ramp=.12, brake=.24;
+    const speed=(.64-rate*flightMs*brake/2)/(1-(ramp+brake)/2);
+    if(u<ramp) return speed*u*u/(2*ramp);
+    const slowdown=Math.max(0,u-1+brake);
+    return speed*(u-ramp/2)+(rate*flightMs-speed)*slowdown*slowdown/(2*brake);
   }
-  if(ms<foldMs+lockMs) return .64+rate*(ms-foldMs);
-  const u=(ms-foldMs-lockMs)/alignMs;
+  if(ms<flightMs+lockMs) return .64+rate*(ms-flightMs);
+  const u=(ms-flightMs-lockMs)/alignMs;
   return .71+.29*smooth(u)+rate*alignMs*u*(1-u)**2;
 }
 

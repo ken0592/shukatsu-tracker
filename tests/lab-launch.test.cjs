@@ -311,7 +311,7 @@ test("the folded robot alone has four substantial sides and a relief QR",()=>{
   assert.ok(q(.9)-q(.1)>.4, "the code should follow raised and recessed body surfaces");
 });
 
-test("three separate moving sockets carry the QR finders from the upright pose through alignment",()=>{
+test("separate moving sockets conceal all three finders until release, then carry them through alignment",()=>{
   const source=pads.mecha,{mesh}=source,{faces,firstFace,xyz,rig,qr}=mesh;
   const f=frame(615,565,source);
   // Locate each socket by its final QR address, independent of the joint order.
@@ -327,9 +327,13 @@ test("three separate moving sockets carry the QR finders from the upright pose t
     return best;
   });
   assert.equal(new Set(eyes.map(({a})=>rig.joints[a/3])).size,3);
-  for(const t of [0,.18,.3,.4,.5,.62,.65,.77,.85,.94,.99,1]) {
+  for(const t of [0,.12,.5,.55,.62,.65,.77,.85,.94,.99,1]) {
     const view=camera(f.w,f.h,0,t,0,"mecha");
     renderPad(mesh,f,view,sample);
+    if(t<=.12) {
+      assert.ok(!f.colors.includes(expected(qr,17,-17,0)),"stowed finders should not face forward");
+      continue;
+    }
     for(const {a,b,x,z} of eyes) {
       const u=Math.floor((f.vertices[a]+f.vertices[b])/2);
       const v=Math.floor((f.vertices[a+1]+f.vertices[b+1])/2);
@@ -338,7 +342,7 @@ test("three separate moving sockets carry the QR finders from the upright pose t
   }
 });
 
-test("the upright robot already displays the supplied data across the torso and both arms",()=>{
+test("data fragments ride with the hardware throughout release and reassembly",()=>{
   const source=pads.mecha,{mesh}=source;
   const a=frame(520,520,source), b=frame(a.w,a.h,source);
   const changed=sample.map((row,y)=>row.map((v,x)=>
@@ -350,11 +354,46 @@ test("the upright robot already displays the supplied data across the torso and 
     assert.deepEqual(a.z,b.z);
     const regions=[0,0,0];
     for(let p=0;p<a.colors.length;p++) {
-      if(Math.abs((a.colors[p]&255)-(b.colors[p]&255))<110) continue;
+      if(Math.abs((a.colors[p]&255)-(b.colors[p]&255))<70) continue;
       const x=(p%a.w-view.cx)/view.scale;
       regions[x<-3.5 ? 0 : x>3.5 ? 2 : 1]++;
     }
-    assert.ok(regions.every(n=>n>500),"legible data at pose "+t+": "+regions);
+    assert.ok(regions[1]>500,"printed torso at "+t);
+    if(t>=.48) assert.ok(regions.every(n=>n>500),"spread across both flanks at "+t+": "+regions);
+  }
+});
+
+test("13 rigid assemblies leave the chassis, circle in opposite directions and dock without crossing the floor",()=>{
+  const {rig,xyz,vehicle}=pads.mecha.mesh;
+  const flights=rig.filter(joint=>joint.pose.flight);
+  assert.equal(flights.length,13);
+  assert.equal(flights.filter(j=>j.pose.flight.inner).length,4);
+  for(const {pose} of flights) {
+    const {center:[x,y,z],inner,dock}=pose.flight;
+    const matrix=new Float32Array(16);
+    let turn=0,previous;
+    for(let step=21;step<=44;step++) {
+      pose(step/100,matrix,0);
+      const [a,b,c,,d,e,f,,g,h,i,,u,v,w]=matrix;
+      const determinant=a*(e*i-f*h)-d*(b*i-c*h)+g*(b*f-c*e);
+      assert.ok(Math.abs(determinant-1)<1e-5);
+      const X=a*x+d*y+g*z+u, Y=b*x+e*y+h*z+v;
+      const angle=Math.atan2(X,Y-24);
+      if(previous!==undefined) turn+=Math.atan2(Math.sin(angle-previous),Math.cos(angle-previous));
+      previous=angle;
+    }
+    assert.ok((inner ? -turn : turn)>3,"travels around the core, not just away from it");
+    pose(dock,matrix,0);
+    assert.ok(matrix.every((v,k)=>Math.abs(v-(k%5===0 ? 1 : 0))<1e-6),"docked at "+dock);
+  }
+  for(let step=0;step<=65;step++) {
+    const m=rig.update(step/100);
+    let low=Infinity;
+    for(let p=vehicle;p<xyz.length;p+=3) {
+      const j=16*rig.joints[p/3];
+      low=Math.min(low,m[j+1]*xyz[p]+m[j+5]*xyz[p+1]+m[j+9]*xyz[p+2]+m[j+13]);
+    }
+    assert.ok(low>=0,"floor clearance at "+step);
   }
 });
 

@@ -7,7 +7,7 @@ import { buildRocket } from "./lab-rockets.js";
 import { createLaunchGL } from "./lab-launch-gl.js";
 import { buildPagoda, pagodaGarden } from "./lab-pagoda.js";
 import { buildClock, clockQuay } from "./lab-clock.js";
-import { buildMecha, mechaBay, metalFinish } from "./lab-mecha.js";
+import { buildMecha, mechaBay, metalFinish, exhaustTrails } from "./lab-mecha.js";
 import { buildJelly, coralLagoon } from "./lab-jelly.js";
 
 // +Y points up, +Z faces the viewer. Only the central model carries the code.
@@ -97,7 +97,7 @@ function geometry(site) {
     // This avoids splitting thousands of roof tiles into smaller triangles.
     // The lowest exposed ledge of the assembled machine is the wrist
     // rim at Y=9.02. Leave the back, feet and internal castings bare.
-    if(mapped && (!rig || max(points[a+1],points[b+1],points[c+1],points[d+1])>=9)) {
+    if(mapped && (!rig || (ny!==-1 && max(points[a+1],points[b+1],points[c+1],points[d+1])>=9))) {
       const area=(i,j)=>(points[i]-points[a])*(points[j+2]-points[a+2])-
         (points[j]-points[a])*(points[i+2]-points[a+2]);
       if(abs(area(b,c))+abs(area(c,d))>1e-10) {
@@ -117,6 +117,8 @@ function geometry(site) {
     const p = point(a,l,r), q = point(a,l,f), s = point(b,l,f), t = point(b,l,r);
     const P = point(a,u,r), Q = point(a,u,f), S = point(b,u,f), T = point(b,u,r);
     quad(P,Q,S,T,color,0,1,0,lit,ceramic);
+    // The undersides of the machine's castings face the camera in flight.
+    if(mapped && rig) quad(p,t,s,q,color,0,-1,0,lit);
     quad(q,s,S,Q,color,0,0,1,lit);
     quad(p,t,T,P,color,0,0,-1,lit);
     quad(p,q,Q,P,color,-1,0,0,lit);
@@ -352,8 +354,9 @@ const softMax=(a,b,r)=>max(a,b)+(r ? max(0,r-abs(a-b))**2/(4*r) : 0);
 // the zenith. Match the lens to the subject while keeping the final QR size.
 export function camera(w,h,yaw,t,lift=0,site="harbor") {
   const folding=site==="mecha";
-  // Keep the folding motion in profile. Let the closed machine turn
-  // through a three-quarter view before climbing to the reading angle.
+  // Pull back to follow the two swarms, then move towards the closed
+  // machine for a three-quarter view before climbing to the reading angle.
+  const orbit=folding ? phase(t,.018,.161)*(1-phase(t,.468,.65)) : 0;
   const pitch=folding ? .117+.59*phase(t,.105,.69)+(PI/2-.707)*phase(t,.67,1) :
     PI/2-(PI/2-.117)*(1-t)*(1-.87*t);
   const facing=site==="pagoda" || site==="clock" ? .36 : folding ? .235 : .116;
@@ -378,8 +381,8 @@ export function camera(w,h,yaw,t,lift=0,site="harbor") {
     height ? softMax(footprint+9*side,35*side,4*side) :
     softMax(footprint+24*side,52.5*side,4*side);
   const spanY=footprint*up+((height ? height+10-5*framing : 52)+lift)*side;
-  const scale=h/softMax(spanX*h/w,spanY,3.2*(1-t));
-  const target=(folding ? height/2+(.14*framing-.5)*side :
+  const scale=h/softMax(mix(spanX,55,orbit)*h/w,mix(spanY,56,orbit),3.2*(1-t));
+  const target=(folding ? mix(height/2+(.14*framing-.5)*side,24.1-6.3*phase(t,.38,.53),orbit) :
     height ? height/2-1.25*side : 24-3*side)+lift*(1-.5*side);
   return {w,h,c,s,up,side,scale,cx:center(w),cy:center(h)+target*side*scale,t,lift,facing};
 }
@@ -541,7 +544,7 @@ export function drawLaunch(ctx,{w:width,h:height,time,progress,yaw,arrival,grid,
   const factor=animating && !cache.gpu ? min(1,700/max(width,height)) : 1;
   const w=Math.round(width*factor), h=Math.round(height*factor);
   const lift=pad.mesh.mapped ? 0 : arrival*arrival*9.5;
-  const visible=1-phase(progress,.06,.43);
+  const visible=site==="mecha" ? 1-phase(progress,.49,.65) : 1-phase(progress,.06,.43);
   if(cache.grid!==grid || cache.yaw!==yaw || cache.view?.t!==progress || cache.view?.lift!==lift ||
       cache.view?.w!==w || cache.view?.h!==h || cache.scanning!==scanning) {
     // Frame against the display, including the module alignment. The
@@ -576,6 +579,7 @@ export function drawLaunch(ctx,{w:width,h:height,time,progress,yaw,arrival,grid,
       renderPad(pad.mesh,cache.frame,view,grid);
       cache.ctx.putImageData(cache.frame.image,0,0);
     }
+    if(cache.view?.t!==progress) cache.reverse=progress<cache.view?.t;
     cache.view=view; cache.grid=grid; cache.yaw=yaw; cache.scanning=scanning;
   }
   const {cx,cy,scale,s,c,up,side}=cache.view;
@@ -583,10 +587,12 @@ export function drawLaunch(ctx,{w:width,h:height,time,progress,yaw,arrival,grid,
     ctx.save();
     ctx.scale(width/w,height/h);
     coast.paint(ctx,cache.view,time,pad.mesh.lamps,pad.mesh);
+    if(site==="mecha" && progress>.025 && progress<.64)
+      exhaustTrails(ctx,cache.view,pad.mesh.rig,cache.reverse);
     ctx.restore();
   }
   ctx.drawImage(cache.gpu && !scanning ? cache.gpu.canvas : cache.canvas,0,0,width,height);
-  if(progress>=.43) return;
+  if(!visible) return;
   function glow(u,v,r,color,a) {
     const g=ctx.createRadialGradient(u,v,0,u,v,r);
     const hex="#"+color.toString(16).padStart(6,"0");

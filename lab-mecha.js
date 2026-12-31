@@ -110,18 +110,140 @@ const flank=5.55, shoulder=11.72, elbow=8.08;
 const quarter=PI/2;
 const mix=(a,b,f)=>a+(b-a)*f;
 
-// The legs run on two lateral rails. Each thigh rotates around its own
-// knee, from a vertical strut to the lower rear corner of the cube.
+// The flight paths are evaluated from the slider alone. The inner
+// drives and the outer armour travel in opposite directions, in tilted
+// planes with different radii and depths. The gripper shares its wrist's
+// path and pivot, including the extra rotation during free flight.
+function release(center,slot,radius,depth,start,dock,spin) {
+  const [x,y,z]=center, inner=radius<14;
+  const phase=slot*tau/(inner ? 4 : 9);
+  function fly(rest) {
+    const pose=(p,m,i)=>{
+      rest(p,m,i);
+      if(p<=start || p>=dock) return;
+      const out=ease(p,start,start+.135), close=ease(p,dock-.157,dock);
+      const free=out*(1-close);
+      const sweep=ease(p,.135,inner ? .437 : .51);
+      const drift=sin(PI*sweep);
+      const angle=phase+(inner ? -1 : 1)*tau*sweep+.105*sin(phase*3+5*sweep)*drift;
+      const bank=.14+.42*sweep, heading=.24+.34*sweep;
+      const r=radius+1.75*sin(2*angle+phase);
+      const along=r*sin(angle), high=r*cos(angle);
+      const lane=depth+2.45*sin(phase+angle);
+      const distance=lane*cos(bank)-high*sin(bank);
+      const X=cos(heading)*along+sin(heading)*distance;
+      const Y=25.2+high*cos(bank)+lane*sin(bank)-(inner ? 8 : 5)*ease(p,.38,.53);
+      const Z=cos(heading)*distance-sin(heading)*along;
+      // Rotate the actual rigid part about its own centre of mass.
+      // Finish the roll before the last straight approach to its slot.
+      const turn=ease(p,start+.042+.028*sin(phase),dock-.055);
+      const yaw=spin*tau*turn, roll=spin*1.21*sin(tau*turn);
+      const c=cos(yaw),s=sin(yaw),a=cos(roll),b=sin(roll);
+      const oldX=m[i]*x+m[i+4]*y+m[i+8]*z+m[i+12];
+      const oldY=m[i+1]*x+m[i+5]*y+m[i+9]*z+m[i+13];
+      const oldZ=m[i+2]*x+m[i+6]*y+m[i+10]*z+m[i+14];
+      for(let j=i;j<=i+8;j+=4) {
+        const u=c*m[j]+s*m[j+2],v=m[j+1],w=c*m[j+2]-s*m[j];
+        m[j]=a*u-b*v; m[j+1]=b*u+a*v; m[j+2]=w;
+      }
+      m[i+12]=mix(oldX,X,free)-m[i]*x-m[i+4]*y-m[i+8]*z;
+      m[i+13]=mix(oldY,Y,free)-m[i+1]*x-m[i+5]*y-m[i+9]*z;
+      m[i+14]=mix(oldZ,Z,free)-m[i+2]*x-m[i+6]*y-m[i+10]*z;
+    };
+    pose.flight={center,start,dock,inner,phase};
+    return pose;
+  }
+  return fly;
+}
+
+// Trace the same 3D paths behind the flying parts, even when the camera
+// is orbiting or the user scrubs backwards. No frame history is needed.
+export function exhaustTrails(ctx,{t,cx,cy,scale,c,s,up,side},rig,reverse) {
+  const m=new Float32Array(16);
+  const step=reverse ? .0037 : -.0037;
+  ctx.save();
+  ctx.translate(cx,cy);
+  ctx.scale(scale,scale);
+  ctx.globalCompositeOperation="lighter";
+  ctx.lineCap="round";
+  for(const {pose} of rig) {
+    if(!pose.flight) continue;
+    const {center:[x,y,z],start,dock,inner,phase}=pose.flight;
+    if(t<=start || t>=dock) continue;
+    let a,b,u,v,jetX,jetY;
+    // A short shower of sparks stays at the separating coupling.
+    const age=(t-start)/.106;
+    if(age<1) {
+      pose(start,m,0);
+      const X=m[0]*x+m[4]*y+m[8]*z+m[12];
+      const Y=m[1]*x+m[5]*y+m[9]*z+m[13];
+      const Z=m[2]*x+m[6]*y+m[10]*z+m[14];
+      ctx.beginPath();
+      for(let k=0;k<9;k++) {
+        const angle=2.4*k+phase, speed=6+3*sin(phase+2*k);
+        const dx=cos(angle)*speed,dy=sin(angle)*speed;
+        const baseX=c*X-s*Z, baseY=up*(s*X+c*Z)-side*Y;
+        ctx.moveTo(baseX+age*dx,baseY+age*dy+age*age*3);
+        ctx.lineTo(baseX+(age+.08)*dx,baseY+(age+.08)*dy+age*age*3+.42*age);
+      }
+      ctx.strokeStyle="#ffb856";
+      ctx.lineWidth=.14;
+      ctx.globalAlpha=sin(PI*age);
+      ctx.stroke();
+    }
+    ctx.beginPath();
+    for(let k=0;k<=10;k++) {
+      pose(Math.min(dock,Math.max(start,t+k*step)),m,0);
+      const X=m[0]*x+m[4]*y+m[8]*z+m[12];
+      const Y=m[1]*x+m[5]*y+m[9]*z+m[13];
+      const Z=m[2]*x+m[6]*y+m[10]*z+m[14];
+      u=c*X-s*Z;
+      v=up*(s*X+c*Z)-side*Y;
+      if(!k) { a=u; b=v; ctx.moveTo(u,v); }
+      else ctx.lineTo(u,v);
+      if(k===3) { jetX=u; jetY=v; }
+    }
+    const length=hypot(u-a,v-b);
+    if(length<1) continue;
+    const gain=ease(length,1,5)*ease(t,start,start+.035)*(1-ease(t,dock-.042,dock));
+    const flame=ctx.createLinearGradient(a,b,u,v);
+    flame.addColorStop(0,"#ffffff");
+    flame.addColorStop(.24,inner ? "#ffe490" : "#a4ffff");
+    flame.addColorStop(.52,inner ? "#ff7e26b8" : "#29caffbd");
+    flame.addColorStop(1,inner ? "#fd451000" : "#058fff00");
+    ctx.strokeStyle=flame;
+    for(const [width,opacity] of [[1.7,.08],[.66,.26],[.155,.92]]) {
+      ctx.globalAlpha=gain*opacity;
+      ctx.lineWidth=width;
+      ctx.stroke();
+    }
+    const flare=ctx.createRadialGradient(jetX,jetY,0,jetX,jetY,2.65);
+    flare.addColorStop(0,"#fff");
+    flare.addColorStop(.26,inner ? "#ffac3ba0" : "#44edffb0");
+    flare.addColorStop(1,inner ? "#ff760000" : "#0084ff00");
+    ctx.globalAlpha=gain*.87;
+    ctx.fillStyle=flare;
+    ctx.fillRect(jetX-2.65,jetY-2.65,5.3,5.3);
+  }
+  ctx.restore();
+}
+
+// The shins lift clear of the pit first. The hip drives dock behind them.
 function legs(t,s) {
   const {box,beam}=t;
   const x=s*flank;
   const step=p=>ease(p,.07,.37);
   const track=p=>s*mix(3.19,flank,step(p));
   const advance=p=>(1-step(p))*(s<0 ? -3.21 : -1.65);
-  t.part((p,m,i)=>hinge(m,i,x,0,0,track(p),0,advance(p),0,0));
+  const shin=release([x,4,3.94],4*s,18.7,4.8,.082,.548+s*.009,s);
+  t.part(shin((p,m,i)=>hinge(m,i,x,0,0,track(p),0,advance(p),0,0)));
   // Foot, segmented sole and three independent shock pads.
   box(x,.71,3.94,4.18,.94,7.41,black);
   box(x,1.24,3.94,4.18,.17,7.37,steel);
+  for(let k=-3;k<=3;k++) {
+    box(x,.26,3.94+k*1.03,3.94,.12,.91,gun);
+    box(x,.2,3.94+k*1.03,3.1,.09,.43,k===0 ? orange : iron);
+  }
   shell(t,[[1.31,x,3.94,4.12,7.4,.33],[1.84,x,3.76,4.08,7.02,.42,gun],
     [2.34,x,3.11,3.76,5.63,.56,orange],[2.61,x,2.8,3.4,5.1,.5,yellow]],iron);
   for(const j of [-1,0,1]) {
@@ -151,9 +273,9 @@ function legs(t,s) {
   }
   const knee=4.48, jointZ=.21;
   bearing(t,x+s*1.64,5.06,1.68,s,1.43);
-  // Both sides share this pivot throughout the crouch.
-  t.part((p,m,i)=>hinge(m,i,x,knee,jointZ,track(p),knee,jointZ+advance(p),
-    quarter*(1-ease(p,.09,.48)),0));
+  const hip=release([x,4,-3.65],1.43*s,11.5,-8.4,.105,.554-s*.009,-s);
+  t.part(hip((p,m,i)=>hinge(m,i,x,knee,jointZ,track(p),knee,jointZ+advance(p),
+    quarter*(1-ease(p,.09,.43)),0)));
   box(x,4.06,-3.68,3.39,6.37,7.56,iron);
   box(x,4.26,-6.92,3.93,6.59,1.39,gun);
   shell(t,[[.34,x,-3.83,3.85,7.46,.54],[.87,x,-3.83,4.06,7.58,.52,steel],
@@ -188,16 +310,17 @@ function torsoTools(t) {
 
 function torso(t) {
   const local=torsoTools(t), {box,beam,light}=local;
-  // The batteries slide down the spine to counterbalance the rolling torso.
-  // The helmet retracts first for clearance between the shoulder bearings.
+  // The central frame levitates while the drives are away. It lands
+  // on the battery banks and receives the limbs, then the helmet.
   function roll(offset=0) {
-    t.part((p,m,i)=>{
-      const tilt=quarter*(1-ease(p,.14,.55));
-      const sink=ease(p,.215,.555);
-      const slide=offset*(1-ease(p,0,offset<0 ? .36 : .15));
-      hinge(m,i,0,7.89,0,0,mix(19,7.89,sink)+sin(tilt)*slide,
+    const pose=(p,m,i)=>{
+      const tilt=quarter*(1-ease(p,.22,.49));
+      const sink=ease(p,.35,.526);
+      const slide=offset*(1-ease(p,.13,.36));
+      hinge(m,i,0,7.89,0,0,mix(19+5.1*ease(p,.08,.23),7.89,sink)+sin(tilt)*slide,
         -3.8*sin(tilt)-cos(tilt)*slide,tilt,0);
-    });
+    };
+    t.part(offset>0 ? release([0,11.9,-5.5],0,18.9,2.4,.057,.59,1)(pose) : pose);
   }
   roll();
   // Central load frame and the two ribbed battery banks at its back.
@@ -313,7 +436,7 @@ function torso(t) {
 export function metalFinish(x,y,z,normalY,lit,ceramic) {
   if(ceramic) return 0;
   const optic=hypot(x,z)<1.4 || hypot(x,z+5.17)<1.05;
-  return lit || optic ? 7 : y<11 ? 6 : normalY<.45 ? 5 : normalY<.85 ? 4 : 2;
+  return lit || optic ? 7 : y<11 || normalY<.45 ? 6 : normalY<.85 ? 5 : 4;
 }
 
 // The sockets fit nine modules: the actual finder and its separator.
@@ -326,20 +449,19 @@ function socket({box},x,y,z) {
     box(x,y+rise-.064,z,size,.128,size,edge,false,true);
 }
 
-// Forearm and upper arm share an elbow axle. Rotate the tools upright
-// first, then slide both arms inward to latch against the central casting.
+// Shoulder, elbow drive and tool break away on three separate paths.
 function arm(t,s) {
   const {box,beam,light}=t;
   const x=s*flank;
   function pivot(p,m,i,angle) {
-    const close=ease(p,.39,.64);
-    const y=elbow+6.65*(1-ease(p,.22,.585));
-    const X=x+s*(1.18+.85*sin(PI*ease(p,.085,.52)))*(1-close);
-    const Z=2.55-2.36*(1-ease(p,.19,.56));
+    const close=ease(p,.19,.425);
+    const y=elbow+6.65*(1-close);
+    const X=x+s*1.18*(1-close);
+    const Z=2.55-2.36*(1-close);
     hinge(m,i,x,elbow,2.55,X,y,Z,angle,0);
   }
-  const upperArm=(p,m,i)=>pivot(p,m,i,.26*(1-ease(p,.23,.56)));
-  t.part(upperArm);
+  const upperArm=(p,m,i)=>pivot(p,m,i,.26*(1-ease(p,.23,.43)));
+  t.part(release([x,11.5,0],.55*s,11.3,-7,.078,.575+s*.008,s)(upperArm));
   // Articulated supports between each roller and its shoulder.
   box(x,13.74,-2.04,2.93,3.55,1.01,iron);
   bearing(t,x+s*1.43,14.13,-1.64,s,1.03);
@@ -365,17 +487,7 @@ function arm(t,s) {
   }
   box(x,10.37,2.57,2.67,.32,.15,black);
   box(x,10.39,2.67,1.26,.12,.07,cyan,true);
-  // Pivot the armoured shoulder independently of the elbow so the
-  // long strips of data face forward until the torso starts to turn.
-  t.part((p,m,i)=>{
-    upperArm(p,m,i);
-    const turn=.92*(1-ease(p,.17,.48)), c=cos(turn), b=sin(turn);
-    for(let j=i;j<i+3;j++) {
-      const y=m[j+4],z=m[j+8];
-      m[j+4]=c*y+b*z; m[j+8]=-b*y+c*z;
-      m[j+12]+=(y-m[j+4])*13.15;
-    }
-  });
+  t.part(release([x,13.5,0],2*s,19.1,3.2,.026,.601+s*.006,-s)(upperArm));
   shell(t,[[11.29,x,0,3.88,4.69,.43],[11.64,x,0,4.19,5.08,.44,orange],
     [12.71,x,0,4.19,5.08,.44,yellow],[13.16,x,0,3.97,4.98,.48,iron],
     [14.5,x,0,4.18,5.09,.51,chalk],[15.25,x-s*.24,-.25,3.35,4.13,.47,tan]],steel);
@@ -386,8 +498,10 @@ function arm(t,s) {
   box(x-s*.42,15.46,-.12,2.55,.13,3.49,iron);
   for(let i=-2;i<=2;i++) box(x-s*.42,15.52,-.12+i*.66,2.38,.1,.56,steel);
 
-  const wrist=p=>(s<0 ? 1.42 : 1.91)*(1-ease(p,s<0 ? .18 : .075,s<0 ? .553 : .505));
-  t.part((p,m,i)=>pivot(p,m,i,wrist(p)));
+  const wrist=p=>(s<0 ? 3.01 : 2.62)*(1-ease(p,.16,.46));
+  const tool=release([x,11.7,5.1],3*s,18.8,4.7,.045,.626-s*.012,s);
+  const hand=tool((p,m,i)=>pivot(p,m,i,wrist(p)));
+  t.part(hand);
   box(x,8.55,5.1,4.2,.94,5.1,gun);
   spindle(t,[x,8.28,5.1],[0,-1,0],[[0,1.74],[.24,1.67,iron],
     [.29,1.41,steel],[.34,1.24,black],[.35,0,gun]],14);
@@ -397,6 +511,14 @@ function arm(t,s) {
     [11.82,x,5.1,3.89,4.87,.53,tan],[12.58,x,5.1,3.87,4.68,.39,iron]],gun);
   vent(t,x,10.35,7.49,2.47,1.64,5);
   box(x,11.51,7.55,2.21,.26,.13,orange);
+  // Wrist access cover and two channels of status lights face the apron.
+  vent(t,x,10.31,2.59,2.21,1.72,4,-1);
+  for(const d of [-1,1]) {
+    box(x+1.27*d,10.28,2.57,.23,1.96,.14,steel);
+    box(x+1.27*d,10.8,2.45,.24,.68,.11,yellow);
+  }
+  box(x,9.03,2.59,2.57,.3,.14,black);
+  box(x,9.03,2.48,1.92,.11,.11,cyan,true);
   box(x+s*2.05,10.41,5.08,.09,2.69,2.09,gun);
   for(let i=-2;i<=2;i++) box(x+s*2.04,10.43+i*.43,5.08,.11,.21,1.57,i===2 ? cyan : black,i===2);
   for(const d of [-1,1]) {
@@ -417,8 +539,8 @@ function arm(t,s) {
       const u=x+d*1.76;
       // Close the claw in its local frame before the forearm turns.
       t.part((p,m,i)=>{
-        pivot(p,m,i,wrist(p));
-        const open=1-ease(p,0,.18);
+        hand(p,m,i);
+        const open=1-ease(p,0,.11);
         const turn=-d*open*.61, c=cos(turn), b=sin(turn);
         for(let j=i;j<i+3;j++) {
           const a=m[j],v=m[j+4];
@@ -451,18 +573,17 @@ function arm(t,s) {
   }
 }
 
-// The intake faces point forward above the shoulders, then roll up
-// on the way down the back rails. Their centres are two QR finders.
+// The finder sockets are stowed against the helmet until the
+// power units clear their shoulder mounts.
 function powerUnit(t,s) {
   const {box,beam,lathe}=t;
   const x=s*flank;
-  t.part((p,m,i)=>{
-    const slide=1-ease(p,.225,.62);
-    const roll=1.43*(1-ease(p,s<0?.19:.22,s<0?.51:.54));
-    const retract=1-ease(p,.4,.64);
-    hinge(m,i,x,shoulder,-5.1,x+s*2.25*retract,shoulder+12.4*slide+.68*sin(roll),
-      -5.1+1.18*slide,roll,0);
-  });
+  const turbine=release([x,shoulder,-5.1],s,19.2,1.2,.035+s*.009,.618+s*.014,-s);
+  t.part(turbine((p,m,i)=>{
+    const slide=1-ease(p,.195,.465);
+    hinge(m,i,x,shoulder,-5.1,x+s*1.99*slide,shoulder+12.57*slide,
+      -5.1+3.82*slide,0,s*quarter*slide);
+  }));
   // The axle and the rear of the intake stay solid when viewed from behind.
   box(x,11.91,-3.18,2.73,2.37,1.12,gun);
   bearing(t,x+s*1.4,11.83,-3.72,s,.89);
@@ -474,6 +595,23 @@ function powerUnit(t,s) {
   lathe(x,-5.1,[[7.99,1.94],[8.34,2.04,steel],[8.73,1.99,black],[9.86,2.04,tan],[10.21,2.04,iron],
     [10.84,2.09,yellow],[11.19,2.08,black],[13.87,2.04,gun],[14.7,1.98,chalk],
     [15.14,1.86,steel],[15.19,1.81,black],[15.21,0,iron]],18);
+  // Intake grille, concentric turbine and a luminous stator. These
+  // become the internal coupling between the drive and the shoulder.
+  for(const d of [-1,1]) {
+    vent(t,x,shoulder+2.4*d,-2.73,2.72,1.37,4);
+    box(x,shoulder+3.27*d,-2.71,2.82,.17,.18,orange);
+    box(x+1.56*d,shoulder,-2.56,.22,5.72,.27,steel);
+    box(x+1.56*d,shoulder,-2.38,.15,2.23,.11,yellow);
+  }
+  spindle(t,[x,shoulder,-2.63],[0,0,1],[[0,1.52],[.15,1.49,gun],
+    [.23,1.39,steel],[.29,1.25,iron],[.31,1.14,orange],[.32,1.07,black],
+    [.34,.87,gun],[.36,.76,black],[.39,.61,cyan,true],[.4,.44,iron],[.44,0,steel]],20);
+  for(let n=0;n<12;n++) {
+    const a=n*PI/6;
+    beam(x+.79*sin(a),shoulder+.79*cos(a),-2.26,
+      x+1.04*sin(a+.23),shoulder+1.04*cos(a+.23),-2.26,.096,steel);
+  }
+  t.light(x,shoulder,-2.11,cyan,1.13);
   socket(t,s*5.1,15.5,-5.1);
   for(const d of [-1,1]){
     piston(t,[x+s*1.81,8.11,-5.1+1.63*d],[x+s*1.81,14.41,-5.1+1.63*d],.27,steel);
@@ -549,7 +687,7 @@ export function mechaBay(t) {
       beam(u,-1.11,-5.83,u,-1.11,7.27,.11,gun);
     }
     // A slim spot-welding column at the matching sweep of the sparks.
-    const x=12.59*s,z=-6.12;
+    const x=12.59*s,z=-15;
     box(x,-2.11,z,3.32,.86,4.06,gun);
     box(x,-1.58,z,3.17,.25,3.77,yellow);
     lathe(x,z,[[-1.5,1.09],[1.12,1.09,iron],[1.4,.82,steel],[1.91,.82,orange],
