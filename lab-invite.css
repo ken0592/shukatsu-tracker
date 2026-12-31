@@ -45,7 +45,7 @@
 #labInvite .invite-stage {
   display: grid; position: relative; place-items: center; padding: 0; border: none;
   cursor: grab; width: 100%; height: clamp(340px, min(48vw,72dvh),635px); border-radius: 0; overflow: hidden;
-  background: transparent; user-select: none; touch-action: pan-y; -webkit-tap-highlight-color: transparent;
+  background: transparent; user-select: none; touch-action: none; -webkit-tap-highlight-color: transparent;
 }
 #labInvite .invite-stage:active { cursor: grabbing; }
 #labInvite .invite-stage:disabled { opacity: 1; cursor: default; }
@@ -53,7 +53,7 @@
 #labInvite .invite-stage[data-qr="true"] { cursor: zoom-out; }
 #inviteRoom { width: 100%; height: 100%; position: absolute; pointer-events: none; }
 #inviteQr { position: absolute; height: 94%; width: auto; max-width: 97%; aspect-ratio: 1; object-fit: contain; pointer-events: none; image-rendering: pixelated; }
-#inviteHint { font-size: 12px; color: #b5cce0; letter-spacing: .04em; text-align: center; padding: 7px 10px 16px; }
+#inviteHint { box-sizing: border-box; min-height: 3.5em; font-size: 12px; color: #b5cce0; letter-spacing: .04em; text-align: center; padding: 7px 10px 16px; }
 #inviteFaces { display: grid; place-items: center; height: 48px; flex: 0 0 48px; }
 #inviteRotate, #inviteSide { grid-area: 1 / 1; }
 #inviteRotate { display: flex; gap: 16px; align-items: center; justify-content: center; }

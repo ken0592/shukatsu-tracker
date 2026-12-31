@@ -59,17 +59,21 @@
       get("Index").textContent = "0" + (i+1) + " / 04";
       get("Species").textContent = faces[i];
     }
-    function showTilt(value) {
-      if (!Number.isFinite(value)) return;
-      const n = Math.round(Math.max(0, Math.min(1, value)) * 100);
+    function setTilt(value) {
+      tiltPosition = Math.max(0, Math.min(1, value));
+      const n = Math.round(tiltPosition * 100);
       if (tilt.value === String(n) && tiltText === n) return;
       tilt.value = String(n);
       tiltText = n;
       tilt.setAttribute("aria-valuetext", n === 0 ? "横" : n === 100 ? "真上" : n + "%");
     }
+    function showTilt(value) {
+      // The slider tracks the finger directly while the camera catches up.
+      if (drag?.axis !== "tilt" && Number.isFinite(value)) setTilt(value);
+    }
     let scope, active, busy, drag, scene, timer, checking, plain = false, unavailable = false;
     let serial = 0, viewSerial = 0, lastCheck = 0, mode = "ready", top = false, moved = false;
-    let tiltText = -1, sceneHasInvite = false;
+    let tiltText = -1, tiltPosition = 0, sceneHasInvite = false;
     let site;
     const stillOpen = n => scope && dialog.open && n === serial;
     function say(text, error = false) {
@@ -106,14 +110,18 @@
         : unavailable ? active ? "「QRを表示」で白黒QRを表示します" : "発行後は白黒QRを表示します"
         : done ? "ロケットが飛び立ち、新しい仲間が参加しました"
         : sceneHasInvite ? "タップで真上まで移動します"
-        : "左右に回して機体を見る · タップで真上へ";
+        : "左右で回転 · 上下で視点変更 · タップで真上へ";
       if (plainButton) {
         plainButton.hidden = !(top && active && scene);
         plainButton.disabled = Boolean(busy);
         plainButton.textContent = plain ? "立体QRに切替" : "白黒QRに切替";
       }
     }
-    function display(showQr, welcome = false) {
+    function display(showQr, welcome = false, cameraGesture = false) {
+      // A camera gesture can follow the same pattern back to the side.
+      // Hide, expiry, plain mode and revocation always clear it immediately.
+      const returning=Boolean(cameraGesture && !showQr && sceneHasInvite && !plain &&
+        active && Date.now()<active.deadline);
       top = Boolean(showQr && (active || scene));
       plain = false;
       const n = serial, view = ++viewSerial;
@@ -126,9 +134,10 @@
         // available for cameras that have difficulty reading the miniature.
         qr.hidden = !(goal && unavailable && active);
         room.hidden = unavailable;
+        if (returning) { sceneHasInvite=false; render(); }
       };
-      sceneHasInvite = Boolean(top && active);
-      if (scene) scene.view(top, sceneHasInvite ? active.matrix : null, welcome, finish);
+      sceneHasInvite = returning || Boolean(top && active);
+      if (scene) scene.view(top, sceneHasInvite ? active.matrix : null, welcome, finish, returning);
       else finish();
       render();
     }
@@ -244,7 +253,7 @@
       qr.hidden = true;
       room.hidden = false;
       busy = top = moved = plain = unavailable = sceneHasInvite = false;
-      tiltText = -1;
+      tiltText = -1; tiltPosition = 0;
       viewSerial++;
       if (plainButton) plainButton.hidden = true;
     }
@@ -299,13 +308,13 @@
     });
     plainButton?.addEventListener("click", togglePlain);
     side.addEventListener("click", () => {
-      if (!busy && top) display(false, mode === "used");
+      if (!busy && top) display(false, mode === "used", true);
     });
-    tilt.addEventListener("input", () => {
-      if (!scene || plain || busy || unavailable) return;
-      const value = Number(tilt.value) / 100;
-      if (!Number.isFinite(value)) return;
+    function scrub(value) {
+      if (!scene || plain || busy || unavailable || !Number.isFinite(value)) return;
+      value = Math.max(0, Math.min(1, value));
       viewSerial++;
+      const wasTop = top, wasShowing = sceneHasInvite;
       top = value >= 1;
       qr.hidden = true;
       room.hidden = false;
@@ -314,9 +323,14 @@
         sceneHasInvite = showInvite;
         scene.view(showInvite, showInvite ? active.matrix : null, false);
       }
-      scene.tilt(Math.max(0, Math.min(1, value)));
-      showTilt(value);
-      render();
+      scene.tilt(value, drag?.axis === "tilt");
+      setTilt(value);
+      if (wasTop !== top || wasShowing !== sceneHasInvite) render();
+    }
+    tilt.addEventListener("input", () => {
+      if (!scene || plain || busy || unavailable) return;
+      const value = Number(tilt.value) / 100;
+      scrub(value);
     });
     const rotate = direction => {
       if (!busy && scene && !top) scene.step(direction);
@@ -330,31 +344,56 @@
     });
     revoke.addEventListener("click", cancel);
     stage.addEventListener("pointerdown", e => {
+      if (drag) return;
       moved = false;
-      if (!scene || top || e.button !== 0) return;
-      drag = { x: e.clientX, start: e.clientX, id: e.pointerId };
+      if (!scene || plain || busy || unavailable || e.button !== 0) return;
+      drag = { x: e.clientX, startX: e.clientX, startY: e.clientY,
+        width: Math.max(1,stage.clientWidth), height: Math.max(120,stage.clientHeight || 300),
+        position: tiltPosition, axis: null, id: e.pointerId };
       stage.setPointerCapture(e.pointerId);
     });
     stage.addEventListener("pointermove", e => {
-      if (drag?.id !== e.pointerId || !scene || top) return;
-      if (Math.abs(e.clientX - drag.start) > 5) moved = true;
-      if (moved) scene.turn((e.clientX - drag.x) / Math.max(1, stage.clientWidth));
-      drag.x = e.clientX;
+      if (drag?.id !== e.pointerId || !scene || busy || plain || unavailable) return;
+      const dx = e.clientX - drag.startX, dy = e.clientY - drag.startY;
+      if (!drag.axis && Math.max(Math.abs(dx), Math.abs(dy)) > 5) {
+        // A horizontal drag cannot orbit the fully overhead QR.
+        drag.axis = Math.abs(dy) > Math.abs(dx) || top ? "tilt" : "turn";
+        moved = true;
+      }
+      if (drag.axis === "tilt") {
+        scrub(drag.position - dy / drag.height * 1.45);
+      } else if (drag.axis === "turn") {
+        scene.turn((e.clientX - drag.x) / drag.width, true);
+      }
+      if (drag.axis) drag.x = e.clientX;
     });
     function release(e) {
       if (drag?.id !== e.pointerId) return;
-      if (moved && !top) scene?.settle();
+      const axis = drag.axis;
       drag = null;
+      if (!axis || !scene || busy || !dialog.open || doc.hidden) return;
+      if (active && Date.now() >= active.deadline) { watch(true); return; }
+      if (axis === "turn") scene.settle();
+      else display(tiltPosition >= .5, mode === "used", e.type === "pointerup");
     }
     for (const event of ["pointerup","pointercancel","lostpointercapture"]) stage.addEventListener(event, release);
     stage.addEventListener("click", e => {
       if ((!moved || !e.detail) && !busy) {
         if (active && Date.now() >= active.deadline) watch(true);
-        else if (scene || active) display(!top, mode === "used");
+        else if (scene || active) display(!top, mode === "used", true);
       }
       moved = false;
     });
-    doc.addEventListener("visibilitychange", () => { if (!doc.hidden && dialog.open) watch(true); });
+    doc.addEventListener("visibilitychange", () => {
+      if (doc.hidden && drag) {
+        const axis = drag.axis;
+        drag = null;
+        moved = true;
+        // Drop any partially exposed invitation when the tab is hidden.
+        if (axis === "tilt" && scene) display(false);
+        else if (axis === "turn") scene?.settle();
+      } else if (!doc.hidden && dialog.open) watch(true);
+    });
     return { open, setScope };
   }
   const api = { mount, inviteUrl, paintQr };

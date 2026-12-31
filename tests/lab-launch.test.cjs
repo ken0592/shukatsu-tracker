@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { buildPad, camera, renderPad } = require("../lab-launch.js");
+const { buildPad, camera, renderPad, drawLaunch } = require("../lab-launch.js");
 const { matrix } = require("../lab-invite-qr.js");
 
 const sites = ["harbor","polar","mesa","lunar"];
@@ -13,6 +13,55 @@ const unit = .3;
 function frame(w,h,source=pad) {
   return source.frame(w,h,{data:new Uint8ClampedArray(w*h*4)});
 }
+
+test("side rotation keeps a constant lens and overhead scans use the exact original framing", () => {
+  for(const [w,h] of [[320,370],[740,530],[285,530]]) {
+    const scale=camera(w,h,0,0).scale;
+    for(let i=1;i<=80;i++) {
+      const yaw=i*Math.PI/40;
+      assert.equal(camera(w,h,yaw,0).scale,scale);
+      if(i%20===0)
+        assert.ok(Math.abs(camera(w,h,yaw,1).scale-Math.min(w,h)/(53.2*unit))<1e-8);
+    }
+  }
+});
+
+test("GPU motion ends on a native scan, clears it on return and recovers from GPU loss", t => {
+  const old=global.document;
+  t.after(()=>{ if(old) global.document=old; else delete global.document; });
+  const layer={getContext:()=>({
+    createImageData:(w,h)=>({data:new Uint8ClampedArray(w*h*4)}),
+    putImageData(){},clearRect(){}
+  })};
+  global.document={createElement:()=>layer};
+  const ctx={drawImage(image){ this.image=image; }};
+  let draws=0,disposed=false;
+  const gpu={canvas:{},draw(){ return ++draws<3; },destroy(){ disposed=true; }};
+  const cache={pad,site:"harbor",gpu};
+  const draw=(progress,animating=true)=>drawLaunch(ctx,{
+    w:760,h:460,progress,yaw:0,arrival:0,grid:sample,animating
+  },cache);
+  draw(.8);
+  draw(.8);
+  assert.equal(draws,1);
+  assert.equal(ctx.image,gpu.canvas);
+  draw(1,false);
+  assert.equal(ctx.image,layer);
+  assert.equal(cache.frame.w,760);
+  const scan=cache.frame.colors;
+  assert.ok(scan.some(Boolean));
+  draw(.94);
+  assert.equal(ctx.image,gpu.canvas);
+  assert.ok(!scan.some(Boolean));
+  draw(.77);
+  assert.ok(disposed);
+  assert.equal(ctx.image,layer);
+  draw(.75);
+  assert.ok(cache.frame.w<760);
+  draw(1,false);
+  assert.equal(cache.frame.w,760);
+  assert.equal(cache.frame.colors[230*760+380],expected(mesh.qr,0,0,0));
+});
 
 // Screen module coordinates are rotated back into the fixed rocket's X/Z plane.
 function expected(qr,x,z,turn,code=sample) {

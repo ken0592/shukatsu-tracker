@@ -4,21 +4,34 @@ import { drawSky } from "./lab-sky.js";
 const clamp = v=>Math.max(0,Math.min(1,v));
 const smooth = t=>t*t*(3-2*t);
 const mix = (a,b,t)=>a+(b-a)*t;
+// A Hermite curve starts at the current velocity and parks at zero velocity.
+// A short braking distance lets a second tap reverse even in mid-flight.
+function travel(from,goal,speed,start,dragged) {
+  const distance=Math.abs(goal-from);
+  const duration=distance ? (dragged ? 100+590*distance : 220+1380*distance) : 0;
+  const room=speed<0 ? from : 1-from;
+  const tangent=Math.sign(speed)*Math.min(Math.abs(speed)*duration,room*2.6,
+    speed*(goal-from)<0 ? .22 : distance*2.6);
+  return {from,goal,start,duration,tangent};
+}
 
 export function createRoom(canvas, onFace = () => {}, onTilt = () => {}, site = "harbor") {
   const ctx=canvas.getContext("2d");
-  const background=document.createElement("canvas"), cache={};
+  const background=document.createElement("canvas"), cache={request};
   const preview=window.SHUKATSU_INVITE_QR.matrix("PREVIEW ONLY / NO INVITATION");
   let matrix=preview, welcome=false, welcomeStart=0;
   const quarter=Math.PI/2;
   let progress=0, angle=0, face=0, spin=null, transition=null, dead=false;
+  let inputTilt=null, inputYaw=null, lastDraw=-Infinity, tiltSpeed=0, lastInput=-Infinity;
+  const motion=window.matchMedia("(prefers-reduced-motion: reduce)");
   function report() {
     const index=(Math.round(angle)%4+4)%4;
     if (index!==face) { face=index; onFace(index); }
   }
   function rotateTo(goal) {
     if (dead || progress===1 || transition) return;
-    spin={start:performance.now(), from:angle, goal};
+    inputYaw=null;
+    spin={start:performance.now(),from:angle,goal,duration:Math.min(520,270+250*Math.abs(goal-angle))};
     request();
   }
   function align() {
@@ -28,15 +41,15 @@ export function createRoom(canvas, onFace = () => {}, onTilt = () => {}, site = 
     report();
   }
   let frame=0, timer=0, lastTilt=-1;
-  const reduced=()=>document.documentElement.dataset.motion==="off" ||
-    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const reduced=()=>document.documentElement.dataset.motion==="off" || motion.matches;
 
   function measure() {
     const {clientWidth:w,clientHeight:h}=canvas.parentElement;
     if (!w || !h) return;
     const scale=Math.min(2,Math.max(1.5,window.devicePixelRatio||1),1120/Math.max(w,h));
-    canvas.width=Math.round(w*scale);
-    canvas.height=Math.round(h*scale);
+    const width=Math.round(w*scale),height=Math.round(h*scale);
+    if(canvas.width!==width) canvas.width=width;
+    if(canvas.height!==height) canvas.height=height;
   }
   function stop() {
     cancelAnimationFrame(frame); clearTimeout(timer); frame=timer=0;
@@ -51,46 +64,67 @@ export function createRoom(canvas, onFace = () => {}, onTilt = () => {}, site = 
     const {width:w,height:h}=canvas;
     if(!w || !h || dead || document.hidden) return;
     const still=reduced();
+    const dt=now-lastDraw, before=progress;
+    lastDraw=now;
+    // Ease the gaps between touch samples equally on 60 and 120 Hz displays.
+    const follow=still ? 1 : 1-Math.exp(-Math.min(32,Math.max(0,dt))/31);
     let done;
+    if(inputYaw!==null) {
+      angle=mix(angle,inputYaw,follow);
+      if(Math.abs(inputYaw-angle)<.0005) { angle=inputYaw; inputYaw=null; }
+      report();
+    }
+    if(inputTilt!==null) {
+      progress=mix(progress,inputTilt,follow);
+      if(Math.abs(inputTilt-progress)<.0004) { progress=inputTilt; inputTilt=null; }
+    }
     if(spin) {
-      const k=still ? 1 : clamp((now-spin.start)/520);
+      const k=still ? 1 : clamp((now-spin.start)/spin.duration);
       angle=mix(spin.from,spin.goal,smooth(k));
       report();
       if(k===1) align();
     }
     if(transition) {
-      const t=still ? 1 : clamp((now-transition.start)/transition.duration);
-      // Ease into and out of the camera move.
-      const ramp=.14;
-      const edge=Math.min(t,1-t);
-      const f=(edge<ramp ? edge*edge/(2*ramp) : edge-ramp/2)/(1-ramp);
-      progress=mix(transition.from,transition.goal,t<.5 ? f : 1-f);
+      const {start,duration,from,goal,tangent}=transition;
+      const t=still || !duration ? 1 : clamp((now-start)/duration);
+      progress=clamp(mix(from,goal,smooth(t))+t*(1-t)**2*tangent);
       if(t===1) {
         progress=transition.goal;
+        if(transition.clearOnReturn) matrix=preview;
         done=transition.finish;
         transition=null;
       }
     }
+    tiltSpeed=dt>0 && dt<90 ? (progress-before)/dt : 0;
     const t=progress;
     const time=still ? 1.5 : now/1000;
     const arrival=welcome ? smooth(still ? 1 : clamp((now-welcomeStart)/2100)) : 0;
-    const animating=Boolean(spin || transition || (arrival>0 && arrival<1));
-    drawLaunch(ctx,{w,h,time,progress:t,yaw:angle*quarter,arrival,animating,moving:Boolean(spin),grid:matrix,coast,site},cache);
+    const moving=Boolean(spin || inputYaw!==null);
+    const animating=Boolean(moving || transition || inputTilt!==null || (welcome && arrival<1));
+    const settling=!still && now-lastInput<70 && t!==1;
+    drawLaunch(ctx,{w,h,time,progress:t,yaw:angle*quarter,arrival,animating:animating||settling,moving,grid:matrix,coast,site},cache);
     if(t!==lastTilt) { lastTilt=t; onTilt(t); }
     done?.();
     if(dead || document.hidden) return;
     if(animating) request();
+    else if(settling && !frame) timer=setTimeout(request,80);
     else if(!t && !still && !frame) timer=setTimeout(request,72);
   }
 
-  function view(showQr, code, welcomeLight, finish) {
+  function view(showQr, code, welcomeLight, finish, clearOnReturn=false) {
     if(dead) return;
-    if(showQr && !spin && angle!==Math.round(angle)) rotateTo(Math.round(angle));
+    const now=performance.now(), goal=Number(showQr);
+    const dragged=inputTilt!==null || now-lastInput<100;
+    inputTilt=null;
+    lastTilt=-1;
+    if(showQr && !spin && angle!==Math.round(angle)) rotateTo(Math.round(inputYaw ?? angle));
+    inputYaw=null;
     matrix=code || preview;
-    if(welcomeLight && !welcome) welcomeStart=performance.now()+progress*1770;
+    if(transition?.goal===goal) transition.finish=finish;
+    else transition={...travel(progress,goal,now-lastDraw<90 ? tiltSpeed : 0,now,dragged),finish};
+    transition.clearOnReturn=!showQr && clearOnReturn;
+    if(welcomeLight && !welcome) welcomeStart=now+Math.max(0,transition.duration-120);
     welcome=Boolean(welcomeLight);
-    const goal=Number(showQr);
-    transition={goal,from:progress,start:performance.now(),duration:Math.max(1,Math.abs(goal-progress)*1900),finish};
     request();
   }
   function visibility() {
@@ -104,25 +138,29 @@ export function createRoom(canvas, onFace = () => {}, onTilt = () => {}, site = 
   document.addEventListener("visibilitychange",visibility);
   measure(); request();
   return {view,
-    tilt(value) {
+    tilt(value,follow=false) {
       if (dead || !Number.isFinite(value)) return;
       transition=null;
       if(value===1 && !spin && angle!==Math.round(angle)) rotateTo(Math.round(angle));
-      progress=clamp(value);
+      lastInput=performance.now();
+      inputTilt=follow ? clamp(value) : null;
+      if(!follow) progress=clamp(value);
       request();
     },
-    turn(delta) {
+    turn(delta,follow=false) {
       if(dead || transition || progress===1) return;
       spin=null;
-      angle-=delta*2.6;
-      report();
+      lastInput=performance.now();
+      if(follow) inputYaw=(inputYaw ?? angle)-delta*2.6;
+      else { inputYaw=null; angle-=delta*2.6; report(); }
       request();
     },
     step(direction) { rotateTo((spin?.goal ?? Math.round(angle))+direction); },
-    settle() { rotateTo(Math.round(angle)); },
+    settle() { rotateTo(Math.round(inputYaw ?? angle)); },
     destroy() {
       dead=true;stop();resize.disconnect();
       document.removeEventListener("visibilitychange",visibility);
+      cache.gpu?.destroy();
       if(cache.canvas) cache.canvas.width=cache.canvas.height=1;
       for (const key of Object.keys(cache)) delete cache[key];
       coast?.destroy();

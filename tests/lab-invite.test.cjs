@@ -188,9 +188,9 @@ test("swiping and keyboard navigation only rotate the rocket, never issue an inv
   await Stage.fire("keydown", {key:"ArrowRight", preventDefault() {}});
   assert.deepEqual(s.scenes.slice(-3), [["step",-1],["step",1],["step",1]]);
   Stage.clientWidth=500;
-  await Stage.fire("pointerdown", {pointerId:1, button:0, clientX:250});
-  await Stage.fire("pointermove", {pointerId:1, clientX:90});
-  await Stage.fire("pointerup", {pointerId:1, clientX:90});
+  await Stage.fire("pointerdown", {pointerId:1, button:0, clientX:250, clientY:140});
+  await Stage.fire("pointermove", {pointerId:1, clientX:90, clientY:140});
+  await Stage.fire("pointerup", {pointerId:1, clientX:90, clientY:140});
   await Stage.fire("click", {detail:1});
   assert.deepEqual(s.scenes.slice(-2), [["turn",-.32],["settle"]]);
   assert.equal(Stage.dataset.qr, "false");
@@ -214,6 +214,73 @@ test("the rocket can be viewed overhead in a preview without issuing an invitati
   assert.equal(s.nodes.Plain.hidden, true);
   await s.nodes.Stage.fire("click");
   assert.equal(s.nodes.Plain.hidden, false);
+});
+
+test("vertical dragging scrubs in both directions and settles without issuing", async () => {
+  const s = setup(); s.api.setScope("admin"); s.api.open(); await settle();
+  const { Stage, Tilt, Side } = s.nodes;
+  Stage.clientWidth = 400; Stage.clientHeight = 300;
+  const point = (x,y) => ({pointerId:1, button:0, clientX:x, clientY:y});
+  await Stage.fire("pointerdown", point(100,220));
+  await Stage.fire("pointermove", point(102,160));
+  assert.ok(Math.abs(s.scenes.at(-1)[1] - .29) < 1e-8);
+  assert.equal(Tilt.value, "29");
+  await Stage.fire("pointermove", point(130,80)); // axis remains vertical
+  assert.equal(Tilt.value, "68");
+  await Stage.fire("pointerup", point(130,80));
+  assert.equal(Side.hidden, false);
+  await Stage.fire("click", {detail:1}); // synthesized click after drag
+  assert.equal(Stage.dataset.qr, "true");
+  s.tiltFrame(1); // the settling animation has reached the overhead view
+  await Stage.fire("pointerdown", point(100,80));
+  await Stage.fire("pointermove", point(100,230));
+  assert.equal(Tilt.value, "28");
+  await Stage.fire("pointerup", point(100,230));
+  assert.equal(Stage.dataset.qr, "false");
+  assert.equal(s.calls.length, 0);
+});
+
+test("tapping the live model follows its paint back, but the hide button clears it at once", async () => {
+  const s=setup();
+  s.api.setScope("admin"); s.api.open(); await settle();
+  await s.nodes.Action.fire("click");
+  const matrix=s.scenes.at(-1)[3];
+  assert.ok(matrix);
+  await s.nodes.Stage.fire("click",{detail:1});
+  assert.deepEqual(s.scenes.at(-1),["view",false,false,matrix]);
+  assert.equal(s.nodes.Action.textContent,"QRを表示");
+  await s.nodes.Action.fire("click");
+  await s.nodes.Side.fire("click");
+  assert.deepEqual(s.scenes.at(-1),["view",false,false,matrix]);
+  assert.equal(s.nodes.Action.textContent,"QRを表示");
+  await s.nodes.Action.fire("click");
+  await s.nodes.Action.fire("click");
+  assert.deepEqual(s.scenes.at(-1),["view",false,false,null]);
+  assert.equal(s.calls.filter(([name])=>name==="lab_issue_invite").length,1);
+});
+
+test("dragging an issued invite keeps the same matrix and cancellation never issues again", async () => {
+  const s = setup(); s.api.setScope("admin"); s.api.open(); await settle();
+  await s.nodes.Action.fire("click");
+  const matrix = s.scenes.at(-1)[3];
+  const { Stage, Tilt } = s.nodes;
+  Stage.clientWidth = 400; Stage.clientHeight = 300;
+  s.tiltFrame(1);
+  await Stage.fire("pointerdown", {pointerId:2,button:0,clientX:100,clientY:70});
+  await Stage.fire("pointermove", {pointerId:2,clientX:100,clientY:220});
+  assert.equal(Tilt.value, "28");
+  await Stage.fire("pointercancel", {pointerId:2});
+  assert.deepEqual(s.scenes.at(-1), ["view",false,false,null]);
+  await Stage.fire("click", {detail:1});
+  assert.equal(Stage.dataset.qr, "false");
+  await Stage.fire("pointerdown", {pointerId:3,button:0,clientX:100,clientY:220});
+  await Stage.fire("pointermove", {pointerId:3,clientX:100,clientY:70});
+  assert.equal(s.scenes.at(-2)[3], matrix);
+  assert.equal(s.calls.filter(([name]) => name === "lab_issue_invite").length, 1);
+  s.doc.hidden = true; await s.doc.fire("visibilitychange");
+  assert.deepEqual(s.scenes.at(-1), ["view",false,false,null]);
+  await Stage.fire("pointerup", {pointerId:3});
+  assert.equal(Stage.dataset.qr, "false");
 });
 
 test("manual tilt keeps the side controls available until the overhead view", async () => {
@@ -243,7 +310,8 @@ test("hiding or expiring an invite clears the scene matrix, and tilting can rest
   await s.nodes.Action.fire("click");
   const matrix = s.scenes.at(-1)[3];
   assert.ok(matrix);
-  await s.nodes.Side.fire("click");
+  assert.equal(s.nodes.Action.textContent,"QRを隠す");
+  await s.nodes.Action.fire("click");
   assert.deepEqual(s.scenes.at(-1), ["view",false,false,null]);
   s.nodes.Tilt.value = "70"; await s.nodes.Tilt.fire("input");
   assert.equal(s.scenes.at(-2)[3], matrix);

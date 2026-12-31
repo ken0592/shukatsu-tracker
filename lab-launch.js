@@ -4,6 +4,7 @@ import { buildMesa } from "./lab-mesa.js";
 import { buildLunar } from "./lab-lunar.js";
 import { buildGantry } from "./lab-gantry.js";
 import { buildRocket } from "./lab-rockets.js";
+import { createLaunchGL } from "./lab-launch-gl.js";
 
 // +Y points up, +Z faces the pier. The launch stand is fixed scenery.
 // Only fixed, upward-facing parts of the vehicle carry code modules.
@@ -269,19 +270,25 @@ function pad({box,beam,light,lathe}) {
 }
 
 const phase = (t,a,b) => smooth(clamp((t-a)/(b-a)));
+// Round the change between width- and height-limited framing. The end
+// points remain exact, including the five-module margin overhead.
+const softMax=(a,b,r)=>max(a,b)+(r ? max(0,r-abs(a-b))**2/(4*r) : 0);
 
 // One rigid orthographic orbit, with progressively finer pitch control near
 // the zenith. Neither panel positions nor paint colours depend on the view.
 export function camera(w,h,yaw,t,lift=0) {
-  const pitch=PI/2-(PI/2-.117)*(1-t)**2;
+  const pitch=PI/2-(PI/2-.117)*(1-t)*(1-.87*t);
   const heading=yaw+.116*(1-smooth(t));
   const c=cos(heading),s=sin(heading),up=sin(pitch),side=cos(pitch);
-  const span=abs(c)+abs(s);
+  // Keep the lens fixed during side-on rotation. Once aloft, smoothly
+  // frame the square silhouette as it aligns with the viewport.
+  const span=mix(Math.SQRT2,abs(c)+abs(s),phase(t,.14,.86));
   const footprint=unit*53.2*span;
   // Leave room for the lighthouse and antenna in narrow portrait windows.
   // This extra framing tapers away before the overhead reading angle.
-  const spanX=max(footprint+24*side,52.5*side);
-  const scale=min(w/spanX,h/(footprint*up+(52+lift)*side));
+  const spanX=softMax(footprint+24*side,52.5*side,4*side);
+  const spanY=footprint*up+(52+lift)*side;
+  const scale=h/softMax(spanX*h/w,spanY,3.2*(1-t));
   const target=24-3*side+lift*(1-.5*side);
   return {w,h,c,s,up,side,scale,cx:w/2,cy:h/2+target*side*scale,t,lift};
 }
@@ -299,7 +306,7 @@ function project(mesh,frame,view) {
 }
 
 // Scan convert at pixel centres using one depth buffer for the entire scene.
-function triangle({vertices:p,w,h,z,colors},a,b,c,material) {
+function triangle(p,w,h,z,colors,a,b,c,material) {
   if(p[a+1]>p[b+1]) { const k=a; a=b; b=k; }
   if(p[b+1]>p[c+1]) { const k=b; b=c; c=k; }
   if(p[a+1]>p[b+1]) { const k=a; a=b; b=k; }
@@ -335,8 +342,8 @@ export function renderPad(mesh,frame,view,grid) {
       const red=mix(color&255,4,shade), green=mix(color>>8&255,12,shade), blue=mix(color>>16&255,27,shade);
       color=0xff000000 | blue<<16 | green<<8 | red;
     }
-    triangle(frame,a,b,c,color);
-    if(c!==d) triangle(frame,a,c,d,color);
+    triangle(frame.vertices,frame.w,frame.h,frame.z,frame.colors,a,b,c,color);
+    if(c!==d) triangle(frame.vertices,frame.w,frame.h,frame.z,frame.colors,a,c,d,color);
   }
 }
 
@@ -351,34 +358,55 @@ export function buildPad(site="harbor") {
   };
 }
 
-// Cache rasterized hardware between camera moves. Only beacon lights,
-// condensation and exhaust are animated when the camera is parked.
+// Don't resize the display canvas during a gesture. Only the software
+// fallback uses a smaller working surface, and only while moving.
 export function drawLaunch(ctx,{w:width,h:height,time,progress,yaw,arrival,grid,animating,coast,site="harbor"},cache) {
-  // Keep the CPU rasterizer responsive on dense displays. Restore native
-  // backing resolution at rest, including the final scan-ready frame.
-  const factor=animating ? min(1,760/max(width,height)) : 1;
-  const w=Math.round(width*factor), h=Math.round(height*factor);
   if(!cache.pad || cache.site!==site) {
+    cache.gpu?.destroy();
     cache.site=site;
     cache.pad=buildPad(site);
-    cache.frame=null;
+    cache.gpu=createLaunchGL(cache.pad.mesh,()=>{
+      cache.gpu=null;
+      cache.view=null;
+      cache.request?.();
+    });
+    cache.frame=cache.view=null;
   }
-  if(!cache.canvas) {
-    cache.canvas=document.createElement("canvas");
-    cache.ctx=cache.canvas.getContext("2d");
-  }
-  const {pad,canvas} = cache;
-  if(!cache.frame || canvas.width!==w || canvas.height!==h) {
-    canvas.width=w; canvas.height=h;
-    cache.frame=pad.frame(w,h,cache.ctx.createImageData(w,h));
-    cache.view=null;
-  }
+  const {pad}=cache;
+  // End on the unfiltered, pixel-centred projection of the very same mesh.
+  const scanning=progress===1 && !animating;
+  const factor=animating && !cache.gpu ? min(1,700/max(width,height)) : 1;
+  const w=Math.round(width*factor), h=Math.round(height*factor);
   const lift=arrival*arrival*9.5;
-  if(cache.grid!==grid || cache.yaw!==yaw || cache.view?.t!==progress || cache.view?.lift!==lift) {
+  const visible=1-phase(progress,.06,.43);
+  if(cache.grid!==grid || cache.yaw!==yaw || cache.view?.t!==progress || cache.view?.lift!==lift ||
+      cache.view?.w!==w || cache.view?.h!==h || cache.scanning!==scanning) {
     const view=camera(w,h,yaw,progress,lift);
-    renderPad(pad.mesh,cache.frame,view,grid);
-    cache.view=view; cache.grid=grid; cache.yaw=yaw;
-    cache.ctx.putImageData(cache.frame.image,0,0);
+    if(cache.gpu && !scanning) {
+      if(!cache.gpu.draw(view,grid,phase(progress,.38,.94)*.88,visible)) {
+        cache.gpu.destroy();
+        cache.gpu=null;
+      }
+    }
+    if(cache.gpu && !scanning) {
+      // Discard the scan pixels as soon as we leave the overhead view.
+      if(cache.scanning && cache.frame) {
+        cache.frame.colors.fill(0);
+        cache.ctx.clearRect(0,0,cache.canvas.width,cache.canvas.height);
+      }
+    } else {
+      if(!cache.canvas) {
+        cache.canvas=document.createElement("canvas");
+        cache.ctx=cache.canvas.getContext("2d");
+      }
+      if(!cache.frame || cache.canvas.width!==w || cache.canvas.height!==h) {
+        cache.canvas.width=w; cache.canvas.height=h;
+        cache.frame=pad.frame(w,h,cache.ctx.createImageData(w,h));
+      }
+      renderPad(pad.mesh,cache.frame,view,grid);
+      cache.ctx.putImageData(cache.frame.image,0,0);
+    }
+    cache.view=view; cache.grid=grid; cache.yaw=yaw; cache.scanning=scanning;
   }
   const {cx,cy,scale,s,c,up,side}=cache.view;
   if(coast) {
@@ -387,9 +415,8 @@ export function drawLaunch(ctx,{w:width,h:height,time,progress,yaw,arrival,grid,
     coast.paint(ctx,cache.view,time,pad.mesh.lamps,pad.mesh);
     ctx.restore();
   }
-  ctx.drawImage(canvas,0,0,width,height);
+  ctx.drawImage(cache.gpu && !scanning ? cache.gpu.canvas : cache.canvas,0,0,width,height);
   if(progress>=.43) return;
-  const visible=1-phase(progress,.06,.43);
   function glow(u,v,r,color,a) {
     const g=ctx.createRadialGradient(u,v,0,u,v,r);
     const hex="#"+color.toString(16).padStart(6,"0");
@@ -400,7 +427,7 @@ export function drawLaunch(ctx,{w:width,h:height,time,progress,yaw,arrival,grid,
   ctx.save();
   ctx.scale(width/w,height/h);
   ctx.globalCompositeOperation="lighter";
-  for(const {x,y,z,color,r} of pad.mesh.lamps) {
+  if(!cache.gpu) for(const {x,y,z,color,r} of pad.mesh.lamps) {
     const d=s*x+c*z, u=cx+scale*(c*x-s*z), v=cy+scale*(up*d-side*y);
     if(u<0 || v<0 || u>=w || v>=h || cache.frame.z[floor(v)*w+floor(u)]>side*d+up*y+1.2) continue;
     const green=color>>8&255;

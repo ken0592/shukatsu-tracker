@@ -189,6 +189,73 @@ test("manual tilt scrubs continuously, keeps the grid, and reports only changes"
   h.room.destroy();
 });
 
+test("pointer follow coalesces input, tracks frame time and settles at full quality", () => {
+  for(const frameTime of [8,16]) {
+    const h=setup();
+    h.tick(16);
+    h.room.tilt(.18,true);
+    h.room.tilt(.68,true);
+    assert.equal(h.active(),1);
+    for(let i=0;i<64;i+=frameTime) h.tick(frameTime);
+    const mid=h.scenes.at(-1);
+    assert.ok(Math.abs(mid.progress-.68*(1-Math.exp(-64/31)))<1e-8);
+    assert.ok(mid.animating);
+    h.room.view(true,qr,false);
+    h.tick(0);
+    assert.equal(h.scenes.at(-1).progress,mid.progress);
+    h.tick(700);
+    assert.equal(h.scenes.at(-1).progress,1);
+    assert.equal(h.scenes.at(-1).animating,false);
+    assert.equal(h.active(),0);
+    h.room.destroy();
+  }
+});
+
+test("reversing mid-flight keeps position, velocity and only the latest completion", () => {
+  const h=setup(), finished=[];
+  h.tick(16);
+  h.room.view(true,qr,false,()=>finished.push("overhead"));
+  for(let i=0;i<46;i++) h.tick(16);
+  const before=h.scenes.at(-1).progress;
+  const velocity=before-h.scenes.at(-2).progress;
+  h.room.view(false,qr,false,()=>finished.push("side"),true);
+  h.tick(0);
+  assert.equal(h.scenes.at(-1).progress,before);
+  h.tick(16);
+  assert.ok(h.scenes.at(-1).progress>=before && h.scenes.at(-1).progress-before<=velocity);
+  h.tick(300);
+  assert.equal(h.scenes.at(-1).grid,qr);
+  h.tick(1200);
+  assert.equal(h.scenes.at(-1).progress,0);
+  assert.notEqual(h.scenes.at(-1).grid,qr);
+  assert.deepEqual(finished,["side"]);
+  h.room.destroy();
+});
+
+test("hiding interrupts a return gesture and removes the live matrix immediately", () => {
+  const h=setup();
+  h.tick(16);
+  const preview=h.scenes.at(-1).grid;
+  h.room.view(true,qr,false); h.tick(2000);
+  h.room.view(false,qr,false,null,true); h.tick(180);
+  assert.equal(h.scenes.at(-1).grid,qr);
+  h.room.view(false,null,false); h.tick(16);
+  assert.ok(h.scenes.at(-1).progress>0);
+  assert.equal(h.scenes.at(-1).grid,preview);
+  h.room.destroy();
+});
+
+test("a short flick settles to the intended face even if the pointer outruns the next frame", () => {
+  const h=setup();
+  h.tick(16);
+  h.room.turn(.15,true); h.room.turn(.12,true);
+  h.room.settle(); h.tick(16);
+  assert.ok(h.scenes.at(-1).moving);
+  h.tick(520);
+  assert.equal(h.scenes.at(-1).yaw,-Math.PI/2);
+  h.room.destroy();
+});
+
 test("the assigned launch site stays fixed through rotation, tilt and QR display", () => {
   for (const site of ["harbor","polar","mesa","lunar"]) {
     const h = setup(true, site);
