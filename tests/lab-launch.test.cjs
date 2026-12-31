@@ -279,6 +279,31 @@ test("the robot folds its own volume into a cube before the camera reaches the t
   assert.ok(Math.asin(view.up)<.76, "the cube must be visible from the side before the QR view");
 });
 
+test("hangar lighting stays on the machine, repeats after a flight and leaves scan pixels alone",()=>{
+  const source=pads.mecha,{mesh}=source,{rig}=mesh,{metal}=rig;
+  const f=frame(344,388,source), g=frame(f.w,f.h,source);
+  const view=(yaw,t)=>camera(f.w,f.h,yaw,t,0,"mecha");
+  const front=view(0,0);
+  renderPad(mesh,f,front,sample);
+  const neutral={...mesh,rig:{...rig,metal:{...metal,
+    texture:new Uint8Array(metal.texture.length).fill(128),
+    shadows:new Float32Array(metal.shadows.length).fill(-100)}}};
+  renderPad(neutral,g,front,sample);
+  assert.deepEqual(f.z,g.z);
+  let changed=0;
+  for(let p=0;p<f.colors.length;p++) {
+    if(!Number.isFinite(f.z[p])) assert.equal(f.colors[p],0);
+    else if(Math.abs((f.colors[p]&255)-(g.colors[p]&255))>12) changed++;
+  }
+  assert.ok(changed>1500,"visible reflections and occlusion");
+  renderPad(mesh,g,view(.6,.32),sample);
+  renderPad(mesh,g,front,sample);
+  assert.deepEqual(g.colors,f.colors,"surface wear must not flicker or drift");
+  renderPad(mesh,f,view(0,1),sample);
+  renderPad(neutral,g,view(0,1),sample);
+  assert.deepEqual(f.colors,g.colors);
+});
+
 test("all four swept wings fold inside the battery bays",()=>{
   const mesh=pads.mecha.mesh, standing=posedPositions(mesh,0), folded=posedPositions(mesh,.65);
   for(const side of [-1,1]) {

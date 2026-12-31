@@ -1,10 +1,11 @@
 // Lunar interceptor. Y is up, +Z points towards the docking apron.
 // The servos, armour and limbs move as rigid units around local pivots.
-const {sin,cos,hypot,PI}=Math, tau=PI*2;
+const {sin,cos,hypot,PI,min,abs}=Math, tau=PI*2;
 const black=0x0d1724, iron=0x26333f, gun=0x435365, steel=0x85929b, rim=0xd5e1de;
 const yellow=0xffac27, orange=0xeb6018, rust=0xa23c16;
-const pearl=0xf1f7ff, alloy=0xa6bcd7, slate=0x425579, carbon=0x121c32;
-const scarlet=0xff382e, crimson=0xa51e2a, whiteHot=0xcefffb, aqua=0x04fcff;
+const pearl=0xbac7ca, alloy=0x829399, slate=0x435568, carbon=0x172129;
+const scarlet=0xbc432b, crimson=0x7c2d1d, whiteHot=0xcefffb, aqua=0x04fcff;
+const tungsten=0x51616b, nickel=0xb3b9b5, seal=0x0a1115;
 const cyan=0x51ecff, gold=0xffbd45;
 
 function ease(t,start,end) {
@@ -52,8 +53,19 @@ function panels(t,s=1,x=0,y=0,z=0) {
     const n=outline.length;
     const centre=[0,1,2].map(j=>outline.reduce((v,p)=>v+p[j],0)/n);
     const vertex=([X,Y,Z])=>({x:x+s*X,y:y+Y,z:z+Z,i:t.point(x+s*X,y+Y,z+Z)});
-    const front=vertex(Array.isArray(rise) ? rise : [centre[0],centre[1],centre[2]+rise]);
-    const edge=outline.map(vertex);
+    const peak=Array.isArray(rise) ? rise : [centre[0],centre[1],centre[2]+rise];
+    const front=vertex(peak);
+    const area=abs(outline.reduce((sum,[x,y],i)=>{
+      const [X,Y]=outline[(i+1)%n];
+      return sum+x*Y-y*X;
+    },0))*.5;
+    // Cut a shallow bevel and a recessed seam into substantial panels.
+    // The exposed edge catches the overhead lights independently.
+    const cut=!lit && depth>=.12 && area>1.1;
+    const edge=outline.map(([X,Y,Z])=>vertex([X,Y,Z-(cut ? .075 : 0)]));
+    const ring=(fraction,sink)=>outline.map(p=>vertex(p.map((value,k)=>
+      value+(peak[k]-value)*fraction-(k===2?sink:0))));
+    const lip=cut && ring(.063,.008), seam=cut && ring(.124,0);
     const back=outline.map(([X,Y,Z])=>vertex([X,Y,Z-depth]));
     const base=vertex([centre[0],centre[1],centre[2]-depth]);
     function face(a,b,c,d,paint,glow) {
@@ -65,9 +77,43 @@ function panels(t,s=1,x=0,y=0,z=0) {
     const ccw=edge.reduce((a,p,i)=>a+p.x*edge[(i+1)%n].y-p.y*edge[(i+1)%n].x,0)>0;
     for(let i=0;i<n;i++) {
       const j=(i+(ccw ? 1 : n-1))%n;
-      face(front,edge[i],edge[j],edge[j],color,lit);
+      if(cut) {
+        face(edge[i],edge[j],lip[j],lip[i],color===pearl ? nickel : steel,false);
+        face(lip[i],lip[j],seam[j],seam[i],seal,false);
+        face(front,seam[i],seam[j],seam[j],color,false);
+        if(area>3 && (color===pearl || color===slate)) {
+          // Rivets, scoring and inspection marks use barycentric coordinates
+          // on the inclined panel, so the fittings sit flush even on a wing.
+          const point=(u,v,dz)=>{
+            const p=outline[i],q=outline[j];
+            return vertex(p.map((value,k)=>value+(peak[k]-value)*u+(q[k]-value)*v+(k===2?dz:0)));
+          };
+          const length=hypot(...outline[j].map((v,k)=>v-outline[i][k]));
+          const span=hypot(...peak.map((v,k)=>v-outline[i][k]));
+          if(length>1.8 && span>1.2 && area>5) {
+            const mark=(u,v,w,h,metal)=>{
+              face(point(u,v,.012),point(u,v+w,.012),point(u+h,v+w,.012),point(u+h,v,.012),metal,false);
+            };
+            mark(.2,.26,.42,.055/span,gun);
+            mark(.2,.68,.07/length,.21,gun);
+            if(i===1 || i===3) {
+              for(let k=0;k<3;k++)
+                mark(.37,.16+k*.14/length,.085/length,.16,k ? tungsten : scarlet);
+            } else mark(.32,.19,.26,.07/span,steel);
+          }
+          if(length>1.23 && span>1 && i%2===0) {
+            const r=min(.077,.105/span), h=min(.072,.11/length);
+            const head=point(.22,.13,.019),corners=[];
+            for(let k=0;k<6;k++) corners.push(point(.22+r*cos(k*PI/3),.13+h*sin(k*PI/3),.009));
+            for(let k=0;k<6;k++) {
+              const a=corners[(k+1)%6],b=corners[k];
+              face(head,a,b,b,k===1 ? nickel : seal,false);
+            }
+          }
+        }
+      } else face(front,edge[i],edge[j],edge[j],color,lit);
       face(base,back[j],back[i],back[i],color,lit);
-      face(edge[j],edge[i],back[i],back[j],lit ? color : gun,lit);
+      face(edge[j],edge[i],back[i],back[j],lit ? color : tungsten,lit);
     }
   };
 }
@@ -105,7 +151,11 @@ function piston(t,p,q,r,caseColor=gun) {
 
 function bearing(t,x,y,z,s,r) {
   spindle(t,[x,y,z],[s,0,0],[[0,r],[.21,r,iron],[.32,.9*r,steel],
-    [.33,.74*r,gun],[.36,.62*r,black],[.42,.46*r,yellow],[.44,.33*r,rust],[.45,0,gun]]);
+    [.33,.74*r,gun],[.36,.62*r,black],[.42,.46*r,0xb97c44],[.44,.33*r,rust],[.45,0,gun]]);
+  for(let k=0;k<6;k++) {
+    const angle=k*PI/3;
+    t.box(x+s*.355,y+.77*r*cos(angle),z+.77*r*sin(angle),.085,.125,.125,black);
+  }
 }
 
 function hose(t,start,mid,end,size,color) {
@@ -266,6 +316,19 @@ function legs(world,s) {
   shin(pearl,[[-1.52,6.27,5.91],[-.13,5.33,6.94],[1.38,6.31,5.91],[.88,7.67,5.82],[-.84,7.66,6.12]],[-.17,6.62,7.24]);
   shin(scarlet,[[-.95,6.62,6.76],[.65,6.67,6.75],[-.13,5.56,7.31]],.13);
   for(let j=0;j<3;j++) box(x+1.73*s,4.32+.39*j,2.69,.22,.19,1.31,black);
+  // Twin telescopic struts and the scuffed, replaceable ankle shoe.
+  for(const d of [-1,1]) {
+    const u=x+d*1.57;
+    piston(t,[u,1.61,4.58],[u-.17*s,5.66,4.86],.196,d===s ? tungsten : nickel);
+    box(x+d*1.85,.75,4.01,.29,.18,5.79,gun);
+    for(let k=0;k<4;k++) box(x+d*1.99,.79,2.27+k*1.27,.13,.28,.19,seal);
+  }
+  box(x,2.4,5.28,1.92,.39,.44,seal);
+  for(let j=0;j<5;j++) box(x+(j-2)*.33,2.44,5.51,.16,.36,.078,steel);
+  for(let j=0;j<3;j++) {
+    const y=5.83+j*.16;
+    beam(x-.72*s,y,6.62+j*.09,x-.44*s,y+.09,6.87+j*.09,.066,gun);
+  }
 
   const hip=flight(s<0?"portHip":"starboardHip",[s*3.51,11.12,s<0?-2.04:-.32],[-x,11.7,-3.65],-quarter,s*PI,-s*.24);
   t.part(hip);
@@ -288,6 +351,11 @@ function legs(world,s) {
   for(let j=0;j<3;j++) {
     const y=10.42+j*.46;
     thigh.box(x+s*1.87,y,-.56,.22,.21,2.66,j===2 ? scarlet : gun);
+  }
+  for(let j=0;j<3;j++) {
+    const y=8.86+.28*j;
+    thigh.box(x,y,2.02,2.57,.23,.27,seal);
+    thigh.box(x,y+.08,2.17,2.42,.074,.14,tungsten);
   }
   for(const d of [-1,1]) piston(thigh,[x+d*1.37,8.67,.91],[x+d*1.71,12.82,1.16],.22,carbon);
   skirt(pearl,[[-1.52,10.08,1.92],[.11,9.38,2.58],[1.66,10.31,2.04],[1.72,12.61,2.05],[-1.27,12.5,2.33]],
@@ -445,6 +513,8 @@ function torso(world) {
   for(const s of [-1,1]) {
     const plate=panels(local,s);
     piston(local,[2.31*s,12.69,1.33],[1.63*s,16.49,.66],.32,crimson);
+    piston(local,[s*2.64,13.12,.64],[s*2.29,15.98,.43],.25,nickel);
+    hose(local,[s*2.12,13.17,1.19],[s*2.98,14.58,1.31],[s*2.47,15.71,1.04],.14,seal);
     plate(pearl,[[1.02,12.83,2.39],[2.86,13.64,1.65],[3.44,11.45,2.35],[1.56,11.36,2.9]],[2.39,12.34,3]);
     plate(carbon,[[.1,13.07,2.66],[1.29,12.6,2.63],[.65,11.47,3.1],[0,11.42,3.2]],.18);
     plate(scarlet,[[0,13.02,2.98],[.78,12.7,2.95],[0,12,3.43]],.08);
@@ -534,7 +604,7 @@ function torso(world) {
 export function metalFinish(x,y,z,normalY,lit,ceramic) {
   if(ceramic) return 0;
   if(lit || (y<10 && z>3.3 && Math.abs(x)<3.46)) return 7;
-  if(y>12.97 || Math.abs(x)>3.46 || (z>3.3 && y<12)) return 6;
+  if(y>12.97 || Math.abs(x)>2.35 || (z>3.3 && y<12)) return 6;
   return normalY<.55 ? 5 : 4;
 }
 
@@ -585,6 +655,10 @@ function arm(world,s) {
   plate(scarlet,[[.05,14.56,2.61],[1.98,15.47,1.11],[2.07,14.53,1.94]],.05);
   t.light(x-.36*s,12.38,2.74,aqua,.8);
   for(let i=0;i<3;i++) beam(x+s*(.39+i*.44),13.27,2.73,x+s*(.58+i*.44),13.67,2.63,.16,slate);
+  for(let i=0;i<3;i++) {
+    box(x+s*2.037,13.02+i*.38,-.17,.097,.24,2.88,black);
+    box(x+s*2.09,13.1+i*.38,-.17,.051,.076,2.85,steel);
+  }
 
   // Sabre-like forearm guard and an articulated, clenched manipulator.
   t.part(flight(s<0?"claw":"drill",[s<0?-7.81:6.68,s<0?14.47:15.51,s<0 ? .98 : 2.14],[-x,4.1,-5.1],
@@ -605,6 +679,9 @@ function arm(world,s) {
   for(const d of [-1,1]) {
     piston(t,[x+1.3*d,11.24,3.94],[x+1.53*d,14.74,3.91],.25);
     box(x+1.61*d,13.74,3.14,.33,3.25,.93,alloy);
+    box(x+d*1.8,13.07,4.69,.39,2.86,3.64,seal);
+    for(let k=0;k<5;k++)
+      beam(x+d*2,11.97+k*.51,3.22,x+d*2,12.28+k*.51,5.84,.166,k===3 ? crimson : tungsten);
   }
   box(x,9.34,5.07,2.81,2.35,2.94,black);
   box(x+1.29*s,9.5,5.09,.59,1.96,3.14,slate);
@@ -614,6 +691,8 @@ function arm(world,s) {
     box(u,y+.3,7.06,.56,.66,.28,gun);
     box(u,y-.35,6.89,.56,.37,.46,slate);
     box(u,y-.56,5.49,.61,.61,2.29,iron);
+    box(u,y+.33,7.21,.42,.16,.08,tungsten);
+    box(u,y-.32,7.13,.38,.09,.11,steel);
   }
   beam(x-s*1.42,10.39,5.54,x-s*1.61,9.46,6.64,.96,gun);
   beam(x-s*1.61,9.46,6.64,x-s*.91,9.22,6.88,.8,carbon);
@@ -646,6 +725,9 @@ function powerUnit(world,s) {
     const y=11.24+i*.53;
     box(x+s*1.94,y,5.18,.13,.22,2.78,i===1 ? scarlet : black);
   }
+  // Recessed bypass vanes on the outboard intake.
+  box(x+s*.01,15.32,4.81,2.49,.21,2.92,carbon);
+  for(let j=-2;j<=2;j++) box(x+s*.01,15.47,4.82+j*.51,2.03,.12,.15,alloy);
   for(const d of [-1,1]) beam(x+s*d*1.7,8.67,3.88,x+s*d*1.52,13.47,3.62,.26,alloy);
 }
 
@@ -779,7 +861,7 @@ export function buildMecha(tools) {
 }
 
 // Fixed guide tracks in the pit, outside the moving assembly.
-function tracks({box,beam,light}) {
+function tracks({box,beam,light,lathe}) {
   for(const s of [-1,1]) {
     box(s*2.59,-.09,3.74,3.36,.66,4.02,gun);
     box(s*3.03,-.09,-1.08,4.34,.66,5.66,gun);
@@ -802,7 +884,23 @@ function tracks({box,beam,light}) {
       box(s*6.11,.16,z,4.09,.16,1.22,iron);
       box(s*8.18,-.28,z,.31,.76,1.76,orange);
     }
-    for(let i=0;i<6;i++) box(s*(3.27+.82*i),-.73,7.99,.48,.34,.11,i%2 ? black : yellow);
+    // Hydraulic jacks, lower tread and replaceable guards on the lift.
+    for(const x of [3.2,5.38,7.62]) {
+      lathe(s*x,7.82,[[-2.68,.49],[-2.27,.49,gun],[-2.06,.37,slate],
+        [-1.28,.29,nickel],[-1.13,.43,black],[-.94,.43,steel],[-.89,0,gun]],8);
+    }
+    box(s*5.31,-1.01,8.02,6.05,.16,.27,steel);
+    box(s*5.31,-.64,8.01,6.07,.62,.29,carbon);
+    for(let i=0;i<7;i++) {
+      const u=s*(2.86+.76*i);
+      beam(u,-.89,8.18,u+s*.37,-.39,8.18,.26,0xd59831);
+    }
+    box(s*5.31,-.25,8.13,6.08,.12,.2,tungsten);
+    for(const x of [2.75,7.84]) box(s*x,-.22,8.25,.49,.12,.07,gold,true);
+    for(let i=0;i<6;i++) {
+      box(s*8.26,-1.31,-6.46+2.47*i,.24,1.58,.36,gun);
+      box(s*8.4,-1.07,-6.46+2.47*i,.19,.56,.41,steel);
+    }
   }
   box(0,-.13,-6.61,1.93,.43,2.08,iron);
   box(0,-.64,4.18,2,.53,4.19,iron);
@@ -820,7 +918,14 @@ export function mechaBay(t) {
   for(let i=0;i<56;i++){
     const a=tau*i/56,x=sin(a),z=cos(a);
     beam(14.64*x,-2.64,14.64*z,15.68*x,-2.64,15.68*z,.22,i%4 ? iron : yellow);
-    if(i%7===0) light(15.51*x,-2.53,15.51*z,gold,1.01);
+    if(i%7===0) {
+      beam(15.51*x-.42*z,-2.51,15.51*z+.42*x,15.51*x+.42*z,-2.51,15.51*z-.42*x,.26,gold,true);
+      light(15.51*x,-2.53,15.51*z,gold,1.01);
+    }
+    if(i%2===0) {
+      beam(10*x,-2.53,10*z,14.14*x,-2.53,14.14*z,.09,tungsten);
+      beam(15.91*x,-3.19,15.91*z,15.91*x,-2.8,15.91*z,.14,steel);
+    }
   }
   for(const s of [-1,1]){
     box(s*3.03,-1.43,.3,4.25,1.89,12.35,black);

@@ -7,7 +7,13 @@ layout(location=1) in uint paint;
 #ifdef MACHINE
 layout(location=2) in uint joint;
 layout(location=3) in vec3 normal;
+layout(location=4) in vec3 crown;
 uniform mat4 transforms[JOINTS];
+flat out vec3 surfaceNormal;
+flat out float deck;
+out vec3 world;
+out vec2 brushed;
+out vec2 bend;
 #endif
 uniform vec4 orbit;    // heading cos/sin, pitch sin/cos
 uniform vec4 viewport; // world-to-clip scale and origin
@@ -22,6 +28,12 @@ void main() {
   vec3 p = position;
 #ifdef MACHINE
   p = (transforms[joint]*vec4(position,1.)).xyz;
+  world=p;
+  bend=(mat3(transforms[joint])*crown).xy;
+  deck=joint==0u ? 1. : 0.;
+  brushed=15.*vec2(dot(position,vec3(1.,-.17,.41)),dot(position,vec3(.21,1.,-.67)));
+  vec3 n=mat3(transforms[joint])*normal;
+  surfaceNormal=dot(n,n)>.0 ? normalize(n) : vec3(0.);
 #endif
   float y = p.y + (rocket ? lift : 0.);
   float d = dot(p.xz,orbit.yx);
@@ -50,20 +62,7 @@ void main() {
   } else {
     color = vec3(uvec3(paint,paint>>8,paint>>16)&255u)/255.;
     if (!rocket && light == 0.) color = mix(color,vec3(4.,12.,27.)/255.,shade);
-#ifdef MACHINE
-    if (rocket && dot(normal,normal)>0.) {
-      vec3 n=normalize(mat3(transforms[joint])*normal);
-      vec3 eye=vec3(orbit.y*orbit.w,orbit.z,orbit.x*orbit.w);
-      float facing=clamp(dot(eye,n),0.,1.);
-      float top=2.*facing*n.y-eye.y;
-      float strip=max(0.,1.-9.*abs(top-.68));
-      float gloss=(61.*strip*strip+37.*pow(1.-facing,4.))/255.;
-      float key=max(0.,dot(n,vec3(-.51,.69,.51)));
-      float rim=max(0.,dot(n,vec3(.79,.42,-.45)));
-      vec3 lightLevel=vec3(.36+.13*n.y+.76*key)+vec3(0.,.05,.12)+vec3(.21,.34,.47)*rim;
-      color=min(vec3(1.),color*lightLevel+vec3(.62,.86,1.)*gloss);
-    }
-#endif
+
   }
 }`;
 const fragment = `#version 300 es
@@ -75,13 +74,79 @@ uniform sampler2D tiles;
 uniform vec3 paper;
 uniform float light;
 out vec4 pixel;
+#ifdef MACHINE
+flat in vec3 surfaceNormal;
+flat in float deck;
+in vec3 world;
+in vec2 brushed;
+in vec2 bend;
+uniform vec4 orbit;
+uniform highp sampler2D metal;
+uniform highp sampler2D shadows;
+uniform vec4 lights[2];
+uniform vec2 exposure;
+
+float visibility(vec3 p, vec4 l, int index) {
+  float d=dot(p.xz,l.yx);
+  int size=textureSize(shadows,0).x;
+  vec2 uv=vec2(dot(p.xz,vec2(l.x,-l.y)),l.z*d-l.w*(p.y-14.))*8.+float(size)*.5-.5;
+  if(any(lessThan(uv,vec2(0.))) || any(greaterThanEqual(uv,vec2(size-1)))) return 1.;
+  ivec2 k=ivec2(uv)+ivec2(0,index*size);
+  vec2 f=fract(uv);
+  float h=l.w*d+l.z*p.y+.13;
+  vec4 z=vec4(texelFetch(shadows,k,0).r,texelFetch(shadows,k+ivec2(1,0),0).r,
+              texelFetch(shadows,k+ivec2(0,1),0).r,texelFetch(shadows,k+ivec2(1,1),0).r);
+  vec4 visible=step(z,vec4(h));
+  return mix(mix(visible.x,visible.y,f.x),mix(visible.z,visible.w,f.x),f.y);
+}
+
+// Same world-space illumination and local grain as the software resolve.
+vec3 illuminate(vec3 base) {
+  vec3 n=surfaceNormal;
+  if(dot(n,n)<.1 || (deck>0. && exposure.x==0.)) return base;
+  vec3 eye=vec3(orbit.y*orbit.w,orbit.z,orbit.x*orbit.w);
+  vec3 r=reflect(-eye,n);
+  float grazing=1.-min(1.,abs(dot(n,eye)));
+  float edge=grazing*grazing*grazing;
+  float polish=base.r>base.g*1.45 ? .43 : base.g>150./255. ? .83 : base.g<37./255. ? .41 : .72;
+  float level=.33+.13*n.y+.53*max(0.,dot(n,vec3(-.48,.71,.52)))+.25*max(0.,dot(n,vec3(.77,.4,-.51)));
+  vec2 finish=texelFetch(metal,ivec2(floor(brushed)) & ivec2(255),0).ba-.5;
+  float grain=finish.x*exposure.y, patina=finish.y;
+  vec2 uv=128.+88.*r.xy+9.*bend+(world.xy-vec2(0.,16.))*vec2(1.73,1.65)+vec2(patina*4.,grain*3.);
+  vec2 lightMap=texelFetch(metal,ivec2(clamp(uv,0.,255.)),0).rg;
+  float occ=1.;
+  if(exposure.x>0.) {
+    vec3 p=world+n*.117;
+    occ-=exposure.x*(.57-.37*visibility(p,lights[0],0)-.2*visibility(p,lights[1],1));
+  }
+  if(deck>0.) return base*occ;
+  float damp=occ*(.76+.24*clamp((world.y+1.5)/15.,0.,1.));
+  float diffuse=level*(.84+.10*grain+.16*patina);
+  float glint=(polish+.35*edge)*(.94+.21*grain);
+  float cool=(lightMap.r*184.+edge*87.+grain*26.)*glint;
+  float amber=lightMap.g*182.*glint;
+  vec3 lit=base*(diffuse+vec3(0.,.043,.066))+(vec3(.69,.91,1.)*cool+vec3(1.,.59,.25)*amber)/255.;
+  bool face=world.y>25.5;
+  vec3 delta=world-(face ? vec3(0.,28.14,3.39) : vec3(0.,22.44,3.93));
+  if(face) delta.x=max(0.,abs(delta.x)-1.14);
+  float spill=exposure.x*clamp(1.-dot(delta,delta)*(face ? .38 : .19),0.,1.);
+  float bounce=exposure.x*clamp(1.-world.y*.18,0.,1.)*clamp(.45-.48*n.y,0.,1.);
+  vec3 ambient=vec3(3.,7.,10.)+vec3(32.,18.,6.)*bounce+vec3(0.,47.,60.)*spill*spill;
+  return clamp(lit*damp+ambient/255.,0.,1.);
+}
+#endif
 void main() {
+#ifdef MACHINE
+  vec3 surface=illuminate(color);
+#else
+  vec3 surface=color;
+#endif
   if (ink.x > 0.) {
     ivec2 p=ivec2(floor(address));
     bool inside=all(greaterThanEqual(p,ivec2(0))) && all(lessThan(p,ivec2(41)));
-    pixel=vec4(inside ? mix(color,texelFetch(tiles,p,0).rgb,ink.x) : mix(color,paper,ink.y),1.);
+    pixel=vec4(inside ? mix(surface,texelFetch(tiles,p,0).rgb,ink.x) : mix(surface,paper,ink.y),1.);
   } else if (light == 0.) {
-    pixel = vec4(color,1.);
+    pixel = vec4(surface,1.);
   } else {
     float r = 2.*length(gl_PointCoord-.5);
     float halo = light * (1.-smoothstep(0.,1.,r)) / (1.+14.*r*r);
@@ -92,23 +157,25 @@ void main() {
 // Pack positions and flat face paint together. Each triangle shares one
 // material, including the risers and clipped treads on the leading edges.
 function pack({xyz,faces,firstFace,lamps,rig}) {
-  const stride=rig ? 6 : 4;
+  const stride=rig ? 9 : 4;
   const floats=new Float32Array((faces.length/5*6+lamps.length)*stride);
   const words=new Uint32Array(floats.buffer);
   const normals=rig && new Uint32Array(rig.normals.buffer);
-  let n=0, vehicle=0, normal=0;
+  const centres=rig?.metal.centres;
+  let n=0, vehicle=0, normal=0, centre=0;
   function put(i,color) {
     floats[n++]=xyz[i]; floats[n++]=xyz[i+1]; floats[n++]=xyz[i+2];
     words[n++]=color;
     if(rig) {
       words[n++]=rig.joints[i/3];
       words[n++]=normal;
+      for(let k=0;k<3;k++) floats[n++]=xyz[i+k]-centres[centre+k];
     }
   }
   for(let i=0;i<faces.length;i+=5) {
     if(i===firstFace) vehicle=n/stride;
     const a=faces[i],b=faces[i+1],c=faces[i+2],d=faces[i+3],paint=faces[i+4];
-    if(rig) normal=normals[i/5];
+    if(rig) { normal=normals[i/5]; centre=3*i/5; }
     put(a,paint); put(b,paint); put(c,paint);
     if(c!==d) { put(a,paint); put(c,paint); put(d,paint); }
   }
@@ -116,7 +183,7 @@ function pack({xyz,faces,firstFace,lamps,rig}) {
   for(const {x,y,z,color,r,joint} of lamps) {
     floats[n++]=x; floats[n++]=y; floats[n++]=z;
     words[n++]=Math.min(255,Math.round(r*32))<<24 | (color&255)<<16 | color&0xff00 | color>>>16;
-    if(rig) { words[n++]=joint || 0; words[n++]=0; }
+    if(rig) { words[n++]=joint || 0; n+=4; }
   }
   return {data:words.subarray(0,n),vehicle,count,stride:stride*4};
 }
@@ -137,7 +204,8 @@ export function createLaunchGL(mesh,onLoss) {
     const program=gl.createProgram();
     const sourceVertex=mesh.rig ? vertex.replace("precision highp float;",
       "#define MACHINE\n#define JOINTS "+(mesh.rig.length+1)+"\nprecision highp float;") : vertex;
-    for(const [type,source] of [[gl.VERTEX_SHADER,sourceVertex],[gl.FRAGMENT_SHADER,fragment]]) {
+    const sourceFragment=mesh.rig ? fragment.replace("precision highp float;","#define MACHINE\nprecision highp float;") : fragment;
+    for(const [type,source] of [[gl.VERTEX_SHADER,sourceVertex],[gl.FRAGMENT_SHADER,sourceFragment]]) {
       const shader=gl.createShader(type);
       gl.shaderSource(shader,source);
       gl.compileShader(shader);
@@ -162,6 +230,8 @@ export function createLaunchGL(mesh,onLoss) {
       gl.vertexAttribIPointer(2,1,gl.UNSIGNED_INT,stride,16);
       gl.enableVertexAttribArray(3);
       gl.vertexAttribPointer(3,3,gl.BYTE,true,stride,20);
+      gl.enableVertexAttribArray(4);
+      gl.vertexAttribPointer(4,3,gl.FLOAT,false,stride,24);
     }
     gl.enableVertexAttribArray(0);
     gl.enableVertexAttribArray(1);
@@ -170,6 +240,22 @@ export function createLaunchGL(mesh,onLoss) {
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
     const uniform=name=>gl.getUniformLocation(program,name);
+    const exposure=mesh.rig && uniform("exposure");
+    if(mesh.rig) {
+      const {size,lights,texture,shadows}=mesh.rig.metal;
+      gl.uniform4fv(uniform("lights[0]"),lights);
+      function atlas(unit,name,format,w,h,channels,type,data) {
+        gl.activeTexture(gl.TEXTURE0+unit);
+        gl.bindTexture(gl.TEXTURE_2D,gl.createTexture());
+        gl.texImage2D(gl.TEXTURE_2D,0,format,w,h,0,channels,type,data);
+        gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);
+        gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
+        gl.uniform1i(uniform(name),unit);
+      }
+      atlas(1,"metal",gl.RGBA8,256,256,gl.RGBA,gl.UNSIGNED_BYTE,texture);
+      atlas(2,"shadows",gl.R32F,size,size*2,gl.RED,gl.FLOAT,shadows);
+      gl.activeTexture(gl.TEXTURE0);
+    }
     const transforms=mesh.rig && uniform("transforms[0]");
     const orbit=uniform("orbit"),viewport=uniform("viewport"),lift=uniform("lift"),shade=uniform("shade");
     const light=uniform("light"), pixelsPerUnit=uniform("pixelsPerUnit"), strength=uniform("inkStrength");
@@ -200,7 +286,11 @@ export function createLaunchGL(mesh,onLoss) {
         gl.uniform4f(orbit,c,s,up,side);
         gl.uniform4f(viewport,2*scale/w,2*scale/h,2*cx/w-1,1-2*cy/h);
         gl.uniform1f(lift,view.lift);
-        if(mesh.rig) gl.uniformMatrix4fv(transforms,false,mesh.rig.update(view.t));
+        if(mesh.rig) {
+          gl.uniformMatrix4fv(transforms,false,mesh.rig.update(view.t));
+          const fade=Math.min(1,Math.max(0,1-(view.t-.022)*8.7));
+          gl.uniform2f(exposure,fade*fade*(3-2*fade),Math.min(1,scale*.075));
+        }
         gl.uniform1f(strength,inkStrength);
         gl.uniform1f(shade,dimming);
         gl.uniform1f(light,0);

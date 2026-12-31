@@ -1,3 +1,4 @@
+import { prepareMetal, shadeMetal } from "./lab-metal.js";
 import { buildPort } from "./lab-port.js";
 import { buildPolar } from "./lab-polar.js";
 import { buildMesa } from "./lab-mesa.js";
@@ -475,42 +476,18 @@ function mapInk({qr,rig},{w,colors,z},{cx,cy,s,c,scale,up,side,t},grid) {
 
 const inkStrength=(t,rig)=>rig ? 1 : .06+.94*phase(t,.08,.71);
 
-// The moving armour reflects two broad light strips on the ceiling.
-// Lighting is constant over each facet, even in the software renderer.
-function reflection(rig,view,face,index,color) {
-  const n=rig.normals,k=4*face;
-  const a=n[k],b=n[k+1],c=n[k+2];
-  if(!(a||b||c)) return color;
-  const m=rig.transforms,j=rig.joints[index/3]*16;
-  let x=m[j]*a+m[j+4]*b+m[j+8]*c;
-  let y=m[j+1]*a+m[j+5]*b+m[j+9]*c;
-  let z=m[j+2]*a+m[j+6]*b+m[j+10]*c;
-  const length=1/(Math.sqrt(x*x+y*y+z*z)||1);
-  x*=length;y*=length;z*=length;
-  const facing=clamp((x*view.s+z*view.c)*view.side+y*view.up);
-  const top=2*facing*y-view.up;
-  const strip=max(0,1-9*abs(top-.68));
-  const gloss=61*strip*strip+37*(1-facing)**4;
-  const key=max(0,-.51*x+.69*y+.51*z), rim=max(0,.79*x+.42*y-.45*z);
-  const light=.36+.13*y+.76*key;
-  return 0xff000000 | (min(255,(color&255)*(light+.21*rim)+gloss*.62)|0) |
-    min(255,(color>>8&255)*(light+.05+.34*rim)+gloss*.86)<<8 |
-    min(255,(color>>16&255)*(light+.12+.47*rim)+gloss)<<16;
-}
-
 export function renderPad(mesh,frame,view,grid) {
   frame.z.fill(-Infinity);
   frame.colors.fill(0);
   project(mesh,frame,view);
   const {faces}=mesh;
+  const metal=mesh.rig && view.t<1;
   // Dim the launch site as the camera approaches the reading angle.
   const shade=phase(view.t,.38,.94)*.88;
   for(let i=0;i<faces.length;i+=5) {
     const a=faces[i],b=faces[i+1],c=faces[i+2],d=faces[i+3],paint=faces[i+4];
     let color=paint<0 || paint>=1681 ? paint : grid[floor(paint/41)][paint%41] ? mesh.qr.ink[paint] : mesh.qr.paper;
-    if(mesh.rig && a>=mesh.vehicle && view.t<1)
-      color=reflection(mesh.rig,view,i/5,a,color);
-    if(shade && a<mesh.vehicle) {
+    if(!metal && shade && a<mesh.vehicle) {
       const red=mix(color&255,4,shade), green=mix(color>>8&255,12,shade), blue=mix(color>>16&255,27,shade);
       color=0xff000000 | blue<<16 | green<<8 | red;
     }
@@ -518,14 +495,17 @@ export function renderPad(mesh,frame,view,grid) {
     // its joint tag through shading and clipping for the inverse mapping.
     const tag=paint>>>24;
     if(tag && tag!==255) color=(color & 0xffffff) | tag<<24;
-    triangle(frame.vertices,frame.w,frame.h,frame.z,frame.colors,a,b,c,color);
-    if(c!==d) triangle(frame.vertices,frame.w,frame.h,frame.z,frame.colors,a,c,d,color);
+    const id=metal ? i/5+1 : color;
+    triangle(frame.vertices,frame.w,frame.h,frame.z,frame.colors,a,b,c,id);
+    if(c!==d) triangle(frame.vertices,frame.w,frame.h,frame.z,frame.colors,a,c,d,id);
   }
+  if(metal) shadeMetal(mesh,frame,view,shade);
   if(mesh.mapped) mapInk(mesh,frame,view,grid);
 }
 
 export function buildPad(site="harbor") {
   const mesh=geometry(site);
+  if(mesh.rig) prepareMetal(mesh,project,triangle);
   return {
     mesh,
     frame(w,h,image) {
@@ -552,7 +532,8 @@ export function drawLaunch(ctx,{w:width,h:height,time,progress,yaw,arrival,grid,
   const {pad}=cache;
   // End on the unfiltered, pixel-centred projection of the very same mesh.
   const scanning=progress===1 && !animating;
-  const factor=animating && !cache.gpu ? min(1,700/max(width,height)) : 1;
+  const budget=pad.mesh.rig ? 510 : 700;
+  const factor=animating && !cache.gpu ? min(1,budget/max(width,height)) : 1;
   const w=Math.round(width*factor), h=Math.round(height*factor);
   const lift=pad.mesh.mapped ? 0 : arrival*arrival*9.5;
   const visible=site==="mecha" ? 1-phase(progress,.49,.65) : 1-phase(progress,.06,.43);

@@ -94,6 +94,42 @@ function reflections(ctx,view,lamps,time,lake) {
   ctx.restore();
 }
 
+// Project the floor finish through the same orthographic lens as the deck.
+// The platform is built at the origin, with the hangar floor at Y = -3.
+function hangarContact(ctx,{cx,cy,scale,c,s,side,up,t}) {
+  const fade=1-clamp((t-.38)/.26);
+  if(!fade) return;
+  ctx.save();
+  ctx.transform(c*scale,s*up*scale,-s*scale,c*up*scale,cx,cy+3*scale*side);
+  ctx.globalAlpha=fade;
+  // A narrow penumbra outside the foot of the circular platform.
+  const shadow=ctx.createRadialGradient(0,0,14.8,0,0,19.4);
+  shadow.addColorStop(0,"#01060d60");
+  shadow.addColorStop(.27,"#01060d55");
+  shadow.addColorStop(.57,"#01060d25");
+  shadow.addColorStop(1,"#01060d00");
+  ctx.fillStyle=shadow;
+  ctx.beginPath();ctx.arc(0,0,19.4,0,tau);ctx.fill();
+  // Each amber rim lamp throws a short, soft reflection towards the lens.
+  // The lobes are in floor coordinates, so they turn with the camera.
+  ctx.globalCompositeOperation="lighter";
+  for(let i=0;i<8;i++) {
+    const a=i*tau/8, x=sin(a), z=cos(a), facing=s*x+c*z;
+    if(facing<=0) continue;
+    ctx.save();
+    ctx.transform(c, -s, s, c, 16.7*x+.45*s, 16.7*z+.45*c);
+    ctx.scale(.34,1.65);
+    const glint=ctx.createRadialGradient(0,0,0,0,0,1);
+    glint.addColorStop(0,"#ffab4840");
+    glint.addColorStop(.36,"#ff9b3026");
+    glint.addColorStop(1,"#ff891000");
+    ctx.globalAlpha=fade*facing*.52;
+    ctx.fillStyle=glint;ctx.fillRect(-1,-1,2,2);
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
 function weld(ctx,{cx,cy,scale,c,s,side,up},time) {
   ctx.save();
   ctx.globalCompositeOperation="lighter";
@@ -129,6 +165,7 @@ export function paintLandscape(ctx,scene,view,time,horizon,period,map,lamps) {
   ctx.globalAlpha=min(1,(scene==="mecha" ? .48 : .16)+3*t);
   ctx.drawImage(map,-64,-64,128,128);
   ctx.restore();
+  if(scene==="mecha") hangarContact(ctx,view);
   if(t>.28) return;
   if(scene==="jelly") {
     paintOceanLife(ctx,view,time,horizon,period);
