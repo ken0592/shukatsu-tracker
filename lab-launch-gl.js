@@ -157,11 +157,9 @@ vec3 inlay(vec3 surface, vec3 tone, ivec2 p) {
 #endif
   if(amount<=0.) return tone;
   bool inside=all(greaterThanEqual(p,ivec2(0))) && all(lessThan(p,ivec2(41)));
-  bool marker=inside &&
-    ((p.x<8 && (p.y<8 || p.y>32)) || (p.x>32 && p.y<8) ||
-      all(lessThanEqual(abs(p-34),ivec2(2))));
+  bool finder=inside && ((p.x<8 && (p.y<8 || p.y>32)) || (p.x>32 && p.y<8));
   int span=textureSize(artwork,0).x;
-  if(marker && span==1) return tone;
+  if(span==1 && (finder || all(lessThanEqual(abs(p-34),ivec2(2))))) return tone;
   // Same material and relief as the software renderer. Only the robot
   // replaces the baked light with its live metal reflections.
   int size=textureSize(relief,0).x;
@@ -195,14 +193,21 @@ vec3 inlay(vec3 surface, vec3 tone, ivec2 p) {
     ivec2 uv=ivec2(clamp((address+5.)*(float(span)/51.),0.,float(span-1)));
     vec3 exposed=texelFetch(artwork,uv,0).rgb;
     vec3 paint=texelFetch(artwork,uv+ivec2(0,span),0).rgb;
-    if(marker) {
+    if(finder) {
       bool core=(abs(p.x-3)<=1 && (abs(p.y-3)<=1 || abs(p.y-37)<=1)) ||
         (abs(p.x-37)<=1 && abs(p.y-3)<=1);
       float detail=core ? .96-.78*min(1.,focus*3.) : .96-.50*max(0.,1.5*focus-.5);
-      vec3 matte=p.x>30 && p.y>30 ? tone : paint;
-      return mix(tone,mix(matte,exposed,detail),amount);
+      return mix(tone,mix(paint,exposed,detail),amount);
     }
-    finish=mix(mix(exposed,paint,smoothstep(.02,.45,orbit.w)),finish,inside ? .09+.16*focus : .04);
+    if(orbit.w<.02 && inside)
+      exposed=textureLod(artwork,(address+5.)/vec2(51.,102.),0.).rgb;
+    float turn=smoothstep(.02,.45,orbit.w);
+    if(focus>0. && turn==0. && inside) {
+      float level=dot(exposed,vec3(.25,.5,.25))*255.;
+      float contrast=.035*focus*min(1.,abs(level-128.)/64.);
+      exposed=mix(exposed,vec3(step(128.,level)),contrast);
+    }
+    finish=mix(mix(exposed,paint,turn),finish,.09*turn);
   }
   return mix(tone,finish,amount);
 }
@@ -343,6 +348,10 @@ export function createLaunchGL(mesh,onLoss) {
     atlas(3,"relief",gl.RG8,size,size,gl.RG,gl.UNSIGNED_BYTE,surface);
     atlas(4,"swatches",gl.RGBA8,256,swatches.length/256,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array(swatches.buffer));
     atlas(5,"artwork",gl.RGBA8,1,1,gl.RGBA,gl.UNSIGNED_BYTE,null);
+    // Filter only the continuous paint. texelFetch keeps the engraved
+    // finders and the moving parts at their original sampling positions.
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
     gl.activeTexture(gl.TEXTURE0);
     const transforms=mesh.rig && uniform("transforms[0]");
     const orbit=uniform("orbit"),viewport=uniform("viewport"),lift=uniform("lift"),shade=uniform("shade");

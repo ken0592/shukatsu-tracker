@@ -53,6 +53,41 @@ test("adjacent cells share a sculpted edge while invitation centres stay fixed",
   assert.equal(solid[0],gap[0],"no relief in the quiet margin");
 });
 
+test("exposure adapts to the paint around a stroke, including at the centre of a dark cell",()=>{
+  const {mesh}=buildPad("mesa");
+  const grid=codes[0].map(row=>row.slice());
+  grid[20][20]=true;
+  const pixel=(25*12+6)*n+25*12+6;
+  function sample(background) {
+    const paint=new Uint8ClampedArray(n*n*4).fill(background);
+    // The same grey stroke crosses two different backgrounds. The
+    // original pixel at the sample point must be identical in both.
+    for(let y=0;y<n;y++) paint.fill(115,4*(y*n+305),4*(y*n+307));
+    setArtwork(mesh,paint);
+    const art=mesh.atlas.art;
+    assert.equal(art.base[pixel]&255,115);
+    return luminance(castRelief(art,grid)[pixel]);
+  }
+  const dark=sample(24),bright=sample(220);
+  assert.ok(dark<113 && bright<113);
+  assert.ok(dark>bright+20,"the surrounding paint determines how much to darken the stroke");
+});
+
+test("the scan view has no second layer of square ink under the artwork",()=>{
+  const {mesh}=buildPad("clock");
+  setArtwork(mesh,rgba);
+  const grid=codes[0].map(row=>row.slice());
+  grid[20][20]=true;
+  grid[20][21]=false;
+  for(const focus of [0,1]) {
+    const sample=u=>inlay(mesh,grid,u,20.5,0xff8090a0,12,1,0,focus);
+    assert.ok(luminance(sample(20.5))<113 && luminance(sample(21.5))>163);
+    const left=sample(21-.00001),right=sample(21+.00001);
+    for(const shift of [0,8,16])
+      assert.ok(Math.abs((left>>>shift&255)-(right>>>shift&255))<=1);
+  }
+});
+
 test("all eight artwork assets are nonempty WebP files",()=>{
   for(const site of sites) {
     const bytes=fs.readFileSync(path.join(__dirname,"../assets/lab-inlay",site+".webp"));
