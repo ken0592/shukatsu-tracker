@@ -6,10 +6,13 @@ create table if not exists lab_private.invites (
   token_hash bytea not null unique,
   created_at timestamptz not null default clock_timestamp(),
   expires_at timestamptz not null,
-  used_at timestamptz,
+  used_at timestamptz, -- 旧版で使用済みの招待は再び有効にしない
   revoked_at timestamptz,
   check (expires_at > created_at)
 );
+-- 参加者のIDは記録せず、発行者に知らせる参加件数だけを保持します。
+alter table lab_private.invites
+  add column if not exists join_count integer not null default 0 check (join_count >= 0);
 create index if not exists lab_invites_issuer_date_idx on lab_private.invites(issuer_id, created_at);
 alter table lab_private.invites enable row level security;
 revoke all on table lab_private.invites from public, anon, authenticated;
@@ -77,19 +80,26 @@ begin
   expiry := clock_timestamp() + interval '10 minutes';
   insert into lab_private.invites(issuer_id, token_hash, expires_at)
     values (who, extensions.digest(token, 'sha256'), expiry) returning id into invite_id;
-  return jsonb_build_object('id', invite_id, 'token', token, 'expires_at', expiry);
+  return jsonb_build_object('id', invite_id, 'token', token, 'expires_at', expiry, 'join_count', 0);
 end
 $fn$;
 
-create or replace function public.lab_invite_state(p_id uuid)
-returns text language sql stable security definer set search_path = '' as $fn$
-  select coalesce((select case
+create or replace function public.lab_invite_status(p_id uuid)
+returns jsonb language sql stable security definer set search_path = '' as $fn$
+  select coalesce((select jsonb_build_object('state', case
     when used_at is not null then 'used'
     when revoked_at is not null and revoked_at < expires_at then 'revoked'
     when expires_at <= clock_timestamp() then 'expired'
     when revoked_at is not null then 'revoked'
-    else 'active' end
-    from lab_private.invites where id = p_id and issuer_id = lab_private.active_user()), 'none')
+    else 'active' end, 'join_count', join_count)
+    from lab_private.invites where id = p_id and issuer_id = lab_private.active_user()),
+    jsonb_build_object('state', 'none', 'join_count', 0))
+$fn$;
+
+-- キャッシュに旧版が残っている端末向けの戻り値は維持します。
+create or replace function public.lab_invite_state(p_id uuid)
+returns text language sql stable security definer set search_path = '' as $fn$
+  select public.lab_invite_status(p_id)->>'state'
 $fn$;
 
 create or replace function public.lab_revoke_invite(p_id uuid)
@@ -113,7 +123,7 @@ declare
   invitation lab_private.invites%rowtype;
 begin
   if who is null then return 'blocked'; end if;
-  -- 発行・失効・会員変更・消費を直列化します。
+  -- 発行・失効・会員変更・参加を直列化します。
   perform lab_private.membership_lock();
   -- 有効な招待を持つ場合だけ共通コードを照合します。
   if p_token is null or p_token !~* '^[0-9a-f]{32}$' then return 'expired'; end if;
@@ -145,9 +155,11 @@ begin
     update lab_private.attempts set failures = failures + 1 where user_id = who;
     return 'invalid';
   end if;
-  -- コード照合に時間がかかった場合も、期限切れの招待は消費しません。
-  if invitation.expires_at <= clock_timestamp() then return 'expired'; end if;
-  update lab_private.invites set used_at = clock_timestamp() where id = invitation.id;
+  -- 照合中の期限切れを再確認します。参加しても期限や失効状態は変えません。
+  update lab_private.invites set join_count = join_count + 1
+    where id = invitation.id and expires_at > clock_timestamp()
+      and revoked_at is null and used_at is null;
+  if not found then return 'expired'; end if;
   insert into lab_private.members(user_id) values (who);
   delete from lab_private.join_requests where user_id = who;
   delete from lab_private.attempts where user_id = who;
@@ -157,8 +169,8 @@ $fn$;
 
 revoke all on function lab_private.invalidate_issuer_invites(), lab_private.invalidate_code_invites()
   from public, anon, authenticated;
-revoke all on function public.lab_issue_invite(), public.lab_invite_state(uuid),
+revoke all on function public.lab_issue_invite(), public.lab_invite_status(uuid), public.lab_invite_state(uuid),
   public.lab_revoke_invite(uuid), public.lab_accept_invite(text,text) from public, anon, authenticated;
-grant execute on function public.lab_issue_invite(), public.lab_invite_state(uuid),
+grant execute on function public.lab_issue_invite(), public.lab_invite_status(uuid), public.lab_invite_state(uuid),
   public.lab_revoke_invite(uuid), public.lab_accept_invite(text,text) to authenticated;
 commit;

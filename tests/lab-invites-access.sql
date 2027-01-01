@@ -30,9 +30,19 @@ begin
       or first_inv->>'token' = second_inv->>'token' then raise exception 'Invalid token'; end if;
     if public.lab_invite_state((first_inv->>'id')::uuid) <> 'revoked' then raise exception 'Old invite active'; end if;
     if public.lab_invite_state((second_inv->>'id')::uuid) <> 'active' then raise exception 'New invite inactive'; end if;
+    if (second_inv->>'join_count')::integer is distinct from 0
+      or public.lab_invite_status((second_inv->>'id')::uuid) <> '{"state":"active","join_count":0}'::jsonb then
+      raise exception 'New invite count missing';
+    end if;
     if not exists (select 1 from lab_private.invites where id = (second_inv->>'id')::uuid
       and token_hash = extensions.digest(second_inv->>'token', 'sha256')) then
       raise exception 'Token digest missing';
+    end if;
+    -- 旧方式で消費済みの招待を再有効化しないことも確認します。
+    update lab_private.invites set used_at = clock_timestamp(), revoked_at = null
+      where id = (first_inv->>'id')::uuid;
+    if public.lab_invite_state((first_inv->>'id')::uuid) <> 'used' then
+      raise exception 'Legacy used state missing';
     end if;
     if public.lab_accept_invite(second_inv->>'token', code) <> 'member' then raise exception 'Member consumed invite'; end if;
     if public.lab_invite_state((second_inv->>'id')::uuid) <> 'active' then raise exception 'Invite consumed by member'; end if;
@@ -70,25 +80,38 @@ begin
     delete from lab_private.attempts where user_id = b;
     if public.lab_accept_invite(second_inv->>'token', code) <> 'joined' then raise exception 'Invite acceptance failed'; end if;
     if public.lab_access() <> 'member' then raise exception 'Membership missing'; end if;
+    if public.lab_accept_invite(second_inv->>'token', 'wrong') <> 'member' then
+      raise exception 'Repeat member join failed';
+    end if;
+    if public.lab_invite_status((second_inv->>'id')::uuid) <> '{"state":"none","join_count":0}'::jsonb then
+      raise exception 'Foreign invite count exposed';
+    end if;
     b_inv := public.lab_issue_invite();
     if not public.lab_leave() then raise exception 'Leave failed'; end if;
     if public.lab_invite_state((b_inv->>'id')::uuid) <> 'revoked' then raise exception 'Leave did not revoke'; end if;
 
     perform set_config('request.jwt.claim.sub', c::text, true);
     perform set_config('request.jwt.claims', jsonb_build_object('sub', c, 'role', 'authenticated')::text, true);
-    if public.lab_accept_invite(second_inv->>'token', code) <> 'expired' then raise exception 'Invite reused'; end if;
-    if public.lab_accept_invite(second_inv->>'token', 'wrong') <> 'expired' then raise exception 'Used token checked code'; end if;
+    if public.lab_accept_invite(second_inv->>'token', 'wrong') <> 'invalid' then raise exception 'Shared invite skipped code'; end if;
+    if public.lab_accept_invite(second_inv->>'token', code) <> 'joined' then raise exception 'Shared invite rejected second user'; end if;
+    if public.lab_accept_invite(second_inv->>'token', code) <> 'member' then raise exception 'Repeat shared invite failed'; end if;
     if public.lab_accept_invite(b_inv->>'token', code) <> 'expired' then raise exception 'Former issuer invite accepted'; end if;
 
     perform set_config('request.jwt.claim.sub', a::text, true);
     perform set_config('request.jwt.claims', jsonb_build_object('sub', a, 'role', 'authenticated')::text, true);
-    if public.lab_invite_state((second_inv->>'id')::uuid) <> 'used' then raise exception 'Used state missing'; end if;
+    if public.lab_invite_state((second_inv->>'id')::uuid) <> 'active' then raise exception 'Shared invite consumed'; end if;
+    if public.lab_invite_status((second_inv->>'id')::uuid) <> '{"state":"active","join_count":2}'::jsonb then
+      raise exception 'Shared invite count incorrect';
+    end if;
     current_inv := public.lab_issue_invite();
+    if public.lab_invite_state((second_inv->>'id')::uuid) <> 'revoked' then raise exception 'Reissue did not revoke'; end if;
     if not public.lab_revoke_invite((current_inv->>'id')::uuid) then raise exception 'Revoke failed'; end if;
+    if public.lab_accept_invite(current_inv->>'token', code) <> 'expired' then raise exception 'Revoked token accepted'; end if;
     current_inv := public.lab_issue_invite();
     update lab_private.invites set created_at = clock_timestamp() - interval '20 minutes',
       expires_at = clock_timestamp() - interval '10 minutes' where id = (current_inv->>'id')::uuid;
     if public.lab_invite_state((current_inv->>'id')::uuid) <> 'expired' then raise exception 'Expiry failed'; end if;
+    if public.lab_accept_invite(current_inv->>'token', code) <> 'expired' then raise exception 'Expired token accepted'; end if;
     current_inv := public.lab_issue_invite();
     rejected := false;
     begin
@@ -111,7 +134,6 @@ begin
     perform set_config('request.jwt.claims', jsonb_build_object('sub', b, 'role', 'authenticated')::text, true);
     b_inv := public.lab_issue_invite();
     -- 有効な招待を別の架空会員から発行し、ブロック済みユーザーで試します。
-    insert into lab_private.members(user_id) values (c);
     perform set_config('request.jwt.claim.sub', c::text, true);
     perform set_config('request.jwt.claims', jsonb_build_object('sub', c, 'role', 'authenticated')::text, true);
     current_inv := public.lab_issue_invite();

@@ -145,7 +145,7 @@
           clear();
           try { Promise.resolve(onJoined()).catch(() => {}); } catch { /* Joining already succeeded. */ }
         } else if (data === "expired" || data === "blocked") {
-          finish(data === "expired" ? "この招待は期限切れか使用済み、または取り消されています。メンバーに新しい招待を依頼してください。" : "このアカウントでは参加できません。研究室の管理者に確認してください。");
+          finish(data === "expired" ? "この招待は期限切れか取り消されています。メンバーに新しい招待を依頼してください。" : "このアカウントでは参加できません。研究室の管理者に確認してください。");
         } else {
           message.textContent = data === "invalid" ? "共通キーを確認して、もう一度入力してください。"
             : data === "limited" ? "試行回数の上限に達しました。時間をおいてお試しください。" : "参加を確認できませんでした。";

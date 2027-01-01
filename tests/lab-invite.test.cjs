@@ -104,13 +104,58 @@ test("QR toggle, close and reopen retain the active invite", async () => {
   assert.ok(s.calls.some(([n]) => n === "lab_invite_state"));
   assert.ok(s.scenes.some(([n]) => n === "destroy"));
 });
-test("consumed invite welcomes once and notifies the room", async () => {
+test("legacy consumed invite welcomes once and notifies the room", async () => {
   const s = setup({ rpc: async name => name === "lab_issue_invite"
     ? { data: { id, token, expires_at: new Date(99999999).toISOString() } } : { data: "used" } });
   s.api.setScope("admin"); s.api.open(); await settle(); await s.nodes.Action.fire("click");
   await s.tick(5000); await s.tick(5000);
   assert.equal(s.joined(), 1); assert.equal(s.nodes.Qr.width, 1);
   assert.ok(s.scenes.some(([n, , welcome]) => n === "view" && welcome === true));
+});
+test("multiple joins keep the same QR visible and notify only when the count increases", async () => {
+  let count = 0, state = "active";
+  const s = setup({ rpc: async name => {
+    if (name === "lab_issue_invite") return { data: {
+      id, token, expires_at: new Date(99999999).toISOString(), join_count: 0
+    } };
+    if (name === "lab_invite_status") return { data: { state, join_count: count } };
+    if (name === "lab_revoke_invite") { state = "revoked"; return { data: true }; }
+    throw Error("Unexpected RPC " + name);
+  } });
+  s.api.setScope("admin"); s.api.open(); await settle();
+  await s.nodes.Action.fire("click");
+  const matrix = s.scenes.at(-1)[3], url = s.urls[0];
+  count = 1; await s.tick(5000);
+  assert.equal(s.joined(), 1);
+  assert.equal(s.nodes.Action.textContent, "QRを隠す");
+  assert.equal(s.dialog.dataset.scanning, "true");
+  assert.match(s.nodes.Label.textContent, /参加 1件/);
+  assert.equal(s.scenes.at(-1)[3], matrix);
+  await s.tick(5000); assert.equal(s.joined(), 1);
+  count = 3; await s.tick(5000);
+  assert.equal(s.joined(), 2);
+  assert.match(s.nodes.Label.textContent, /参加 3件/);
+  assert.equal(s.scenes.at(-1)[3], matrix);
+  await s.nodes.Action.fire("click");
+  assert.equal(s.scenes.at(-1)[2], true, "welcome waits for the issuer to hide the QR");
+  await s.nodes.Close.fire("click"); s.api.open(); await settle();
+  assert.equal(s.urls[0], url);
+  assert.equal(s.scenes.at(-1)[3], matrix);
+  assert.equal(s.calls.filter(([name]) => name === "lab_issue_invite").length, 1);
+  await s.nodes.Revoke.fire("click");
+  assert.equal(s.nodes.Qr.width, 1);
+  assert.match(s.nodes.Status.textContent, /取り消/);
+});
+test("multi-use invitation expires even after a participant joins", async () => {
+  const s = setup({ rpc: async name => name === "lab_issue_invite"
+    ? { data: { id, token, expires_at: new Date(99999999).toISOString(), join_count: 0 } }
+    : { data: { state: "active", join_count: 1 } } });
+  s.api.setScope("admin"); s.api.open(); await settle();
+  await s.nodes.Action.fire("click"); await s.tick(5000);
+  assert.equal(s.joined(), 1);
+  await s.tick(600001);
+  assert.equal(s.nodes.Qr.width, 1);
+  assert.match(s.nodes.Status.textContent, /期限/);
 });
 test("expiration and revocation remove the QR and permit reissue", async () => {
   const s = setup(); s.api.setScope("admin"); s.api.open(); await settle();

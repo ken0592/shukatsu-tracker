@@ -99,7 +99,9 @@
     function render() {
       const done = mode === "used";
       const {subject,welcome}=scenes[site];
-      label.textContent = done ? "新しい仲間が参加しました" : active ? "1人だけ参加できます" : "プレビュー（招待未発行）";
+      label.textContent = done ? "新しい仲間が参加しました" : active
+        ? active.joinCount ? "参加 " + active.joinCount + "件 · 招待受付中" : active.multiUse ? "複数人用の招待QR" : "招待QR"
+        : "プレビュー（招待未発行）";
       if (active) count();
       else time.textContent = done ? "参加完了" : "発行後10分間有効";
       revoke.hidden = !active;
@@ -152,6 +154,11 @@
         if (returning) { sceneHasInvite=false; render(); }
       };
       sceneHasInvite = returning || Boolean(top && active);
+      // Let everyone scan before the welcome animation moves the camera.
+      if (!top && scene && active?.welcomePending) {
+        active.welcomePending = false;
+        welcome = true;
+      }
       if (scene) scene.view(top, sceneHasInvite ? active.matrix : null, welcome, finish, returning);
       else finish();
       render();
@@ -193,12 +200,28 @@
       const check = checking = {};
       void (async () => {
         try {
-          const { data, error } = await client.rpc("lab_invite_state", { p_id: invite.id });
+          // Older installations return no join count at issue time. Keep
+          // their state endpoint until the database migration is applied.
+          const { data, error } = await client.rpc(
+            invite.multiUse ? "lab_invite_status" : "lab_invite_state", { p_id: invite.id });
           if (!stillOpen(n) || invite !== active || busy) return;
           if (error) throw error;
-          if (data !== "active") finishInvite(data);
-          else if (due) finishInvite("expired");
-          else if (status.dataset.error === "true") say(instructions());
+          const state = invite.multiUse ? data?.state : data;
+          if (state !== "active") {
+            if (["used", "revoked", "expired", "none"].includes(state)) finishInvite(state === "none" ? "revoked" : state);
+            else throw Error("Invalid invitation state");
+          } else if (due) finishInvite("expired");
+          else {
+            const count = data?.join_count;
+            if (invite.multiUse && Number.isSafeInteger(count) && count > invite.joinCount) {
+              invite.joinCount = count;
+              invite.welcomePending = true;
+              render();
+              say("新しい仲間が参加しました。このQRは期限まで引き続き使えます。");
+              // Leave the QR and camera in place for the next participant.
+              try { Promise.resolve(onJoined?.()).catch(() => {}); } catch {}
+            } else if (status.dataset.error === "true") say(instructions());
+          }
         } catch {
           if (!stillOpen(n) || invite !== active || busy) return;
           if (due) finishInvite("expired");
@@ -209,8 +232,9 @@
       })();
     }
     function instructions() {
-      return active ? "相手がQRを読み取り、ログイン後に共通キーを入力すると参加できます。画面を閉じても期限内は有効です。"
-        : "招待QRと共通キーがそろえば、承認なしで1人が参加できます。新しく発行すると前のQRは無効になります。";
+      if (active && !active.multiUse) return "この招待は旧版のため、1人が参加すると終了します。";
+      return active ? "複数の人が同じQRを読み取り、ログイン後に共通キーを入力して参加できます。画面を閉じても期限内は有効です。"
+        : "招待QRと共通キーがあれば、複数の人が承認なしで参加できます。新しく発行すると前のQRは無効になります。";
     }
     function startTimer() {
       stopTimer();
@@ -231,7 +255,10 @@
         // Time from the start of the request is a conservative upper bound.
         // Always use the server's state to confirm redemption and revocation.
         const expiry = Date.parse(data.expires_at);
-        active = { id: data.id, matrix, plainMatrix, deadline: expiry > start ? Math.min(expiry, start + lifetime) : start + lifetime };
+        active = { id: data.id, matrix, plainMatrix,
+          multiUse: Number.isSafeInteger(data.join_count),
+          joinCount: Number.isSafeInteger(data.join_count) ? data.join_count : 0,
+          deadline: expiry > start ? Math.min(expiry, start + lifetime) : start + lifetime };
         lastCheck = Date.now(); mode = "active";
         say(instructions());
         display(true);
