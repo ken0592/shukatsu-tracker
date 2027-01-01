@@ -1,4 +1,4 @@
-const cacheName = "shukatsu-tracker-v155";
+const cacheName = "shukatsu-tracker-v156";
 const assets = [
   "./",
   "./index.html",

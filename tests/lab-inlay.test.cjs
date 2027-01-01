@@ -134,6 +134,35 @@ test("large finder cores suppress local highlights without flattening the entire
   assert.notEqual(sample(14,20,large),sample(14,20,small));
 });
 
+test("all three sockets keep a curved contour and 1:1:3:1:1 scan lines at every scale",()=>{
+  const finishes=new Set();
+  for(const site of sites) {
+    const {mesh}=buildPad(site);
+    setArtwork(mesh,rgba);
+    const read=(x,y,focus)=>inlay(mesh,codes[0],x,y,0xff8090a0,15,1,0,focus);
+    for(const [cx,cy] of [[3.5,3.5],[37.5,3.5],[3.5,37.5]]) {
+      for(const focus of [0,1/3,1]) {
+        for(const sx of [-1,1]) for(const sy of [-1,1]) {
+          // The tip of the old square now lies outside the metal rim.
+          assert.ok(luminance(read(cx+sx*3.44,cy+sy*3.44,focus))>158,site+" clipped tip");
+          assert.ok(luminance(read(cx+sx*3,cy+sy*3,focus))<113,site+" lug");
+        }
+        for(const [dx,dy] of [[1,0],[0,1]]) {
+          for(let n=-44;n<=44;n++) {
+            const d=n/12;
+            const dark=Math.abs(d)<1.5 || (Math.abs(d)>2.5 && Math.abs(d)<3.5);
+            if(Math.abs(n)%12===6) continue; // exact transition
+            const l=luminance(read(cx+d*dx,cy+d*dy,focus));
+            assert.ok(dark ? l<113 : l>163,site+" at "+d);
+          }
+        }
+      }
+    }
+    finishes.add([read(3.5,3.5,0),read(.5,3.5,0),read(1.5,3.5,0)].join(","));
+  }
+  assert.equal(finishes.size,sites.length,"each model uses its own material");
+});
+
 test("art loading tolerates failure and ignores obsolete or destroyed rooms",t=>{
   const oldImage=global.Image, oldDocument=global.document;
   t.after(()=>{

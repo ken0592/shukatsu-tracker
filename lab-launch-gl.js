@@ -190,17 +190,18 @@ vec3 inlay(vec3 surface, vec3 tone, ivec2 p) {
   int row=sampleRG.y+(tone.g<.5 ? 0 : bank);
   vec3 finish=texelFetch(swatches,ivec2(shade,row),0).rgb;
   // The same local UVs follow a part through its entire flight. The first
-  // layer holds the lit relief, the second the unexposed surface colour.
+  // layer holds the lit relief, the second the diffuse surface colour.
   if(span>1) {
     ivec2 uv=ivec2(clamp((address+5.)*(float(span)/51.),0.,float(span-1)));
     vec3 exposed=texelFetch(artwork,uv,0).rgb;
+    vec3 paint=texelFetch(artwork,uv+ivec2(0,span),0).rgb;
     if(marker) {
       bool core=(abs(p.x-3)<=1 && (abs(p.y-3)<=1 || abs(p.y-37)<=1)) ||
         (abs(p.x-37)<=1 && abs(p.y-3)<=1);
-      float detail=core ? .64-.48*min(1.,focus*3.) : .96-.50*max(0.,1.5*focus-.5);
-      return mix(tone,exposed,amount*detail);
+      float detail=core ? .96-.78*min(1.,focus*3.) : .96-.50*max(0.,1.5*focus-.5);
+      vec3 matte=p.x>30 && p.y>30 ? tone : paint;
+      return mix(tone,mix(matte,exposed,detail),amount);
     }
-    vec3 paint=texelFetch(artwork,uv+ivec2(0,span),0).rgb;
     finish=mix(mix(exposed,paint,smoothstep(.02,.45,orbit.w)),finish,inside ? .055+.31*focus : .40);
   }
   return mix(tone,finish,amount);

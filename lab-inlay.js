@@ -87,13 +87,82 @@ function fluting(site,x,y) {
   return sin(.28*r+(site==="mesa"?22:-33)*a);
 }
 
-// Recessed lens and bevels cut into the three finder frames and the
-// smaller alignment socket. Keep both rings at their exact widths.
-function bezel(art,qr,k,u,v) {
-  const small=u>30 && v>30;
-  const x=u-(small ? 34.5 : u>30 ? 37.5 : 3.5);
-  const y=v-(small ? 34.5 : v>30 ? 37.5 : 3.5);
-  const radius=max(abs(x),abs(y)), t=(small ? 2.5 : 3.5)-radius;
+// Metal, stone or glass in the recess, its reflected light, and the ribs
+// that tie the hub to the surrounding part. Packed just once per model.
+const sockets={
+  mecha:  {shell:0x131c2a, hub:0x0d586c, glint:0x83faff, ribs: 8, sweep: 0},
+  pagoda: {shell:0x382034, hub:0x841528, glint:0xffcc74, ribs: 5, sweep: 0},
+  clock:  {shell:0x50300d, hub:0x034c52, glint:0xffcf64, ribs:16, sweep: 0, chamfer:.555},
+  jelly:  {shell:0x38207c, hub:0x183995, glint:0x83ffff, ribs: 8, sweep: 1},
+  harbor: {shell:0x152b4b, hub:0x7a320a, glint:0xffb565, ribs:12, sweep: 2, chamfer:.555, recess:.026},
+  polar:  {shell:0x092a46, hub:0x035455, glint:0x5dfdee, ribs: 6, sweep: 0},
+  mesa:   {shell:0x570e20, hub:0x81120f, glint:0xffd16a, ribs:10, sweep:-4},
+  lunar:  {shell:0x152040, hub:0x143a78, glint:0xffce66, ribs:12, sweep: 0}
+};
+for(const socket of Object.values(sockets)) for(const key of ["shell","hub","glint"]) {
+  const rgb=socket[key];
+  socket[key]=pack(rgb>>16,rgb>>8&255,rgb&255);
+}
+
+const luma=c=>((c&255)+2*(c>>8&255)+(c>>16&255))*.25;
+// The three fixed finders have the same 1:1:3:1:1 axial silhouette at
+// every scale. Between those axes the rim grows mounting ears or petals.
+// Bake both a diffuse and a polished finish on the SAME curved profile:
+// fading reflections must never expose a square tile underneath.
+function socket(art,k,site,x,y) {
+  const {shell,hub,glint,ribs,sweep,chamfer=.55,recess=.028}=sockets[site] || sockets.harbor;
+  const r=sqrt(x*x+y*y),a=Math.atan2(y,x);
+  const blade=cos(ribs*a+sweep*r), flute=.5+.5*blade;
+  const light=.5-.32*(x+y)/r;
+  const soft=site==="jelly" || site==="pagoda";
+  const angular=site==="mecha" || site==="polar";
+  // Project the three bands along the same spokes so that a diagonal
+  // through a petal, tooth or bracket has the same width ratios.
+  const tooth=site==="clock" ? clamp(.5+4*blade) : flute;
+  const octagon=r/max(abs(x),abs(y),chamfer*(abs(x)+abs(y)));
+  const relief=sin(4*a)**4;
+  const span=octagon-relief*(soft ? .056 : recess);
+  const outer=3.5*span+relief*(tooth-.66)*(soft ? .22 : .15);
+  const inner=2.5*span+relief*(tooth-.5)*.12,pupil=1.50*span;
+  const joint=sqrt((abs(x)-2.95)**2+(abs(y)-2.95)**2);
+  const edge=min(outer-r,r-inner),glass=pupil-r;
+  const mask=clamp(.5+max(edge,glass)*24);
+  const dark=art.dark[k],bright=art.light[k];
+  const lip=strip(13*(edge+.13))+strip(13*(glass+.10));
+  const facet=angular ? abs(cos(4*a)) : flute;
+  const vein=soft ? flute*flute : strip(5*(1-blade));
+  const metal=blend(bright,glint,.12+.54*facet);
+  const stripe=clamp(.50+.65*blade+.19*sin(16*r)-.55*lip);
+  const gap=blend(blend(metal,shell,.36),0xffffffff,stripe);
+  const surround=blend(bright,gap,clamp((edge+.55)*3+max(0,3.4-r)));
+  let shadow,detail;
+  if(r<2) {
+    const shine=strip(25*((x+.49)**2+(y+.59)**2));
+    const bevel=strip(11*(glass-.22)), band=strip(8*(r-.73));
+    const pattern=soft ? flute**2 : angular ? facet : band*flute;
+    const lens=clamp(.84*shine+.44*bevel+.21*pattern*light+.105*band);
+    shadow=blend(hub,0xff060301,.43);
+    detail=blend(blend(0xff0d0703,hub,.82*light),glint,lens);
+  } else {
+    const groove=strip(12*(edge-.16));
+    const trim=clamp(.44*groove*light+.46*vein+.17*strip(20*(r-3.13)));
+    shadow=shell;
+    detail=blend(blend(0xff0d0703,blend(shell,dark,.5),.64*facet),glint,trim);
+  }
+  const lo=luma(detail),hi=luma(surround);
+  const shade=lo>84 ? blend(detail,0xff000000,1-84/lo) : detail;
+  let polish=hi<185 ? blend(surround,0xffffffff,(185-hi)/(255-hi)) : surround;
+  // Four fine mounting points hold the hub in the surrounding painting.
+  const cap=soft ? vein*strip(6*(joint-.27)) : strip(12*(joint-.25))+.65*strip(7*joint);
+  polish=blend(polish,shell,clamp(.44*cap)*clamp((r-outer)*3));
+  art.base[k]=blend(blend(bright,metal,.25),shadow,mask);
+  art.dark[k]=art.light[k]=blend(polish,shade,mask);
+}
+
+// The separate 5×5 alignment mark keeps its square, engraved edge.
+function alignment(art,qr,k,u,v) {
+  const x=u-34.5,y=v-34.5;
+  const radius=max(abs(x),abs(y)),t=2.5-radius;
   const key=.5-.24*(x+y)/max(.1,radius);
   const frame=qr.ink[0],dark=art.dark[k],light=art.light[k];
   if(t>0 && t<1) {
@@ -103,11 +172,6 @@ function bezel(art,qr,k,u,v) {
   } else if(t>=1 && t<2) {
     const lip=strip(20*(t-1.13))+strip(23*(t-1.87));
     art.light[k]=blend(light,frame,.071*lip);
-  } else if(t>=2 && !small) {
-    const r=sqrt(x*x+y*y);
-    const reflection=strip(((x+.48)**2+(y+.49)**2)*14);
-    const lens=blend(dark,qr.ink[41*3+3],(.61+.31*key)*max(0,1-r*.35));
-    art.dark[k]=blend(lens,light,.24*strip((r-1.2)*21)+.26*reflection);
   }
 }
 
@@ -126,7 +190,10 @@ export function setArtwork(mesh,rgba) {
     if(x<margin || y<margin || x>=artSize-margin || y>=artSize-margin) continue;
     const i=floor(x/artDensity)-5,j=floor(y/artDensity)-5;
     if(marker(i,j)) {
-      if(mesh.qr) bezel(art,mesh.qr,k,(x+.5)/artDensity-5,(y+.5)/artDensity-5);
+      const u=(x+.5)/artDensity-5,v=(y+.5)/artDensity-5;
+      if(i>30 && j>30) {
+        if(mesh.qr) alignment(art,mesh.qr,k,u,v);
+      } else socket(art,k,mesh.atlas.site,u-(i>30?37.5:3.5),v-(j>30?37.5:3.5));
     } else {
       const grooves=fluting(mesh.atlas.site,x-artSize/2,y-artSize/2);
       art.bias[k]=((l/255-.5)*.75+.124*grooves)*(i===6 || j===6 ? .33 : 1);
@@ -302,8 +369,10 @@ export function inlay({atlas,qr,rig},grid,u,v,paint,y,amount,side,focus=0,cast) 
         (abs(i-37)<=1 && abs(j-3)<=1);
       // Large frames also span multiple local threshold windows. Reduce
       // glare on the lens first, then the two narrow engraved rings.
-      const detail=core ? .64-.48*min(1,focus*3) : .96-.50*max(0,1.5*focus-.5);
-      return blend(color,exposure,amount*detail);
+      const detail=core ? .96-.78*min(1,focus*3) : .96-.50*max(0,1.5*focus-.5);
+      const matte=i>30 && j>30 ? color : atlas.art.base[p];
+      const polished=blend(matte,exposure,detail);
+      return amount===1 ? polished : blend(color,polished,amount);
     }
     const t=clamp((side-.02)/.43);
     const enamel=t ? blend(exposure,atlas.art.base[p],t*t*(3-2*t)) : exposure;
