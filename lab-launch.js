@@ -1,5 +1,5 @@
 import { prepareMetal, shadeMetal } from "./lab-metal.js";
-import { prepareInlay, inlay, loadArtwork } from "./lab-inlay.js";
+import { prepareInlay, inlay, loadArtwork, castRelief } from "./lab-inlay.js";
 import { buildPort } from "./lab-port.js";
 import { buildPolar } from "./lab-polar.js";
 import { buildMesa } from "./lab-mesa.js";
@@ -455,6 +455,7 @@ function mapInk(mesh,{w,colors,z},{cx,cy,s,c,scale,up,side,t,focus},grid) {
   // The robot is rearranging in flight. Its final colour map only
   // takes over as it locks together. All other surfaces stay in place.
   const finishMix=rig ? 1-phase(side,.18,.82) : 1;
+  const cast=mesh.atlas.art && castRelief(mesh.atlas.art,grid);
   const enamel=rig ? mix(.97,.598,phase(up,.118,.252)) : 0;
   const inv=1/scale;
   // All joints are rigid. To find the ink under the moving part, undo
@@ -474,7 +475,7 @@ function mapInk(mesh,{w,colors,z},{cx,cy,s,c,scale,up,side,t,focus},grid) {
       zz=m[k+8]*X+m[k+9]*Y+m[k+10]*Z;
     }
     const a=x/unit+20.5,b=zz/unit+20.5;
-    const color=inlay(mesh,grid,a,b,paint,z[p]*up-v*side,finishMix,side,focus);
+    const color=inlay(mesh,grid,a,b,paint,z[p]*up-v*side,finishMix,side,focus,cast);
     let weight=strength;
     if(rig && t<1 && tag>>5) {
       const inside=a>=0 && a<41 && b>=0 && b<41;

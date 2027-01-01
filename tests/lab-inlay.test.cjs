@@ -2,7 +2,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
-const { setArtwork, loadArtwork, inlay } = require("../lab-inlay.js");
+const { setArtwork, loadArtwork, inlay, castRelief } = require("../lab-inlay.js");
 const { buildPad, camera, renderPad } = require("../lab-launch.js");
 const { matrix } = require("../lab-invite-qr.js");
 
@@ -28,6 +28,30 @@ function artwork() {
   return rgba;
 }
 const rgba=artwork();
+
+test("adjacent cells share a sculpted edge while invitation centres stay fixed",()=>{
+  const {mesh}=buildPad("mesa");
+  setArtwork(mesh,rgba);
+  const art=mesh.atlas.art, grid=codes[0].map(row=>row.slice());
+  const other=grid.map(row=>row.slice());
+  grid[20][20]=other[20][20]=grid[20][21]=true;
+  other[20][21]=false;
+  const solid=castRelief(art,grid), gap=castRelief(art,other);
+  const x=25*12,y=25*12;
+  assert.equal(castRelief(art,grid),solid,"an orbit reuses the same relief");
+  assert.notEqual(solid,gap);
+  assert.equal(solid[(y+6)*n+x+6],gap[(y+6)*n+x+6],"centre stays dark");
+  assert.ok(luminance(solid[(y+6)*n+x+18])<luminance(gap[(y+6)*n+x+18]));
+  // The bit on the left did not change. Its edge must respond to its
+  // neighbour, which is impossible with a texture per isolated square.
+  let changed=0;
+  for(let j=0;j<12;j++) for(let i=8;i<12;i++) {
+    const k=(y+j)*n+x+i;
+    if(solid[k]!==gap[k]) changed++;
+  }
+  assert.ok(changed>8,"neighbour shapes the same panel");
+  assert.equal(solid[0],gap[0],"no relief in the quiet margin");
+});
 
 test("all eight artwork assets are nonempty WebP files",()=>{
   for(const site of sites) {
@@ -103,7 +127,10 @@ test("large finder cores suppress local highlights without flattening the entire
   const red=c=>c&255;
   const core=red(mesh.qr.ink[41*3+3]);
   assert.ok(Math.abs(red(sample(3,3,large))-core)<Math.abs(red(sample(3,3,small))-core));
-  assert.equal(sample(0,3,large),sample(0,3,small),"outer metal ring keeps its engraving");
+  const medium=camera(650,780,0,1,0,"mecha").focus;
+  assert.equal(sample(0,3,medium),sample(0,3,small),"ring is unchanged while only the lens needs dimming");
+  assert.notEqual(sample(0,3,large),mesh.qr.ink[3*41],"large ring keeps its engraving");
+  assert.ok(luminance(sample(0,3,large))<113 && luminance(sample(1,3,large))>163);
   assert.notEqual(sample(14,20,large),sample(14,20,small));
 });
 

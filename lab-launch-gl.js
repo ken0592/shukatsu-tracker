@@ -1,5 +1,7 @@
-// Static geometry for the moving camera. No readPixels or per-frame mesh
-// rebuilds: a new invitation changes only the 41 x 41 paint texture.
+import { castRelief } from "./lab-inlay.js";
+
+// Static geometry for the moving camera. Sculpt the relief only on a
+// material or invitation change, without rebuilding the mesh mid-flight.
 const vertex = `#version 300 es
 precision highp float;
 layout(location=0) in vec3 position;
@@ -187,18 +189,19 @@ vec3 inlay(vec3 surface, vec3 tone, ivec2 p) {
   int bank=textureSize(swatches,0).y/2;
   int row=sampleRG.y+(tone.g<.5 ? 0 : bank);
   vec3 finish=texelFetch(swatches,ivec2(shade,row),0).rgb;
-  // The same local UVs follow a part through its entire flight. Layers
-  // hold the two possible exposures and the unexposed surface colour.
+  // The same local UVs follow a part through its entire flight. The first
+  // layer holds the lit relief, the second the unexposed surface colour.
   if(span>1) {
     ivec2 uv=ivec2(clamp((address+5.)*(float(span)/51.),0.,float(span-1)));
-    vec3 exposed=texelFetch(artwork,uv+ivec2(0,tone.g<.5 ? 0 : span),0).rgb;
+    vec3 exposed=texelFetch(artwork,uv,0).rgb;
     if(marker) {
       bool core=(abs(p.x-3)<=1 && (abs(p.y-3)<=1 || abs(p.y-37)<=1)) ||
         (abs(p.x-37)<=1 && abs(p.y-3)<=1);
-      return mix(tone,exposed,amount*(core ? .96-.80*min(1.,focus*3.) : .96));
+      float detail=core ? .64-.48*min(1.,focus*3.) : .96-.50*max(0.,1.5*focus-.5);
+      return mix(tone,exposed,amount*detail);
     }
-    vec3 paint=texelFetch(artwork,uv+ivec2(0,2*span),0).rgb;
-    finish=mix(mix(exposed,paint,smoothstep(.02,.45,orbit.w)),finish,inside ? .14+.54*focus : .40);
+    vec3 paint=texelFetch(artwork,uv+ivec2(0,span),0).rgb;
+    finish=mix(mix(exposed,paint,smoothstep(.02,.45,orbit.w)),finish,inside ? .055+.31*focus : .40);
   }
   return mix(tone,finish,amount);
 }
@@ -362,10 +365,15 @@ export function createLaunchGL(mesh,onLoss) {
           gl.viewport(0,0,w,h);
         }
         const art=mesh.atlas.art;
-        if(art && uploaded!==art) {
+        if(art && (uploaded!==art || previous!==grid)) {
           gl.activeTexture(gl.TEXTURE5);
-          gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,art.size,art.size*3,0,gl.RGBA,
-            gl.UNSIGNED_BYTE,new Uint8Array(art.layers.buffer));
+          if(uploaded!==art) {
+            gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,art.size,art.size*2,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
+            gl.texSubImage2D(gl.TEXTURE_2D,0,0,art.size,art.size,art.size,gl.RGBA,
+              gl.UNSIGNED_BYTE,new Uint8Array(art.base.buffer));
+          }
+          gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,art.size,art.size,gl.RGBA,
+            gl.UNSIGNED_BYTE,new Uint8Array(castRelief(art,grid).buffer));
           gl.activeTexture(gl.TEXTURE0);
           uploaded=art;
         }

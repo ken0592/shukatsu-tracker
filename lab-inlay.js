@@ -62,45 +62,130 @@ function ramps(offset) {
 }
 const ink=ramps(0),paper=ramps(2);
 
-// The artwork contains no QR data. Bake the same detail under both possible
-// exposures once. A new invitation only changes the 41 x 41 grid.
-// The last layer is the unexposed paint seen at an oblique angle.
+// The source art carries no invitation. Its colour, relief and the direction
+// of the sculpted ridges are fixed in each part's local X/Z coordinates.
 const artDensity=12, artSize=51*artDensity, plane=artSize*artSize;
+const margin=5*artDensity;
 const pack=(r,g,b)=>0xff000000 | (r+.5) | (g+.5)<<8 | (b+.5)<<16;
 const tint=(channel,l,scale,base)=>min(255,max(0,base+(channel-base)*scale+.42*(channel-l)));
 function blend(a,b,t) {
   return pack(mix(a&255,b&255,t),mix(a>>8&255,b>>8&255,t),mix(a>>16&255,b>>16&255,t));
 }
 
+// Follow the folds of the tiled roofs, swept armour, jelly bell, clock
+// and the two opposite spiral directions of the turbine blades.
+function fluting(site,x,y) {
+  if(site==="pagoda") {
+    const across=abs(x)>abs(y);
+    return sin(.42*(across?y:x)+1.6*cos(.19*(across?x:y)));
+  }
+  if(site==="mecha" || site==="polar" || site==="lunar")
+    return .6*cos(.44*(abs(x)-.86*y))+.4*sin(.61*y+.12*abs(x));
+  const r=sqrt(x*x+y*y),a=Math.atan2(y,x);
+  if(site==="jelly") return sin(.32*r+2*sin(.12*r+15*a));
+  if(site==="clock") return .5*cos(.41*r)+.5*sin(52*a);
+  return sin(.28*r+(site==="mesa"?22:-33)*a);
+}
+
+// Recessed lens and bevels cut into the three finder frames and the
+// smaller alignment socket. Keep both rings at their exact widths.
+function bezel(art,qr,k,u,v) {
+  const small=u>30 && v>30;
+  const x=u-(small ? 34.5 : u>30 ? 37.5 : 3.5);
+  const y=v-(small ? 34.5 : v>30 ? 37.5 : 3.5);
+  const radius=max(abs(x),abs(y)), t=(small ? 2.5 : 3.5)-radius;
+  const key=.5-.24*(x+y)/max(.1,radius);
+  const frame=qr.ink[0],dark=art.dark[k],light=art.light[k];
+  if(t>0 && t<1) {
+    const line=.52*strip(32*(t-.22))+.48*strip(26*(t-.85));
+    const accent=min(.105,line*(.11+key*.16)+.09*strip((abs(x)-abs(y))*11));
+    art.dark[k]=blend(blend(frame,dark,.46),light,accent);
+  } else if(t>=1 && t<2) {
+    const lip=strip(20*(t-1.13))+strip(23*(t-1.87));
+    art.light[k]=blend(light,frame,.071*lip);
+  } else if(t>=2 && !small) {
+    const r=sqrt(x*x+y*y);
+    const reflection=strip(((x+.48)**2+(y+.49)**2)*14);
+    const lens=blend(dark,qr.ink[41*3+3],(.61+.31*key)*max(0,1-r*.35));
+    art.dark[k]=blend(lens,light,.24*strip((r-1.2)*21)+.26*reflection);
+  }
+}
+
 export function setArtwork(mesh,rgba) {
   if(rgba.length!==4*plane) throw new RangeError("Invalid inlay dimensions");
-  const layers=new Uint32Array(plane*3);
-  const coverage=new Float32Array(artDensity*artDensity);
-  for(let i=0;i<coverage.length;i++) {
-    // Keep a clear core for the scanner. Between cores let the original
-    // highlights, veins and seams run across the boundaries of the cells.
-    const x=(i%artDensity+.5)/artDensity-.5,y=(floor(i/artDensity)+.5)/artDensity-.5;
-    const t=clamp((.625-sqrt(x*x+y*y))/.30);
-    coverage[i]=.64+.36*t*t*(3-2*t);
-  }
+  const art={
+    size:artSize,base:new Uint32Array(plane),dark:new Uint32Array(plane),
+    light:new Uint32Array(plane),bias:new Float32Array(plane),casts:new WeakMap()
+  };
   for(let y=0,k=0;y<artSize;y++) for(let x=0;x<artSize;x++,k++) {
-    const r=rgba[4*k],g=rgba[4*k+1],b=rgba[4*k+2];
-    const base=pack(r,g,b),l=.25*r+.57*g+.18*b;
-    // Compress highlights towards black or lift shadows towards white.
-    // Restore part of the lost chroma around the new luminance so that
-    // luminous veins and painted panels keep their colour on both sides.
-    const shadow=min(1,.23+19/max(1,l));
-    const shine=min(1,.21+10/max(1,255-l));
+    const r=rgba[4*k],g=rgba[4*k+1],b=rgba[4*k+2],l=.25*r+.57*g+.18*b;
+    const shadow=min(1,.31+10/max(1,l)),shine=min(1,.25+8/max(1,255-l));
+    art.base[k]=pack(r,g,b);
+    art.dark[k]=pack(tint(r,l,shadow,0),tint(g,l,shadow,0),tint(b,l,shadow,0));
+    art.light[k]=pack(tint(r,l,shine,255),tint(g,l,shine,255),tint(b,l,shine,255));
+    if(x<margin || y<margin || x>=artSize-margin || y>=artSize-margin) continue;
     const i=floor(x/artDensity)-5,j=floor(y/artDensity)-5;
-    const fixed=i<0 || j<0 || i>=41 || j>=41 || i===6 || j===6 || marker(i,j);
-    const weight=fixed ? 1 : coverage[y%artDensity*artDensity+x%artDensity];
-    const dark=pack(tint(r,l,shadow,0),tint(g,l,shadow,0),tint(b,l,shadow,0));
-    const light=pack(tint(r,l,shine,255),tint(g,l,shine,255),tint(b,l,shine,255));
-    layers[k]=blend(base,dark,weight);
-    layers[k+plane]=blend(base,light,weight);
-    layers[k+plane*2]=base;
+    if(marker(i,j)) {
+      if(mesh.qr) bezel(art,mesh.qr,k,(x+.5)/artDensity-5,(y+.5)/artDensity-5);
+    } else {
+      const grooves=fluting(mesh.atlas.site,x-artSize/2,y-artSize/2);
+      art.bias[k]=((l/255-.5)*.75+.124*grooves)*(i===6 || j===6 ? .33 : 1);
+    }
   }
-  mesh.atlas.art={size:artSize,layers};
+  mesh.atlas.art=art;
+}
+
+// Interpolate between neighbouring module centres. Equal neighbours
+// share one continuous surface. Where they differ, the material's own
+// highlights and grooves steer the boundary away from the square grid.
+const weights=Float32Array.from({length:artDensity},(_,i)=>{
+  const t=abs((i+.5)/artDensity-.5);
+  return t*t*(3-2*t);
+});
+
+export function castRelief(art,grid) {
+  const cached=art.casts.get(grid);
+  if(cached) return cached;
+  const n=artSize,heights=new Float32Array(plane).fill(1);
+  const cast=art.light.slice();
+  for(let y=margin;y<n-margin;y++) {
+    const j=floor(y/artDensity)-5, ty=weights[y%artDensity];
+    const row=grid[j],next=grid[j+(y%artDensity<artDensity/2 ? -1 : 1)];
+    for(let x=margin;x<n-margin;x++) {
+      const k=y*n+x,i=floor(x/artDensity)-5;
+      if(marker(i,j)) {
+        heights[k]=row[i] ? 0 : 1;
+        if(row[i]) cast[k]=art.dark[k];
+        continue;
+      }
+      const adjacent=i+(x%artDensity<artDensity/2 ? -1 : 1),tx=weights[x%artDensity];
+      const a=mix(Number(row[i]),row[adjacent]?1:0,tx);
+      const b=next ? mix(Number(next[i]),next[adjacent]?1:0,tx) : 0;
+      const influence=clamp((max(tx,ty)-.061)*3.25);
+      const signed=.5-mix(a,b,ty)+influence*art.bias[k];
+      const d=clamp(.5+signed*2.78);
+      heights[k]=d*d*(3-2*d);
+    }
+  }
+  // Light the slope of the new surface. Keep the module samples clear
+  // of specular glints and the five-module quiet margin free of shadows.
+  for(let y=margin;y<n-margin;y++) {
+    const j=floor(y/artDensity)-5;
+    for(let x=margin;x<n-margin;x++) {
+      if(marker(floor(x/artDensity)-5,j)) continue;
+      const k=y*n+x,h=heights[k];
+      const edge=max(weights[x%artDensity],weights[y%artDensity]);
+      const slope=heights[k+1]-heights[k-1]+.72*(heights[k+n]-heights[k-n]);
+      const light=(slope>0 ? .64 : .54)*slope*clamp((edge-.07)*3.4);
+      const body=blend(art.dark[k],art.light[k],h);
+      const enamel=blend(body,art.base[k],.08+1.68*h*(1-h)+.24*abs(art.bias[k]+h-.5)*edge);
+      cast[k]=light>0 ? blend(enamel,0xffebf9ff,min(.85,light)) : blend(enamel,0xff1a0d06,min(.8,-light));
+    }
+  }
+  // The grid belongs to the live room. Its relief can be released with
+  // the invitation, and is never written to storage or sent to a server.
+  art.casts.set(grid,cast);
+  return cast;
 }
 
 // A missing/blocked optional WebP leaves the procedural material intact.
@@ -169,16 +254,16 @@ export function prepareInlay(mesh,site,project,triangle,unit) {
     }
     surface[2*k]=Math.round(255*clamp(v));
   }
-  return {size,surface,ink,paper};
+  return {size,surface,ink,paper,site};
 }
 
 function marker(i,j) {
   return (i<8 && (j<8 || j>32)) || (i>32 && j<8) || (abs(i-34)<=2 && abs(j-34)<=2);
 }
 
-// Sample inside the original cell, never across its boundary. The static
-// motifs use precomputed shading. Moving metal keeps its live reflections.
-export function inlay({atlas,qr,rig},grid,u,v,paint,y,amount,side,focus=0) {
+// The relief follows each part in model space. Add a little directional
+// enamel shading, keeping the carved contours visible even at high DPI.
+export function inlay({atlas,qr,rig},grid,u,v,paint,y,amount,side,focus=0,cast) {
   const i=floor(u),j=floor(v);
   const inside=i>=0 && i<41 && j>=0 && j<41;
   const dark=inside && grid[j][i];
@@ -210,16 +295,19 @@ export function inlay({atlas,qr,rig},grid,u,v,paint,y,amount,side,focus=0) {
   if(atlas.art) {
     const x=min(artSize-1,max(0,floor((u+5)*artDensity)));
     const z=min(artSize-1,max(0,floor((v+5)*artDensity)));
-    const p=x+artSize*z,{layers}=atlas.art;
-    const exposure=layers[p+(dark ? 0 : plane)];
+    const p=x+artSize*z;
+    const exposure=(cast || castRelief(atlas.art,grid))[p];
     if(fixed) {
       const core=(abs(i-3)<=1 && (abs(j-3)<=1 || abs(j-37)<=1)) ||
         (abs(i-37)<=1 && abs(j-3)<=1);
-      return blend(color,exposure,amount*(core ? .96-.80*min(1,focus*3) : .96));
+      // Large frames also span multiple local threshold windows. Reduce
+      // glare on the lens first, then the two narrow engraved rings.
+      const detail=core ? .64-.48*min(1,focus*3) : .96-.50*max(0,1.5*focus-.5);
+      return blend(color,exposure,amount*detail);
     }
     const t=clamp((side-.02)/.43);
-    const enamel=t ? blend(exposure,layers[p+2*plane],t*t*(3-2*t)) : exposure;
-    shade=blend(enamel,shade,inside ? .14+.54*focus : .40);
+    const enamel=t ? blend(exposure,atlas.art.base[p],t*t*(3-2*t)) : exposure;
+    shade=blend(enamel,shade,inside ? .055+.31*focus : .40);
   }
   return amount===1 ? shade : blend(color,shade,amount);
 }
