@@ -170,30 +170,48 @@ const printSize=68,printDensity=artSize/printSize;
 const ricePaper=0xfff4f9ff;
 const ease=x=>{const t=clamp(x);return t*t*(3-2*t);};
 
-// Turn the dark underpainting into white scrollwork between ribbons of
-// colour. Only the luminance floor is constrained in the scanning margin.
-function porcelain(pixel) {
-  const r=pixel&255,g=pixel>>8&255,b=pixel>>16&255;
-  const l=r*.25+g*.57+b*.18;
-  // Tint the ground with the original pigment. The dark outlines become
-  // pearl highlights while mid-tones retain the engraved lines.
-  const tone=176+76*ease((l-35)/197)+40*(1-ease((l-8)/98));
-  const chroma=min(1.05,(255-tone)/max(1,max(r,g,b)-l));
-  return pack(max(0,tone+(r-l)*chroma),max(0,tone+(g-l)*chroma),max(0,tone+(b-l)*chroma));
+// Wide, unbroken dark areas against a finder can look like part of the
+// code. Lift only those areas. Keep the detail in painted strokes that
+// already have light running between them. The guide is sampled by both
+// the paper and the object in the original illustration's coordinates.
+function marginLight(rgba) {
+  const n=printSize, lift=new Float32Array(n*n);
+  const peaks=new Uint8Array(n*n), troughs=new Uint8Array(n*n).fill(255);
+  for(let y=0,k=0;y<artSize;y++) for(let x=0;x<artSize;x++,k+=4) {
+    const i=floor(y/printDensity)*n+floor(x/printDensity);
+    const l=(rgba[k]+2*rgba[k+1]+rgba[k+2])>>2;
+    peaks[i]=max(peaks[i],l);
+    troughs[i]=min(troughs[i],l);
+  }
+  for(let j=1;j<n-1;j++) for(let i=1;i<n-1;i++) {
+    const k=j*n+i;
+    let hi=0,lo=255;
+    for(let y=-1;y<=1;y++) for(let x=-1;x<=1;x++) {
+      hi=max(hi,peaks[k+y*n+x]);
+      lo=min(lo,troughs[k+y*n+x]);
+    }
+    // Favour a light ground in flat shadow. Protect the original
+    // linework if a nearby stroke is already bright or high contrast.
+    lift[k]=(1-ease((hi-154)/60))*(1-ease((hi-lo-72)/64));
+  }
+  return (x,y)=>{
+    const u=x+n/2-.5,v=y+n/2-.5,i=floor(u),j=floor(v),k=j*n+i;
+    const a=ease(u-i),b=ease(v-j);
+    return mix(mix(lift[k],lift[k+1],a),mix(lift[k+n],lift[k+n+1],a),b);
+  };
 }
 
-function makeBorder(rgba) {
+function makeBorder(rgba,lift) {
   const frame=new Uint32Array(plane);
   for(let y=0,k=0;y<artSize;y++) for(let x=0;x<artSize;x++,k++) {
-    const radius=max(abs(x+.5-artSize/2),abs(y+.5-artSize/2))/printDensity;
+    const u=(x+.5-artSize/2)/printDensity,v=(y+.5-artSize/2)/printDensity;
+    const radius=max(abs(u),abs(v));
     if(radius<23.5) continue;
     const pixel=pack(rgba[4*k],rgba[4*k+1],rgba[4*k+2]);
     const edge=ease((radius-31.5)/2.5);
-    const ink=blend(pixel,ricePaper,edge);
-    const a=Math.atan2(y-artSize/2,x-artSize/2);
-    const relief=2.2*luma(pixel)/255+1.7*(.5+.5*sin(14*a+4*cos(5*a)));
-    const tone=radius>=29 ? ink : blend(porcelain(pixel),ink,ease((radius-23.4)/(1.24+relief)));
-    frame[k]=(tone&0xffffff) | Math.round(255*ease((radius-23.5)/1.8))<<24;
+    const white=radius<30 ? lift(u,v)*(1-ease((radius-25.5)/4.5)) : 0;
+    const ink=blend(pixel,ricePaper,max(edge,white*.8));
+    frame[k]=(ink&0xffffff) | Math.round(255*ease((radius-23.5)/1.8))<<24;
   }
   return frame;
 }
@@ -221,7 +239,8 @@ export function drawBorder(ctx,art,view) {
   const d=w+h;
   ctx.beginPath();
   ctx.rect(-d,-d,d*2,d*2);
-  const inset=(span-1)/2;
+  // Overlap the paper-coloured edge by two pixels at fractional scales.
+  const inset=max(0,span/2-2);
   ctx.rect(-inset,-inset,2*inset,2*inset);
   ctx.fill("evenodd");
   ctx.imageSmoothingQuality="high";
@@ -231,8 +250,9 @@ export function drawBorder(ctx,art,view) {
 
 export function setArtwork(mesh,rgba) {
   if(rgba.length!==4*plane) throw new RangeError("Invalid inlay dimensions");
+  const lift=marginLight(rgba);
   const art={
-    size:artSize,frame:makeBorder(rgba),base:new Uint32Array(plane),dark:new Uint32Array(plane),
+    size:artSize,frame:makeBorder(rgba,lift),base:new Uint32Array(plane),dark:new Uint32Array(plane),
     light:new Uint32Array(plane),bias:new Float32Array(plane),casts:new WeakMap()
   };
   const coord=Float32Array.from({length:artSize},(_,n)=>
@@ -257,17 +277,18 @@ export function setArtwork(mesh,rgba) {
     art.dark[k]=low<=shadowL ? wash : blend(wash,0xff000000,1-shadowL/low);
     art.light[k]=high>=shineL ? foil : blend(foil,0xffffffff,(shineL-high)/(255-high));
     if(x<margin || y<margin || x>=artSize-margin || y>=artSize-margin) {
-      // Develop the dark paint into warm ivory or ice blue highlights.
-      // Keep luminance high in the quiet zone without desaturating it.
+      // Carry the same fluting out into the unencoded paint. Only
+      // the three finders need an uninterrupted light surround.
       const u=(x+.5)/artDensity-25.5,v=(y+.5)/artDensity-25.5;
       const cut=max(abs(u),abs(v))-20.5;
-      const color=blend(art.light[k],porcelain(art.base[k]),ease((cut+.1)/1.7));
-      if(cut<.78 && min(abs(u),abs(v))>13.5-cut && (u<0 || v<0)) {
-        const glint=blend(sockets[mesh.atlas.site]?.glint ?? ricePaper,0xff53bbff,.55);
-        const face=abs(u)>abs(v) ? (u<0 ? .30 : .08) : (v<0 ? .09 : .84);
-        const edge=blend(glint,0xfffbffff,face);
-        art.light[k]=blend(color,edge,1-ease((cut-.52)/.26));
-      } else art.light[k]=color;
+      const dx=max(0,abs(abs(u)-17)-3.5),dy=max(0,abs(abs(v)-17)-3.5);
+      const gap=sqrt(dx*dx+dy*dy);
+      const wave=fluting(mesh.atlas.site,u*artDensity,v*artDensity);
+      const hold=(u<0||v<0) ? 1-ease((gap-.87)/(1.25+.44*wave)) : 0;
+      const fade=1-ease(cut/(3.35+1.13*wave));
+      const brush=.46*fade*(.68*wave+.35*sin(.36*x+.25*y+1.85*wave)+.19);
+      const ink=blend(art.base[k],brush<0 ? art.dark[k] : art.light[k],abs(brush));
+      art.light[k]=blend(ink,art.light[k],max(hold,lift(u,v)));
       continue;
     }
     const i=floor(x/artDensity)-5,j=floor(y/artDensity)-5;
@@ -278,8 +299,7 @@ export function setArtwork(mesh,rgba) {
       art.bias[k]=.24*(tone-.5);
     } else {
       const grooves=fluting(mesh.atlas.site,x-artSize/2,y-artSize/2);
-      const tip=1-ease((min(x,y,artSize-x,artSize-y)-margin)/38);
-      art.bias[k]=((tone-.5)*.78+.19*grooves+.21*tip)*(i===6 || j===6 ? .33 : 1);
+      art.bias[k]=((tone-.5)*.78+.19*grooves)*(i===6 || j===6 ? .33 : 1);
     }
   }
   mesh.atlas.art=art;
@@ -293,7 +313,7 @@ const weights=Float32Array.from({length:artDensity},(_,i)=>{
 
 // Measure the paint around each sample. Store only the correction to
 // its brightness, leaving the original engraved lines and colour intact.
-// Include a ring of light samples to blend into the surrounding paper.
+// At the perimeter taper the correction towards the local mid-tone.
 const pitch=41+2;
 function exposures(base,grid) {
   const shifts=new Float32Array(pitch*pitch);
@@ -302,7 +322,9 @@ function exposures(base,grid) {
     let sum=0;
     for(let y=-4;y<=4;y+=2) for(let x=-4;x<=4;x+=2)
       sum+=luma(base[(v+y)*artSize+u+x]);
-    shifts[(j+1)*pitch+i+1]=(grid[j]?.[i] ? 13 : 178)-.70*sum/25;
+    const mean=sum/25;
+    shifts[(j+1)*pitch+i+1]=grid[j]?.[i]===undefined ? .45*(146-mean) :
+      (grid[j][i] ? 13 : 178)-.70*mean;
   }
   return shifts;
 }
@@ -334,7 +356,9 @@ export function castRelief(art,grid) {
       const shift=mix(mix(shifts[t],shifts[t+1],a),mix(shifts[t+pitch],shifts[t+pitch+1],a),b);
       const orig=art.base[k],l=luma(orig);
       const shade=art.dark[k],glint=art.light[k];
-      const tone=l+shift+35*mixin*art.bias[k];
+      const rim=(min(x,y,n-x-1,n-y-1)-margin+.5)/artDensity;
+      const opacity=1-.21*mixin*(1-ease(rim/(4+2*art.bias[k])));
+      const tone=l+opacity*(shift+35*mixin*art.bias[k]);
       // Protect only the scanner's sample area. Let strokes in the
       // source cross every boundary, including the alignment target.
       const band=row[i] ? min(tone,82) : max(tone,185);
@@ -345,10 +369,9 @@ export function castRelief(art,grid) {
         const lock=1-ease((min(ax,ay)-8)/12);
         aim=mix(aim,row[i] ? 40 : 221,lock);
       }
-      const rim=(min(x,y,n-x-1,n-y-1)-margin+.5)/artDensity;
       const lit=aim>=l ? blend(orig,glint,clamp((aim-l)/max(1,luma(glint)-l))) :
                         blend(orig,shade,clamp((l-aim)/max(1,l-luma(shade))));
-      cast[k]=rim<.32 ? blend(glint,lit,ease(rim/(.24+.09*art.bias[k]))) : lit;
+      cast[k]=rim<.35 ? blend(orig,lit,ease(rim/.31)) : lit;
     }
   }
   art.casts.set(grid,cast);
@@ -480,7 +503,7 @@ export function inlay({atlas,qr,rig},grid,u,v,paint,y,amount,side,focus=0,cast) 
     }
     // Sample across texels to keep fine curves smooth at fractional
     // display pitches. The finder engravings above retain crisp edges.
-    if(side<.02 && inside) {
+    if(side<.02 && x>0 && x<artSize-1 && z>0 && z<artSize-1) {
       const fx=(u+5)*artDensity-.5,fy=(v+5)*artDensity-.5;
       const i=floor(fx),j=floor(fy),k=j*artSize+i;
       const a=blend(plate[k],plate[k+1],fx-i);
@@ -491,7 +514,7 @@ export function inlay({atlas,qr,rig},grid,u,v,paint,y,amount,side,focus=0,cast) 
     // At reading angles the painting carries the whole signal. Mixing
     // the flat ink back in here would trace every square in the grid.
     const turn=t*t*(3-2*t);
-    if(focus && !turn && inside) {
+    if(focus && !turn) {
       const level=luma(exposure);
       const contrast=.035*focus*clamp(abs(level-128)/64);
       exposure=blend(exposure,level<128 ? 0xff000000 : 0xffffffff,contrast);

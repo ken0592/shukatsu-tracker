@@ -122,6 +122,32 @@ test("the illustrated border only paints outside the code and follows the same c
   }
 });
 
+test("painted lines cross all four sides without a rectangular wash or a sampling seam",()=>{
+  const {mesh}=buildPad("mesa");
+  // A pair of dark brush strokes on light paper, crossing the data
+  // boundary at the four side midpoints, well away from the finders.
+  const lines=new Uint8ClampedArray(4*n*n).fill(255);
+  for(let y=0;y<n;y++) for(let x=0;x<n;x++) {
+    if(Math.min(Math.abs(x+.5-n/2),Math.abs(y+.5-n/2))>=3) continue;
+    lines.set([32,18,56,255],4*(y*n+x));
+  }
+  setArtwork(mesh,lines);
+  for(const [dx,dy] of [[-1,0],[1,0],[0,-1],[0,1]]) {
+    const sample=(radius,offset=0)=>inlay(mesh,codes[0],
+      20.5+radius*dx-offset*dy,20.5+radius*dy+offset*dx,0xff8090a0,12,1,0,1);
+    const a=sample(20.5-.00001),b=sample(20.5+.00001);
+    for(const shift of [0,8,16])
+      assert.ok(Math.abs((a>>>shift&255)-(b>>>shift&255))<=1);
+    for(const radius of [20.5,21.5,23.5,25]) {
+      assert.ok(luminance(sample(radius))<140,"stroke visible at "+radius);
+      assert.ok(luminance(sample(radius,1))>163,"paper visible at "+radius);
+    }
+    // Check the paper where it overlaps the 3D surface as well.
+    const frame=mesh.atlas.art.frame;
+    assert.ok(luminance(frame[(n/2+dy*227)*n+n/2+dx*227])<60);
+  }
+});
+
 test("artwork has fixed dimensions and retains pigment within both QR bands",()=>{
   const source=buildPad("harbor"), {mesh}=source;
   assert.throws(()=>setArtwork(mesh,new Uint8Array(4)),RangeError);

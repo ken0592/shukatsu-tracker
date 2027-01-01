@@ -199,10 +199,10 @@ vec3 inlay(vec3 surface, vec3 tone, ivec2 p) {
       float detail=core ? .96-.78*min(1.,focus*3.) : .96-.50*max(0.,1.5*focus-.5);
       return mix(tone,mix(paint,exposed,detail),amount);
     }
-    if(orbit.w<.02 && inside)
+    if(orbit.w<.02 && all(greaterThan(uv,ivec2(0))) && all(lessThan(uv,ivec2(span-1))))
       exposed=textureLod(artwork,(address+5.)/vec2(51.,102.),0.).rgb;
     float turn=smoothstep(.02,.45,orbit.w);
-    if(focus>0. && turn==0. && inside) {
+    if(focus>0. && turn==0.) {
       float level=dot(exposed,vec3(.25,.5,.25))*255.;
       float contrast=.035*focus*min(1.,abs(level-128.)/64.);
       exposed=mix(exposed,vec3(step(128.,level)),contrast);
