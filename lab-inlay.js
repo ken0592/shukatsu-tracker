@@ -94,10 +94,10 @@ const sockets={
   pagoda: {shell:0x382034, hub:0x841528, glint:0xffcc74, ribs: 5, sweep: 0},
   clock:  {shell:0x50300d, hub:0x034c52, glint:0xffcf64, ribs:16, sweep: 0, chamfer:.555},
   jelly:  {shell:0x38207c, hub:0x183995, glint:0x83ffff, ribs: 8, sweep: 1},
-  harbor: {shell:0x152b4b, hub:0x7a320a, glint:0xffb565, ribs:12, sweep: 2, chamfer:.555, recess:.026},
+  harbor: {shell:0x152b4b, hub:0x7a320a, glint:0xffb565, ribs:12, sweep: 2, chamfer:.555, recess:.040},
   polar:  {shell:0x092a46, hub:0x035455, glint:0x5dfdee, ribs: 6, sweep: 0},
   mesa:   {shell:0x570e20, hub:0x81120f, glint:0xffd16a, ribs:10, sweep:-4},
-  lunar:  {shell:0x152040, hub:0x143a78, glint:0xffce66, ribs:12, sweep: 0}
+  lunar:  {shell:0x152040, hub:0x143a78, glint:0xffce66, ribs:12, sweep: 0, recess:.020}
 };
 for(const socket of Object.values(sockets)) for(const key of ["shell","hub","glint"]) {
   const rgb=socket[key];
@@ -131,23 +131,29 @@ function socket(art,k,site,x,y) {
   const lip=strip(13*(edge+.13))+strip(13*(glass+.10));
   const facet=angular ? abs(cos(4*a)) : flute;
   const vein=soft ? flute*flute : strip(5*(1-blade));
-  const metal=blend(bright,glint,.12+.54*facet);
-  const stripe=clamp(.50+.65*blade+.19*sin(16*r)-.55*lip);
-  const gap=blend(blend(metal,shell,.36),0xffffffff,stripe);
-  const surround=blend(bright,gap,clamp((edge+.55)*3+max(0,3.4-r)));
+  // Mitred gold leaf on the outer bevel, ivory on the inside. The cuts
+  // change direction at each corner, as on the frame of a painting.
+  const bevelLight=abs(x)>abs(y) ? (x<0 ? .94:.22) : (y<0 ? .70:.06);
+  const seam=strip(24*(abs(x)-abs(y)));
+  const metal=blend(bright,glint,.1+.45*facet);
+  const facetColor=blend(glint,0xfffbffff,bevelLight);
+  const enamel=blend(facetColor,metal,.22*flute);
+  const ivory=blend(enamel,0xffffffff,.83-.26*lip-.30*seam);
+  const surround=blend(bright,ivory,clamp((edge+.55)*3+max(0,3.4-r)));
   let shadow,detail;
   if(r<2) {
     const shine=strip(25*((x+.49)**2+(y+.59)**2));
-    const bevel=strip(11*(glass-.22)), band=strip(8*(r-.73));
-    const pattern=soft ? flute**2 : angular ? facet : band*flute;
-    const lens=clamp(.84*shine+.44*bevel+.21*pattern*light+.105*band);
-    shadow=blend(hub,0xff060301,.43);
-    detail=blend(blend(0xff0d0703,hub,.82*light),glint,lens);
+    const bevel=strip(18*(glass-.10)), band=strip(12*(r-.86));
+    const pattern=strip(5*sin(a*ribs/2+r*(soft ? 1.5 : .5)));
+    const lens=clamp(.15*shine+.17*bevel+.15*pattern+.06*band);
+    shadow=blend(hub,0xff231628,.65);
+    detail=blend(blend(0xff0d0703,hub,.6*light),glint,lens);
   } else {
     const groove=strip(12*(edge-.16));
-    const trim=clamp(.44*groove*light+.46*vein+.17*strip(20*(r-3.13)));
+    const trim=clamp(.24*groove*light+.12*vein+.11*strip(20*(r-3.13)));
     shadow=shell;
-    detail=blend(blend(0xff0d0703,blend(shell,dark,.5),.64*facet),glint,trim);
+    const recess=blend(0xff0d0703,blend(shell,dark,.5),.44*facet);
+    detail=blend(recess,glint,trim+.10*bevelLight);
   }
   const lo=luma(detail),hi=luma(surround);
   const shade=lo>84 ? blend(detail,0xff000000,1-84/lo) : detail;
@@ -155,7 +161,7 @@ function socket(art,k,site,x,y) {
   // Four fine mounting points hold the hub in the surrounding painting.
   const cap=soft ? vein*strip(6*(joint-.27)) : strip(12*(joint-.25))+.65*strip(7*joint);
   polish=blend(polish,shell,clamp(.44*cap)*clamp((r-outer)*3));
-  art.base[k]=blend(blend(bright,metal,.25),shadow,mask);
+  art.base[k]=blend(blend(bright,ivory,.86),shadow,mask);
   art.dark[k]=art.light[k]=blend(polish,shade,mask);
 }
 
@@ -175,19 +181,102 @@ function alignment(art,qr,k,u,v) {
   }
 }
 
+// One 68-module illustration. The middle 51 modules are projected onto
+// the model. Its outer flourishes stay on the paper around the model.
+const printSize=68,printDensity=artSize/printSize;
+const ricePaper=0xfff4f9ff;
+const ease=x=>{const t=clamp(x);return t*t*(3-2*t);};
+
+// Turn the dark underpainting into white scrollwork between ribbons of
+// colour. Only the luminance floor is constrained in the scanning margin.
+function porcelain(pixel) {
+  const r=pixel&255,g=pixel>>8&255,b=pixel>>16&255;
+  const l=r*.25+g*.57+b*.18;
+  // Tint the ground with the original pigment. The dark outlines become
+  // pearl highlights while mid-tones retain the engraved lines.
+  const tone=169+82*ease((l-35)/197)+80*(1-ease((l-8)/98));
+  const chroma=min(1.05,(255-tone)/max(1,max(r,g,b)-l));
+  return pack(max(0,tone+(r-l)*chroma),max(0,tone+(g-l)*chroma),max(0,tone+(b-l)*chroma));
+}
+
+function makeBorder(rgba) {
+  const frame=new Uint32Array(plane);
+  for(let y=0,k=0;y<artSize;y++) for(let x=0;x<artSize;x++,k++) {
+    const radius=max(abs(x+.5-artSize/2),abs(y+.5-artSize/2))/printDensity;
+    if(radius<23.5) continue;
+    const pixel=pack(rgba[4*k],rgba[4*k+1],rgba[4*k+2]);
+    const edge=ease((radius-31.5)/2.5);
+    const ink=blend(pixel,ricePaper,edge);
+    const a=Math.atan2(y-artSize/2,x-artSize/2);
+    const relief=2.2*luma(pixel)/255+1.7*(.5+.5*sin(14*a+4*cos(5*a)));
+    const tone=radius>=29 ? ink : blend(porcelain(pixel),ink,ease((radius-24.2)/(.7+relief)));
+    frame[k]=(tone&0xffffff) | Math.round(255*ease((radius-23.5)/1.8))<<24;
+  }
+  return frame;
+}
+
+// This transparent mat meets the mesh inside its light outer margin.
+// It contains no code. Both renderers use the same physical registration.
+export function drawBorder(ctx,art,view) {
+  const {scale,cx,cy,c,s,side,w,h}=view;
+  const opacity=ease(1-side/.22);
+  if(!opacity) return;
+  if(!art.canvas) {
+    const canvas=document.createElement("canvas");
+    canvas.width=canvas.height=artSize;
+    const g=canvas.getContext("2d"),image=g.createImageData(artSize,artSize);
+    image.data.set(new Uint8ClampedArray(art.frame.buffer));
+    g.putImageData(image,0,0);
+    art.canvas=canvas;
+    art.frame=null;
+  }
+  const span=printSize*.3*scale;
+  ctx.save();
+  ctx.globalAlpha=opacity;
+  ctx.transform(c,s,-s,c,cx,cy);
+  ctx.fillStyle="#fff9f4";
+  const d=w+h;
+  ctx.beginPath();
+  ctx.rect(-d,-d,d*2,d*2);
+  const inset=(span-1)/2;
+  ctx.rect(-inset,-inset,2*inset,2*inset);
+  ctx.fill("evenodd");
+  ctx.imageSmoothingQuality="high";
+  ctx.drawImage(art.canvas,-span/2,-span/2,span,span);
+  ctx.restore();
+}
+
 export function setArtwork(mesh,rgba) {
   if(rgba.length!==4*plane) throw new RangeError("Invalid inlay dimensions");
   const art={
-    size:artSize,base:new Uint32Array(plane),dark:new Uint32Array(plane),
+    size:artSize,frame:makeBorder(rgba),base:new Uint32Array(plane),dark:new Uint32Array(plane),
     light:new Uint32Array(plane),bias:new Float32Array(plane),casts:new WeakMap()
   };
+  const coord=Float32Array.from({length:artSize},(_,n)=>
+    (n+.5-artSize/2)*printDensity/artDensity+artSize/2-.5);
   for(let y=0,k=0;y<artSize;y++) for(let x=0;x<artSize;x++,k++) {
-    const r=rgba[4*k],g=rgba[4*k+1],b=rgba[4*k+2],l=.25*r+.57*g+.18*b;
-    const shadow=min(1,.31+10/max(1,l)),shine=min(1,.25+8/max(1,255-l));
+    const sx=floor(coord[x]),sy=floor(coord[y]),tx=coord[x]-sx,ty=coord[y]-sy;
+    const p=(sx+artSize*sy)*4,q=p+4*artSize;
+    const sample=c=>mix(mix(rgba[p+c],rgba[p+c+4],tx),mix(rgba[q+c],rgba[q+c+4],tx),ty);
+    const r=sample(0),g=sample(1),b=sample(2),l=.25*r+.57*g+.18*b;
+    const shadow=min(1,.27+8/max(1,l)),shine=min(1,.20+8/max(1,255-l));
     art.base[k]=pack(r,g,b);
     art.dark[k]=pack(tint(r,l,shadow,0),tint(g,l,shadow,0),tint(b,l,shadow,0));
     art.light[k]=pack(tint(r,l,shine,255),tint(g,l,shine,255),tint(b,l,shine,255));
-    if(x<margin || y<margin || x>=artSize-margin || y>=artSize-margin) continue;
+    if(x<margin || y<margin || x>=artSize-margin || y>=artSize-margin) {
+      // Develop the dark paint into warm ivory or ice blue highlights.
+      // Keep luminance high in the quiet zone without desaturating it.
+      const u=(x+.5)/artDensity-25.5,v=(y+.5)/artDensity-25.5;
+      const cut=max(abs(u),abs(v))-20.5;
+      const color=porcelain(art.base[k]);
+      if(cut<.78 && min(abs(u),abs(v))>13.5-cut && (u<0 || v<0)) {
+        const glint=blend(sockets[mesh.atlas.site]?.glint ?? ricePaper,0xff53bbff,.55);
+        const face=abs(u)>abs(v) ? (u<0 ? .30 : .08) : (v<0 ? .09 : .84);
+        const edge=blend(glint,0xfffbffff,face);
+        art.light[k]=blend(color,edge,1-ease((cut-.52)/.26));
+      } else art.light[k]=color;
+      continue;
+    }
     const i=floor(x/artDensity)-5,j=floor(y/artDensity)-5;
     if(marker(i,j)) {
       const u=(x+.5)/artDensity-5,v=(y+.5)/artDensity-5;
@@ -196,7 +285,9 @@ export function setArtwork(mesh,rgba) {
       } else socket(art,k,mesh.atlas.site,u-(i>30?37.5:3.5),v-(j>30?37.5:3.5));
     } else {
       const grooves=fluting(mesh.atlas.site,x-artSize/2,y-artSize/2);
-      art.bias[k]=((l/255-.5)*.75+.124*grooves)*(i===6 || j===6 ? .33 : 1);
+      const tip=1-ease((min(x,y,artSize-x,artSize-y)-margin)/38);
+      if(tip) art.light[k]=blend(art.light[k],porcelain(art.base[k]),tip);
+      art.bias[k]=((l/255-.5)*.78+.19*grooves+.21*tip)*(i===6 || j===6 ? .33 : 1);
     }
   }
   mesh.atlas.art=art;
@@ -228,9 +319,10 @@ export function castRelief(art,grid) {
       const adjacent=i+(x%artDensity<artDensity/2 ? -1 : 1),tx=weights[x%artDensity];
       const a=mix(Number(row[i]),row[adjacent]?1:0,tx);
       const b=next ? mix(Number(next[i]),next[adjacent]?1:0,tx) : 0;
-      const influence=clamp((max(tx,ty)-.061)*3.25);
-      const signed=.5-mix(a,b,ty)+influence*art.bias[k];
-      const d=clamp(.5+signed*2.78);
+      const influence=clamp((tx+ty-.095)*2.85);
+      const rim=min(x,y,n-1-x,n-1-y)-margin;
+      const signed=.5-mix(a,b,ty)+influence*art.bias[k]+(rim<4 ? .53*ease(1-rim/4) : 0);
+      const d=clamp(.5+signed*3.35);
       heights[k]=d*d*(3-2*d);
     }
   }
@@ -241,11 +333,11 @@ export function castRelief(art,grid) {
     for(let x=margin;x<n-margin;x++) {
       if(marker(floor(x/artDensity)-5,j)) continue;
       const k=y*n+x,h=heights[k];
-      const edge=max(weights[x%artDensity],weights[y%artDensity]);
+      const edge=weights[x%artDensity]+weights[y%artDensity];
       const slope=heights[k+1]-heights[k-1]+.72*(heights[k+n]-heights[k-n]);
       const light=(slope>0 ? .64 : .54)*slope*clamp((edge-.07)*3.4);
       const body=blend(art.dark[k],art.light[k],h);
-      const enamel=blend(body,art.base[k],.08+1.68*h*(1-h)+.24*abs(art.bias[k]+h-.5)*edge);
+      const enamel=blend(body,art.base[k],.08+2.22*h*(1-h));
       cast[k]=light>0 ? blend(enamel,0xffebf9ff,min(.85,light)) : blend(enamel,0xff1a0d06,min(.8,-light));
     }
   }
@@ -376,7 +468,7 @@ export function inlay({atlas,qr,rig},grid,u,v,paint,y,amount,side,focus=0,cast) 
     }
     const t=clamp((side-.02)/.43);
     const enamel=t ? blend(exposure,atlas.art.base[p],t*t*(3-2*t)) : exposure;
-    shade=blend(enamel,shade,inside ? .055+.31*focus : .40);
+    shade=blend(enamel,shade,inside ? .09+.16*focus : .04);
   }
   return amount===1 ? shade : blend(color,shade,amount);
 }

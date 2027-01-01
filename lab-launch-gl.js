@@ -202,7 +202,7 @@ vec3 inlay(vec3 surface, vec3 tone, ivec2 p) {
       vec3 matte=p.x>30 && p.y>30 ? tone : paint;
       return mix(tone,mix(matte,exposed,detail),amount);
     }
-    finish=mix(mix(exposed,paint,smoothstep(.02,.45,orbit.w)),finish,inside ? .055+.31*focus : .40);
+    finish=mix(mix(exposed,paint,smoothstep(.02,.45,orbit.w)),finish,inside ? .09+.16*focus : .04);
   }
   return mix(tone,finish,amount);
 }

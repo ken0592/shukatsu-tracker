@@ -1,5 +1,5 @@
 import { prepareMetal, shadeMetal } from "./lab-metal.js";
-import { prepareInlay, inlay, loadArtwork, castRelief } from "./lab-inlay.js";
+import { prepareInlay, inlay, loadArtwork, castRelief, drawBorder } from "./lab-inlay.js";
 import { buildPort } from "./lab-port.js";
 import { buildPolar } from "./lab-polar.js";
 import { buildMesa } from "./lab-mesa.js";
@@ -360,7 +360,7 @@ const softMax=(a,b,r)=>max(a,b)+(r ? max(0,r-abs(a-b))**2/(4*r) : 0);
 
 // One rigid orthographic orbit, with progressively finer pitch control near
 // the zenith. Match the lens to the subject while keeping the final QR size.
-export function camera(w,h,yaw,t,lift=0,site="harbor") {
+export function camera(w,h,yaw,t,lift=0,site="harbor",illustrated=false) {
   const folding=site==="mecha";
   // Pull back to follow the departing jets, then move towards the closed
   // machine for a three-quarter view before climbing to the reading angle.
@@ -380,10 +380,14 @@ export function camera(w,h,yaw,t,lift=0,site="harbor") {
   // Gradually align both edges of every module with physical pixels.
   // Leave the original framing on tiny canvases or where snapping would
   // noticeably shrink the code. Never crop the five-module quiet zone.
-  const size=min(w,h), ideal=size/53.2;
-  const modulePixels=min(Math.round(ideal),floor(size/51));
+  // Make space for the surrounding illustration as the lens rises.
+  const print=illustrated ? phase(t,folding ? .70 : .49,.98) : 0;
+  const field=illustrated ? 69 : 53.2;
+  const size=min(w,h), ideal=size/field;
+  const modulePixels=min(Math.round(ideal),floor(size/(illustrated ? 67 : 51)));
   const snap=modulePixels>=3 && abs(modulePixels-ideal)<=ideal*.08 ? phase(t,.44,1) : 0;
-  const footprint=unit*(snap ? mix(53.2,size/modulePixels,snap) : 53.2)*span;
+  const finalField=snap ? mix(field,size/modulePixels,snap) : field;
+  const footprint=unit*(illustrated ? mix(53.2,finalField,print) : finalField)*span;
   const center=n=>n/2+snap*((n+modulePixels)%2)*.5;
   // Leave room for the lighthouse and antenna in narrow portrait windows.
   // This extra framing tapers away before the overhead reading angle.
@@ -564,7 +568,7 @@ export function drawLaunch(ctx,{w:width,h:height,time,progress,yaw,arrival,grid,
       cache.view?.w!==w || cache.view?.h!==h || cache.scanning!==scanning) {
     // Frame against the display, including the module alignment. The
     // software renderer may temporarily draw at a lower resolution.
-    const view=camera(width,height,yaw,progress,lift,site);
+    const view=camera(width,height,yaw,progress,lift,site,!!pad.mesh.atlas.art);
     if(pad.mesh.rig) {
       // Swivel through the hover position if a tap or a drag reverses
       // the flight. A stationary camera orbit must leave the jets alone.
@@ -613,6 +617,12 @@ export function drawLaunch(ctx,{w:width,h:height,time,progress,yaw,arrival,grid,
     ctx.restore();
   }
   ctx.drawImage(cache.gpu && !scanning ? cache.gpu.canvas : cache.canvas,0,0,width,height);
+  if(pad.mesh.atlas.art) {
+    ctx.save();
+    ctx.scale(width/w,height/h);
+    drawBorder(ctx,pad.mesh.atlas.art,cache.view);
+    ctx.restore();
+  }
   if(!visible) return;
   function glow(u,v,r,color,a) {
     const g=ctx.createRadialGradient(u,v,0,u,v,r);

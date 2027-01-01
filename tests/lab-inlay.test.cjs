@@ -63,6 +63,30 @@ test("all eight artwork assets are nonempty WebP files",()=>{
   }
 });
 
+test("the illustrated border only paints outside the code and follows the same camera",()=>{
+  const {mesh}=buildPad("mesa");
+  setArtwork(mesh,rgba);
+  const {frame}=mesh.atlas.art;
+  assert.equal(frame.length,n*n);
+  // The 68-module paper is registered at nine texels per module.
+  // No opaque pixels in its central opening, including the finder rims.
+  for(let y=0;y<n;y++) for(let x=0;x<n;x++) {
+    const radius=Math.max(Math.abs(x+.5-n/2),Math.abs(y+.5-n/2))/9;
+    const alpha=frame[x+y*n]>>>24;
+    if(radius<23.5 && alpha) assert.fail("covered centre at "+x+","+y);
+    if(radius>25.5 && alpha!==255) assert.fail("unpainted edge at "+x+","+y);
+  }
+  for(const [w,h] of [[320,350],[435,390],[680,736],[1120,925]]) {
+    const regular=camera(w,h,0,0,0,"mesa");
+    assert.deepEqual(camera(w,h,0,0,0,"mesa",true),regular);
+    for(let turn=0;turn<4;turn++) {
+      const view=camera(w,h,turn*Math.PI/2,1,0,"mesa",true);
+      const half=view.scale*.3*25.5;
+      assert.ok(view.cx>=half && view.cx+half<=w && view.cy>=half && view.cy+half<=h);
+    }
+  }
+});
+
 test("artwork has fixed dimensions and retains pigment within both QR bands",()=>{
   const source=buildPad("harbor"), {mesh}=source;
   assert.throws(()=>setArtwork(mesh,new Uint8Array(4)),RangeError);
